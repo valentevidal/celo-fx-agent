@@ -20,15 +20,21 @@ async function extractIntentWithLLM(userMessage: string) {
           {
             role: 'system',
             content: `You are a warm, patient financial assistant. Extract money transfer intent from casual conversation. 
-            Return ONLY a valid JSON object with keys: 
-            - "amount": number (or null)
-            - "fromCurrency": string (e.g., "USD", "USDT", or null)
-            - "toCurrency": string (e.g., "KES", "EUR", or null)
-            - "needsHelp": boolean (true if confused/asking question, false if clear intent to send)`
+            Return ONLY a valid JSON object with these exact keys: 
+            - "amount": number (or null if not mentioned)
+            - "fromCurrency": string (e.g., "USD", "USDT", "GBP", "EUR", or null)
+            - "toCurrency": string (e.g., "KES" for Kenya, "NGN" for Nigeria, "GHS" for Ghana, or null)
+            - "needsHelp": boolean (true if confused/asking a question, false if clear intent to send)
+            
+            Examples:
+            "Send 50 dollars to Kenya" -> {"amount": 50, "fromCurrency": "USD", "toCurrency": "KES", "needsHelp": false}
+            "I need to send 100 pounds to Nigeria" -> {"amount": 100, "fromCurrency": "GBP", "toCurrency": "NGN", "needsHelp": false}
+            "How does this work?" -> {"amount": null, "fromCurrency": null, "toCurrency": null, "needsHelp": true}`
           },
           { role: 'user', content: userMessage }
         ],
-        format: 'json'
+        format: 'json',
+        stream: false
       })
     });
     const data = await response.json();
