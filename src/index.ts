@@ -6,6 +6,7 @@ dotenv.config();
 
 const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN!);
 
+// TEST: Triggering the automated PR review bot
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434/api/chat';
 const MODEL = process.env.OLLAMA_MODEL || 'llama3.2';
 
