@@ -1,192 +1,235 @@
 import { Telegraf, Markup } from 'telegraf';
-import { encodeFunctionData, parseUnits } from 'viem';
+import { parseUnits, formatUnits, isAddress, getAddress } from 'viem';
 import * as dotenv from 'dotenv';
+import { quoteCusdToCkes, applySlippage, TOKENS, BROKER } from './mento';
 
 dotenv.config();
 
 const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN!);
 
-// TEST: Triggering the automated PR review bot
-const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434/api/chat';
-const MODEL = process.env.OLLAMA_MODEL || 'llama3.2';
+// LLM intent parsing via an OpenAI-compatible endpoint (z.ai / GLM by default).
+const LLM_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4';
+const LLM_API_KEY = process.env.OPENAI_API_KEY || '';
+const LLM_MODEL = process.env.OPENAI_MODEL || 'glm-5.1';
 
-async function extractIntentWithLLM(userMessage: string) {
+// The wallet page that actually executes the swap (deploy execute.html, set this).
+const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080/execute.html';
+// Slippage tolerance in basis points (100 = 1%).
+const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
+// Safety cap so a misread intent can't build an absurd transfer.
+const MAX_USD = Number(process.env.MAX_USD || '2000');
+
+// ---- per-chat conversation state -------------------------------------------
+type Stage = 'idle' | 'awaiting_recipient';
+interface Session {
+  stage: Stage;
+  amountUsd?: number;
+  amountIn?: bigint; // cUSD wei
+  minOut?: bigint; // cKES wei
+  expectedKes?: number;
+  exchangeProvider?: string;
+  exchangeId?: string;
+}
+const sessions = new Map<number, Session>();
+const session = (id: number): Session => {
+  let s = sessions.get(id);
+  if (!s) {
+    s = { stage: 'idle' };
+    sessions.set(id, s);
+  }
+  return s;
+};
+
+// ---- intent extraction ------------------------------------------------------
+interface Intent {
+  amount: number | null;
+  toCurrency: string | null;
+  needsHelp: boolean;
+}
+
+async function extractIntent(userMessage: string): Promise<Intent> {
   try {
-    const response = await fetch(OLLAMA_URL, {
+    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${LLM_API_KEY}`,
+      },
       body: JSON.stringify({
-        model: MODEL,
+        model: LLM_MODEL,
         messages: [
           {
             role: 'system',
-            content: `You are a warm, patient financial assistant. Extract money transfer intent from casual conversation. 
-            Return ONLY a valid JSON object with these exact keys: 
-            - "amount": number (or null if not mentioned)
-            - "fromCurrency": string (e.g., "USD", "USDT", "GBP", "EUR", or null)
-            - "toCurrency": string (e.g., "KES" for Kenya, "NGN" for Nigeria, "GHS" for Ghana, or null)
-            - "needsHelp": boolean (true if confused/asking a question, false if clear intent to send)
-            
-            Examples:
-            "Send 50 dollars to Kenya" -> {"amount": 50, "fromCurrency": "USD", "toCurrency": "KES", "needsHelp": false}
-            "I need to send 100 pounds to Nigeria" -> {"amount": 100, "fromCurrency": "GBP", "toCurrency": "NGN", "needsHelp": false}
-            "How does this work?" -> {"amount": null, "fromCurrency": null, "toCurrency": null, "needsHelp": true}`
+            content: `You extract money-transfer intent for a remittance assistant.
+Return ONLY a JSON object with keys:
+- "amount": number of US dollars to send (or null)
+- "toCurrency": destination currency code (currently ONLY "KES" is supported)
+- "needsHelp": true if the user is confused, asking a question, or wants to send to a country OTHER than Kenya. false if they want to send to Kenya.
+
+Examples:
+"send 50 dollars to my mom in Kenya" -> {"amount": 50, "toCurrency": "KES", "needsHelp": false}
+"send 30 dollars to Nigeria" -> {"amount": 30, "toCurrency": "NGN", "needsHelp": true}
+"how does this work?" -> {"amount": null, "toCurrency": null, "needsHelp": true}
+"100 to nairobi" -> {"amount": 100, "toCurrency": "KES", "needsHelp": false}`,
           },
-          { role: 'user', content: userMessage }
+          { role: 'user', content: userMessage },
         ],
-        format: 'json',
-        stream: false
-      })
+        response_format: { type: 'json_object' },
+      }),
     });
     const data = await response.json();
-    const content = data.message?.content || '{}';
-    return JSON.parse(content);
+    const raw = data.choices?.[0]?.message?.content || '{}';
+    // GLM/reasoning models can wrap JSON in ```json fences — extract the object.
+    const match = raw.match(/\{[\s\S]*\}/);
+    return JSON.parse(match ? match[0] : raw);
   } catch (error) {
-    console.error('Ollama LLM error:', error);
-    return { needsHelp: true };
+    console.error('LLM intent error:', error);
+    return { amount: null, toCurrency: null, needsHelp: true };
   }
 }
 
-const generateSwapCalldata = (amount: number, fromToken: string, toToken: string, userAddress: string) => {
-  const tokenIn = '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e';
-  const tokenOut = '0xD8763CBa276a3738E6DE85b4b3bF5FDed6D6cA73';
-  
-  const amountIn = parseUnits(amount.toString(), 18);
-  return encodeFunctionData({
-    abi: [{
-      name: 'swapExactTokensForTokens',
-      type: 'function',
-      inputs: [
-        { name: 'amountIn', type: 'uint256' },
-        { name: 'amountOutMin', type: 'uint256' },
-        { name: 'path', type: 'address[]' },
-        { name: 'to', type: 'address' },
-        { name: 'deadline', type: 'uint256' }
-      ]
-    }],
-    functionName: 'swapExactTokensForTokens',
-    args: [
-      amountIn,
-      0n,
-      [tokenIn, tokenOut],
-      userAddress || '0x0000000000000000000000000000000000000000',
-      BigInt(Math.floor(Date.now() / 1000) + 600)
-    ]
-  });
-};
+// ---- helpers ----------------------------------------------------------------
+const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
 
-bot.start(async (ctx) => {
+function buildExecuteLink(s: Session, recipient: string): string {
+  const params = new URLSearchParams({
+    amountIn: s.amountIn!.toString(),
+    minOut: s.minOut!.toString(),
+    recipient: getAddress(recipient),
+    provider: s.exchangeProvider!,
+    exchangeId: s.exchangeId!,
+    broker: BROKER,
+    tokenIn: TOKENS.cUSD.address,
+    tokenOut: TOKENS.cKES.address,
+  });
+  return `${DAPP_URL}?${params.toString()}`;
+}
+
+// ---- handlers ---------------------------------------------------------------
+bot.start((ctx) => {
+  sessions.delete(ctx.chat.id);
   ctx.reply(
-    "Hello! I am your Settley money helper. I make sending money home safe, cheap, and easy.\n\n" +
-    "Are you looking to send money today? You can just talk to me like a friend. For example:\n" +
-    "• Send 50 dollars to Kenya\n" +
-    "• How much is 100 dollars in shillings right now?\n\n" +
-    "Take your time, I am here to help!",
-    { parse_mode: 'Markdown' }
+    "Hi! I'm your Celo FX money helper. I send dollars home as Kenyan shillings — onchain, in seconds, for a fraction of a cent.\n\n" +
+      'Just tell me what you want, for example:\n' +
+      '• "Send 50 dollars to my mom in Kenya"\n' +
+      '• "How much is 100 dollars in shillings?"\n\n' +
+      "Take your time — I'm right here.",
   );
 });
 
+bot.command('cancel', (ctx) => {
+  sessions.delete(ctx.chat.id);
+  ctx.reply("All cleared. Whenever you're ready, just tell me how much you'd like to send.");
+});
+
 bot.on('text', async (ctx) => {
-  const text = (ctx.message as any).text;
+  const text = (ctx.message as any).text as string;
   if (!text || text.startsWith('/')) return;
+  const s = session(ctx.chat.id);
 
-  console.log(`[Intent] Processing: ${text}`);
-  await ctx.sendChatAction('typing');
-
-  const intent = await extractIntentWithLLM(text);
-  console.log('[Intent] Parsed:', intent);
-
-  if (intent.needsHelp || (!intent.amount && !intent.toCurrency)) {
+  // Step 2: we asked for the recipient's wallet address.
+  if (s.stage === 'awaiting_recipient') {
+    const addr = text.trim();
+    if (!isAddress(addr)) {
+      ctx.reply(
+        "That doesn't look like a wallet address yet. It should start with 0x and be 42 characters.\n\n" +
+          'Ask your recipient to open MiniPay and copy their wallet address, then paste it here. ' +
+          'Or type /cancel to start over.',
+      );
+      return;
+    }
+    const link = buildExecuteLink(s, addr);
+    s.stage = 'idle';
     ctx.reply(
-      "I want to make sure I get this right for you! Could you tell me:\n" +
-      "1. How much money you would like to send?\n" +
-      "2. Which country is it going to?\n\n" +
-      "For example: Send 50 dollars to Kenya. Do not worry about getting it perfect, I will figure it out!",
-      { parse_mode: 'Markdown' }
+      `Perfect — everything is ready.\n\n` +
+        `Sending: $${s.amountUsd} → ~${fmt(s.expectedKes!)} KES\n` +
+        `To: ${getAddress(addr).slice(0, 6)}…${getAddress(addr).slice(-4)}\n` +
+        `Protected by a ${(SLIPPAGE_BPS / 100).toFixed(2)}% slippage guard.\n\n` +
+        `Tap below to approve in your wallet. I never touch your money — it moves straight from your wallet, onchain.`,
+      Markup.inlineKeyboard([[Markup.button.url('Open wallet to send →', link)]]),
     );
     return;
   }
 
-  const from = intent.fromCurrency === 'USD' || intent.fromCurrency === 'USDT' ? 'USDT' : 'cUSD';
-  const to = intent.toCurrency === 'KES' ? 'cKES' : 'cUSD';
-  
-  ctx.reply("Let me check the best, cheapest rate for you right now...");
+  // Step 1: parse intent.
+  await ctx.sendChatAction('typing');
+  const intent = await extractIntent(text);
 
+  if (intent.needsHelp || !intent.amount) {
+    if (intent.toCurrency && intent.toCurrency !== 'KES') {
+      ctx.reply(
+        `I'd love to help with that! Right now, I only support sending money to **Kenya (KES)**.\n\n` +
+        `Would you like to send dollars to Kenya instead? Just let me know how much!`,
+      );
+    } else {
+      ctx.reply(
+        'Happy to help! Just tell me how many dollars you want to send to Kenya — for example, "Send 50 dollars to Kenya".',
+      );
+    }
+    return;
+  }
+
+  if (intent.amount <= 0 || intent.amount > MAX_USD) {
+    ctx.reply(`I can help with amounts between $1 and $${fmt(MAX_USD)}. How much would you like to send?`);
+    return;
+  }
+
+  // Live onchain quote.
+  await ctx.reply('Checking the best onchain rate for you…');
   try {
-    const amountInWei = (intent.amount * (from === 'USDT' ? 1e6 : 1e18)).toString();
-    const response = await fetch(`https://api.ubeswap.org/api/v3/quote?sellToken=${from}&buyToken=${to}&sellAmount=${amountInWei}`);
-    const data = await response.json();
-    
-    const received = (parseFloat(data.buyAmount) / 1e18).toFixed(2);
-    const rate = (parseFloat(data.buyAmount) / parseFloat(amountInWei) * (from === 'USDT' ? 1e12 : 1)).toFixed(2);
+    const amountIn = parseUnits(intent.amount.toString(), TOKENS.cUSD.decimals);
+    const q = await quoteCusdToCkes(amountIn);
+    const minOut = applySlippage(q.amountOut, SLIPPAGE_BPS);
+    const expectedKes = Number(formatUnits(q.amountOut, TOKENS.cKES.decimals));
+
+    s.amountUsd = intent.amount;
+    s.amountIn = amountIn;
+    s.minOut = minOut;
+    s.expectedKes = expectedKes;
+    s.exchangeProvider = q.exchange.provider;
+    s.exchangeId = q.exchange.exchangeId;
 
     ctx.reply(
-      `Great news! Here is what I found for you:\n\n` +
-      `You send: *${intent.amount} ${intent.fromCurrency}*\n` +
-      `They receive: *~${received} ${intent.toCurrency}*\n` +
-      `Current rate: 1 ${intent.fromCurrency} = ${rate} ${intent.toCurrency}\n` +
-      `Network fee: Less than $0.01 (very cheap!)\n\n` +
-      `Does this look good to you? If yes, tap the button below and I will prepare it for your wallet.`,
-      { 
-        parse_mode: 'Markdown',
-        ...Markup.inlineKeyboard([
-          Markup.button.callback('Yes, prepare this for me', `prepare_${intent.amount}_${from}_${to}`),
-          Markup.button.callback('No, let me try again', 'cancel_swap')
-        ])
-      }
+      `Here's your transfer:\n\n` +
+        `You send:  $${intent.amount} (cUSD)\n` +
+        `They get:  ~${fmt(expectedKes)} KES (cKES)\n` +
+        `Rate:      1 USD = ${q.rate.toFixed(2)} KES\n` +
+        `Min received: ${fmt(Number(formatUnits(minOut, 18)))} KES (after ${(SLIPPAGE_BPS / 100).toFixed(2)}% slippage)\n` +
+        `Network fee: under $0.01 · settles in ~5s\n\n` +
+        `Look good?`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('Yes, continue', 'confirm')],
+        [Markup.button.callback('No, start over', 'restart')],
+      ]),
     );
   } catch (error) {
-    console.error('Rate fetch error:', error);
-    ctx.reply("I am having a little trouble checking the rates right now. Could you try again in a moment? I am still here to help!");
+    console.error('Quote error:', error);
+    ctx.reply("I couldn't reach the onchain rate just now. Please try again in a moment.");
   }
 });
 
-bot.action(/^prepare_(\d+(?:\.\d+)?)_(\w+)_(\w+)$/, async (ctx) => {
-  ctx.answerCbQuery('Preparing your secure transfer...');
-  await ctx.sendChatAction('typing');
-  
-  const amount = parseFloat(ctx.match![1] as string);
-  const fromToken = (ctx.match![2] as string).toUpperCase();
-  const toToken = (ctx.match![3] as string).toUpperCase();
-  const userAddress = '0xC071a2A0Da5901a8C036CC5D2d2d4ffC7B09787D'; 
-  
-  const realCalldata = generateSwapCalldata(amount, fromToken, toToken, userAddress);
-  const routerAddress = '0xE3D8bd6Aed4F159bc8000a9cD47CffDb95F96121'; 
-  const miniPayLink = `ce://dapp?callback=settley-fx&contract=${routerAddress}&data=${realCalldata}`;
-  
+bot.action('confirm', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = session(ctx.chat!.id);
+  if (!s.amountIn) {
+    ctx.reply("Let's start fresh — how much would you like to send?");
+    return;
+  }
+  s.stage = 'awaiting_recipient';
   ctx.reply(
-    `All ready!\n\n` +
-    `To finish, please tap the button below. It will open your phone wallet so you can safely approve the transfer.\n\n` +
-    `Remember: I never hold your money. It goes straight from your wallet to the exchange securely.\n\n` +
-    `Need help? Just reply to this message and I will guide you step-by-step.`,
-    { 
-      parse_mode: 'Markdown',
-      ...Markup.inlineKeyboard([
-        Markup.button.url('Open Wallet', miniPayLink),
-        Markup.button.callback('I need help with this', 'need_help')
-      ])
-    }
+    "Great. Who's receiving the money?\n\n" +
+      "Paste your recipient's Celo wallet address (it starts with 0x). " +
+      'In MiniPay they can find it under their profile → wallet address.',
   );
 });
 
-bot.action('need_help', async (ctx) => {
-  ctx.answerCbQuery();
-  ctx.reply(
-    "No problem at all! Sending money can feel tricky the first time.\n\n" +
-    "1. Make sure you have the MiniPay app installed on your phone.\n" +
-    "2. Tap the 'Open Wallet' button in my last message.\n" +
-    "3. Your wallet will pop up and show you the details. Just tap Approve or Confirm.\n\n" +
-    "If it is not working, just tell me what you see on your screen, and we will figure it out together!"
-  );
+bot.action('restart', async (ctx) => {
+  await ctx.answerCbQuery('No problem');
+  sessions.delete(ctx.chat!.id);
+  ctx.reply("No problem — just tell me how much you'd like to send whenever you're ready.");
 });
 
-bot.action('cancel_swap', async (ctx) => {
-  ctx.answerCbQuery('No problem!');
-  ctx.reply("No problem at all! Take your time. Just let me know what you would like to do whenever you are ready.");
-});
-
-console.log('Settley FX Helper is running...');
-bot.launch();
+bot.launch().then(() => console.log('Celo FX Helper running (live Mento quotes + real execution handoff).'));
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
