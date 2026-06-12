@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Secure Payment</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.9.0/dist/ethers.umd.min.js"></script>
+  <style>
+    body { background-color: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .btn { transition: all 0.2s; }
+    .btn:active { transform: scale(0.98); }
+    .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+  </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+  <div class="glass rounded-2xl p-6 w-full max-w-md shadow-2xl">
+    <div class="text-center mb-6">
+      <div class="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
+        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+      </div>
+      <h1 class="text-2xl font-bold">Secure Remittance</h1>
+      <p class="text-slate-400 text-sm mt-1">Robinhood Chain Testnet</p>
+    </div>
+
+    <div class="space-y-4 mb-6">
+      <div class="bg-slate-800/50 rounded-lg p-4">
+        <p class="text-xs text-slate-400 uppercase tracking-wider">Amount to Send</p>
+        <p class="text-3xl font-bold text-blue-400" id="displayAmount">Loading...</p>
+      </div>
+      <div class="bg-slate-800/50 rounded-lg p-4">
+        <p class="text-xs text-slate-400 uppercase tracking-wider">Recipient Holding Wallet</p>
+        <p class="text-sm font-mono text-slate-300 break-all" id="displayTo">Loading...</p>
+      </div>
+    </div>
+
+    <div id="status" class="hidden mb-4 p-3 rounded-lg text-center text-sm font-medium"></div>
+
+    <button id="connectBtn" class="btn w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-xl text-lg mb-3">
+      Connect Wallet
+    </button>
+    
+    <button id="payBtn" class="btn w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-xl text-lg hidden">
+      Confirm & Send Payment
+    </button>
+
+    <p class="text-xs text-slate-500 text-center mt-4">
+      Powered by Robinhood Chain & AgentCash
+    </p>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const amount = params.get('amount');
+    const to = params.get('to');
+    const token = params.get('token') || '0xAc80194dc1aE8eF52df73e7e1864fB3C62290fe0'; // Robinhood Testnet USDC
+
+    document.getElementById('displayAmount').textContent = amount ? `$${amount} USDC` : 'Unknown';
+    document.getElementById('displayTo').textContent = to || 'Unknown';
+
+    let provider, signer, userAddress;
+
+    const statusEl = document.getElementById('status');
+    const connectBtn = document.getElementById('connectBtn');
+    const payBtn = document.getElementById('payBtn');
+
+    function showStatus(msg, type = 'info') {
+      statusEl.textContent = msg;
+      statusEl.className = `mb-4 p-3 rounded-lg text-center text-sm font-medium ${
+        type === 'error' ? 'bg-red-900/50 text-red-200' : 
+        type === 'success' ? 'bg-emerald-900/50 text-emerald-200' : 
+        'bg-blue-900/50 text-blue-200'
+      }`;
+      statusEl.classList.remove('hidden');
+    }
+
+    connectBtn.addEventListener('click', async () => {
+      if (!window.ethereum) {
+        showStatus('No crypto wallet found. Please install MetaMask or Rabby.', 'error');
+        return;
+      }
+      try {
+        showStatus('Connecting to wallet...', 'info');
+        provider = new ethers.BrowserProvider(window.ethereum);
+        const accounts = await provider.send("eth_requestAccounts", []);
+        userAddress = accounts[0];
+        const network = await provider.getNetwork();
+        
+        // Check if on Robinhood Chain Testnet (Chain ID 46630)
+        if (network.chainId !== 46630n) {
+          try {
+            await window.ethereum.request({
+              method: 'wallet_switchEthereumChain',
+              params: [{ chainId: '0xb626' }], // 46630 in hex
+            });
+          } catch (switchError) {
+            showStatus('Please switch to Robinhood Chain Testnet (ID: 46630) in your wallet.', 'error');
+            return;
+          }
+        }
+        
+        signer = await provider.getSigner();
+        connectBtn.classList.add('hidden');
+        payBtn.classList.remove('hidden');
+        showStatus(`Connected: ${userAddress.slice(0,6)}...${userAddress.slice(-4)}`, 'success');
+      } catch (err) {
+        showStatus('Connection failed: ' + err.message, 'error');
+      }
+    });
+
+    payBtn.addEventListener('click', async () => {
+      if (!signer || !amount || !to) return;
+      try {
+        showStatus('Preparing transaction...', 'info');
+        payBtn.disabled = true;
+        payBtn.textContent = 'Processing...';
+
+        // ERC20 Transfer ABI
+        const erc20Abi = ["function transfer(address to, uint256 amount) returns (bool)"];
+        const tokenContract = new ethers.Contract(token, erc20Abi, signer);
+        
+        // Parse amount to 6 decimals for USDC
+        const amountWei = ethers.parseUnits(amount, 6);
+        
+        showStatus('Please approve the transaction in your wallet...', 'info');
+        const tx = await tokenContract.transfer(to, amountWei);
+        
+        showStatus('Transaction sent! Waiting for confirmation...', 'info');
+        await tx.wait();
+        
+        showStatus('✅ Payment Successful! Return to Telegram to get your claim code.', 'success');
+        payBtn.textContent = 'Payment Sent';
+        
+        // Optional: Notify Telegram bot via a simple fetch if we had a webhook, 
+        // but for now the user just goes back and taps "Check Payment Status"
+      } catch (err) {
+        showStatus('Transaction failed: ' + (err.reason || err.message), 'error');
+        payBtn.disabled = false;
+        payBtn.textContent = 'Confirm & Send Payment';
+      }
+    });
+  </script>
+</body>
+</html>
