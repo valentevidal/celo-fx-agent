@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SettleySend KYC/AML Policy</title>
+  <style>
+    @page {
+      size: Letter;
+      margin: 0.64in 0.68in 0.7in;
+    }
+
+    :root {
+      --ink: #17150f;
+      --muted: #666057;
+      --faint: #91897d;
+      --line: #d9d0c2;
+      --paper: #fffaf0;
+      --soft: #f5efe3;
+      --accent: #0DA578;
+      --accent-dark: #0a7759;
+      --warn: #9b4c2e;
+      --display: Georgia, "Times New Roman", serif;
+      --body: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Arial, sans-serif;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      color: var(--ink);
+      background: white;
+      font-family: var(--body);
+      font-size: 10.2pt;
+      line-height: 1.48;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .cover {
+      min-height: 9.45in;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      page-break-after: always;
+      background: linear-gradient(180deg, var(--paper), white 68%);
+      margin: -0.64in -0.68in -0.7in;
+      padding: 0.78in 0.78in 0.72in;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .cover::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(23, 21, 15, 0.045) 1px, transparent 1px),
+        linear-gradient(rgba(23, 21, 15, 0.045) 1px, transparent 1px);
+      background-size: 42px 42px;
+      opacity: 0.72;
+      pointer-events: none;
+    }
+
+    .cover > * { position: relative; z-index: 1; }
+
+    .wordmark {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+
+    .wordmark svg {
+      width: 172px;
+      height: auto;
+      display: block;
+    }
+
+    .send-label {
+      font-family: var(--display);
+      font-size: 45px;
+      line-height: 1;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+
+    .subline {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 12pt;
+      font-weight: 650;
+    }
+
+    .cover-title {
+      max-width: 6.6in;
+      margin: 1.24in 0 0;
+    }
+
+    .cover-title h1 {
+      margin: 0;
+      font-family: var(--display);
+      font-size: 53pt;
+      line-height: 0.94;
+      letter-spacing: -0.01em;
+      font-weight: 500;
+    }
+
+    .cover-title p {
+      max-width: 5.5in;
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-size: 14pt;
+      line-height: 1.45;
+    }
+
+    .cover-meta {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 0.6in;
+    }
+
+    .meta-card {
+      min-height: 86px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(255, 250, 240, 0.78);
+    }
+
+    .meta-card b {
+      display: block;
+      color: var(--accent-dark);
+      font-size: 8.4pt;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .meta-card span {
+      color: var(--ink);
+      font-size: 10.2pt;
+      font-weight: 650;
+      line-height: 1.25;
+    }
+
+    .notice {
+      margin-top: 0.42in;
+      padding: 15px 16px;
+      border-left: 4px solid var(--accent);
+      background: rgba(13, 165, 120, 0.08);
+      color: var(--muted);
+      font-size: 9.5pt;
+      line-height: 1.45;
+    }
+
+    .document {
+      max-width: 7.2in;
+      margin: 0 auto;
+    }
+
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 18px;
+      padding-bottom: 16px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .mini-brand {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .mini-brand svg { width: 86px; height: auto; }
+    .mini-brand span { font-family: var(--display); font-size: 23px; }
+
+    .doc-id {
+      color: var(--muted);
+      font-size: 8.5pt;
+      text-align: right;
+    }
+
+    h1, h2, h3 {
+      color: var(--ink);
+      letter-spacing: 0;
+      page-break-after: avoid;
+    }
+
+    .document > h1:first-of-type {
+      display: none;
+    }
+
+    h2 {
+      margin: 25px 0 8px;
+      font-family: var(--display);
+      font-size: 20pt;
+      line-height: 1.08;
+      font-weight: 500;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+    }
+
+    h3 {
+      margin: 18px 0 6px;
+      font-size: 11.3pt;
+      line-height: 1.25;
+    }
+
+    p {
+      margin: 0 0 9px;
+    }
+
+    p strong:first-child {
+      color: var(--ink);
+    }
+
+    ul, ol {
+      margin: 7px 0 12px 20px;
+      padding: 0;
+    }
+
+    li {
+      margin: 3.5px 0;
+      padding-left: 2px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0 16px;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+
+    th, td {
+      border: 1px solid var(--line);
+      padding: 7px 8px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    th {
+      background: var(--soft);
+      color: var(--ink);
+      font-weight: 800;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.92em;
+      background: var(--soft);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 24px 0;
+    }
+
+    .signature-page {
+      page-break-before: always;
+    }
+
+    .document h2:nth-of-type(22) {
+      page-break-before: always;
+    }
+
+    .document h2:nth-of-type(21) {
+      page-break-before: always;
+    }
+
+    .document h2:nth-of-type(22) ~ h3 {
+      margin-top: 24px;
+      border-top: 1px solid var(--line);
+      padding-top: 18px;
+    }
+
+    @media print {
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <section class="cover">
+    <div>
+      <div class="wordmark"><svg width="123" height="36" viewBox="0 0 123 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.95703 28.4688C4.68359 28.4688 3.12109 26.0273 0.523438 28H0.132812V16.6328H0.582031C3.51172 25.1094 6.08984 28.0781 10.0742 28.0781C13.375 28.0781 15.3477 26.2617 15.3477 23.0391C15.3477 20.0312 13.4922 18.7617 9.9375 17.2578L6.48047 15.793C2.76953 14.2305 0.367188 12.1406 0.367188 7.94141C0.367188 3.13672 3.43359 0.1875 8.86328 0.1875C13.5312 0.1875 14.9961 2.47266 17.3789 0.65625H17.7695V11.1445H17.3203C14.7617 3.27344 12.2227 0.578125 8.76562 0.578125C5.69922 0.578125 3.98047 2.27734 3.98047 5.38281C3.98047 8.33203 5.67969 9.67969 9.37109 11.2227L12.8281 12.668C16.3633 14.1328 19.0586 16.2812 19.0586 20.5391C19.0586 25.4023 15.4453 28.4688 9.95703 28.4688ZM38.1211 20.9883L38.5312 21.0664C37.9648 25.7734 35.0938 28.4688 30.4062 28.4688C24.7812 28.4688 21.7148 24.6797 21.7148 17.8242V17.6094C21.7148 10.7539 24.7227 7.02344 30.4062 7.02344C35.5234 7.02344 38.4531 10.1875 38.4531 15.5977C38.4531 16.0273 38.4336 16.418 38.3945 16.8477H26.4805C26.5781 23.1562 28.4141 26.0664 32.3984 26.0664C35.5234 26.0664 37.418 24.4062 38.1211 20.9883ZM30.2109 7.41406C27.7305 7.41406 26.4805 9.95312 26.4805 15.9688V16.2617H31.9102C33.3945 16.2617 33.7656 15.793 33.7656 14.2109V13.918C33.7656 9.5625 32.5156 7.41406 30.2109 7.41406ZM47.7305 28.4688C44.6836 28.4688 42.9648 26.7695 42.9648 23.7227V8.07812H40.0742V7.49219C44.8984 7.49219 46.7734 6.18359 47.2227 1.24219H47.7305V7.49219H51.4023V8.07812H47.7305V23.5078C47.7305 25.5586 48.6094 26.2227 50.1133 26.2227C51.2656 26.2227 52.1641 25.7344 52.8672 24.8555L53.1406 25.1094C51.8125 27.5898 49.8594 28.4688 47.7305 28.4688ZM60.1523 28.4688C57.1055 28.4688 55.3867 26.7695 55.3867 23.7227V8.07812H52.4961V7.49219C57.3203 7.49219 59.1953 6.18359 59.6445 1.24219H60.1523V7.49219H65.5234V8.07812H60.1523V23.5078C60.1523 25.5586 61.0312 26.2227 62.5352 26.2227C63.6875 26.2227 64.5859 25.7344 65.2891 24.8555L65.5625 25.1094C64.2344 27.5898 62.2812 28.4688 60.1523 28.4688ZM75.7383 28H66.5391V27.6094C68.4727 27.4141 68.7656 27.1211 68.7656 25.4609V4.97266C68.7656 3.3125 68.4727 3 66.5391 2.82422V2.43359C69.8008 2.10156 71.7539 1.59375 73.1211 0.265625H73.5117V25.4609C73.5117 27.1211 73.8047 27.4141 75.7383 27.6094V28ZM94.293 20.9883L94.7031 21.0664C94.1367 25.7734 91.2656 28.4688 86.5781 28.4688C80.9531 28.4688 77.8867 24.6797 77.8867 17.8242V17.6094C77.8867 10.7539 80.8945 7.02344 86.5781 7.02344C91.6953 7.02344 94.625 10.1875 94.625 15.5977C94.625 16.0273 94.6055 16.418 94.5664 16.8477H82.6523C82.75 23.1562 84.5859 26.0664 88.5703 26.0664C91.6953 26.0664 93.5898 24.4062 94.293 20.9883ZM86.3828 7.41406C83.9023 7.41406 82.6523 9.95312 82.6523 15.9688V16.2617H88.082C89.5664 16.2617 89.9375 15.793 89.9375 14.2109V13.918C89.9375 9.5625 88.6875 7.41406 86.3828 7.41406ZM100.172 35.2656C98.5703 35.2852 97.5742 34.4453 97.5742 33.0391C97.5742 31.6914 98.4531 30.8711 99.957 30.8711C101.949 30.8711 103.707 32.1406 104.488 30.2656L105.289 28.4297L97.9062 10.0312C97.3203 8.54688 97.0273 8.15625 95.9727 7.88281V7.49219H105.113V7.88281C102.652 8.07812 102.359 8.37109 103.238 10.7344L105.875 17.7656C106.305 18.9375 106.754 20.3438 107.262 22.1406H107.652C108.219 20.4023 108.688 19.0547 109.098 18L110.641 13.8203C112.184 9.62109 111.461 8.11719 108.922 7.88281V7.49219H114.488V7.88281C113.453 8.41016 112.809 9.62109 111.637 12.8047L106.383 27.1211C104.195 33.3125 102.711 35.2656 100.172 35.2656Z" fill="black"/>
+<path d="M119 28.3711C117.203 28.3711 115.934 27.1211 115.934 25.3828C115.934 23.625 117.203 22.375 119 22.375C120.758 22.375 122.027 23.625 122.027 25.3828C122.027 27.1211 120.758 28.3711 119 28.3711Z" fill="#0DA578"/>
+</svg>
+<span class="send-label">Send</span></div>
+      <div class="subline">A subproduct of Settley</div>
+      <div class="cover-title">
+        <h1>KYC/AML Policy</h1>
+        <p>Baseline financial-crime controls for claim-code remittance, escrow funding, recipient verification, and payout-provider operations.</p>
+      </div>
+      <div class="cover-meta">
+        <div class="meta-card"><b>Document</b><span>KYC/AML Policy</span></div>
+        <div class="meta-card"><b>Product</b><span>SettleySend</span></div>
+        <div class="meta-card"><b>Version</b><span>0.1 draft</span></div>
+        <div class="meta-card"><b>Status</b><span>For partner onboarding and legal review</span></div>
+      </div>
+    </div>
+    <div class="notice">This policy is a practical draft for provider applications and internal readiness. It should be reviewed by qualified counsel before production use in any regulated market.</div>
+  </section>
+
+  <article class="document">
+    <div class="doc-header">
+      <div class="mini-brand"><svg width="123" height="36" viewBox="0 0 123 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.95703 28.4688C4.68359 28.4688 3.12109 26.0273 0.523438 28H0.132812V16.6328H0.582031C3.51172 25.1094 6.08984 28.0781 10.0742 28.0781C13.375 28.0781 15.3477 26.2617 15.3477 23.0391C15.3477 20.0312 13.4922 18.7617 9.9375 17.2578L6.48047 15.793C2.76953 14.2305 0.367188 12.1406 0.367188 7.94141C0.367188 3.13672 3.43359 0.1875 8.86328 0.1875C13.5312 0.1875 14.9961 2.47266 17.3789 0.65625H17.7695V11.1445H17.3203C14.7617 3.27344 12.2227 0.578125 8.76562 0.578125C5.69922 0.578125 3.98047 2.27734 3.98047 5.38281C3.98047 8.33203 5.67969 9.67969 9.37109 11.2227L12.8281 12.668C16.3633 14.1328 19.0586 16.2812 19.0586 20.5391C19.0586 25.4023 15.4453 28.4688 9.95703 28.4688ZM38.1211 20.9883L38.5312 21.0664C37.9648 25.7734 35.0938 28.4688 30.4062 28.4688C24.7812 28.4688 21.7148 24.6797 21.7148 17.8242V17.6094C21.7148 10.7539 24.7227 7.02344 30.4062 7.02344C35.5234 7.02344 38.4531 10.1875 38.4531 15.5977C38.4531 16.0273 38.4336 16.418 38.3945 16.8477H26.4805C26.5781 23.1562 28.4141 26.0664 32.3984 26.0664C35.5234 26.0664 37.418 24.4062 38.1211 20.9883ZM30.2109 7.41406C27.7305 7.41406 26.4805 9.95312 26.4805 15.9688V16.2617H31.9102C33.3945 16.2617 33.7656 15.793 33.7656 14.2109V13.918C33.7656 9.5625 32.5156 7.41406 30.2109 7.41406ZM47.7305 28.4688C44.6836 28.4688 42.9648 26.7695 42.9648 23.7227V8.07812H40.0742V7.49219C44.8984 7.49219 46.7734 6.18359 47.2227 1.24219H47.7305V7.49219H51.4023V8.07812H47.7305V23.5078C47.7305 25.5586 48.6094 26.2227 50.1133 26.2227C51.2656 26.2227 52.1641 25.7344 52.8672 24.8555L53.1406 25.1094C51.8125 27.5898 49.8594 28.4688 47.7305 28.4688ZM60.1523 28.4688C57.1055 28.4688 55.3867 26.7695 55.3867 23.7227V8.07812H52.4961V7.49219C57.3203 7.49219 59.1953 6.18359 59.6445 1.24219H60.1523V7.49219H65.5234V8.07812H60.1523V23.5078C60.1523 25.5586 61.0312 26.2227 62.5352 26.2227C63.6875 26.2227 64.5859 25.7344 65.2891 24.8555L65.5625 25.1094C64.2344 27.5898 62.2812 28.4688 60.1523 28.4688ZM75.7383 28H66.5391V27.6094C68.4727 27.4141 68.7656 27.1211 68.7656 25.4609V4.97266C68.7656 3.3125 68.4727 3 66.5391 2.82422V2.43359C69.8008 2.10156 71.7539 1.59375 73.1211 0.265625H73.5117V25.4609C73.5117 27.1211 73.8047 27.4141 75.7383 27.6094V28ZM94.293 20.9883L94.7031 21.0664C94.1367 25.7734 91.2656 28.4688 86.5781 28.4688C80.9531 28.4688 77.8867 24.6797 77.8867 17.8242V17.6094C77.8867 10.7539 80.8945 7.02344 86.5781 7.02344C91.6953 7.02344 94.625 10.1875 94.625 15.5977C94.625 16.0273 94.6055 16.418 94.5664 16.8477H82.6523C82.75 23.1562 84.5859 26.0664 88.5703 26.0664C91.6953 26.0664 93.5898 24.4062 94.293 20.9883ZM86.3828 7.41406C83.9023 7.41406 82.6523 9.95312 82.6523 15.9688V16.2617H88.082C89.5664 16.2617 89.9375 15.793 89.9375 14.2109V13.918C89.9375 9.5625 88.6875 7.41406 86.3828 7.41406ZM100.172 35.2656C98.5703 35.2852 97.5742 34.4453 97.5742 33.0391C97.5742 31.6914 98.4531 30.8711 99.957 30.8711C101.949 30.8711 103.707 32.1406 104.488 30.2656L105.289 28.4297L97.9062 10.0312C97.3203 8.54688 97.0273 8.15625 95.9727 7.88281V7.49219H105.113V7.88281C102.652 8.07812 102.359 8.37109 103.238 10.7344L105.875 17.7656C106.305 18.9375 106.754 20.3438 107.262 22.1406H107.652C108.219 20.4023 108.688 19.0547 109.098 18L110.641 13.8203C112.184 9.62109 111.461 8.11719 108.922 7.88281V7.49219H114.488V7.88281C113.453 8.41016 112.809 9.62109 111.637 12.8047L106.383 27.1211C104.195 33.3125 102.711 35.2656 100.172 35.2656Z" fill="black"/>
+<path d="M119 28.3711C117.203 28.3711 115.934 27.1211 115.934 25.3828C115.934 23.625 117.203 22.375 119 22.375C120.758 22.375 122.027 23.625 122.027 25.3828C122.027 27.1211 120.758 28.3711 119 28.3711Z" fill="#0DA578"/>
+</svg>
+<span>Send</span></div>
+      <div class="doc-id">SettleySend<br>KYC/AML Policy · v0.1 draft</div>
+    </div>
+    <h1 id="settley-kycaml-policy">Settley KYC/AML Policy</h1>
+<p><strong>Document owner:</strong> Compliance / Legal<br />
+<strong>Version:</strong> 0.1 draft<br />
+<strong>Effective date:</strong> [Insert date]<br />
+<strong>Review cadence:</strong> At least annually and after any
+material product, jurisdiction, banking, crypto, or payout-provider
+change<br />
+<strong>Status:</strong> Draft for partner onboarding and legal
+review</p>
+<h2 id="1-purpose">1. Purpose</h2>
+<p>Settley provides a claim-code remittance product that allows a sender
+to fund an escrow with supported digital assets and allows a recipient
+to claim value through supported payout methods, including bank
+transfer, wallet transfer, airtime, data, gift card, or virtual card
+where available.</p>
+<p>This KYC/AML Policy sets out Settley's baseline controls for:</p>
+<ul>
+<li>Identifying and verifying customers and recipients.</li>
+<li>Preventing money laundering, terrorist financing, sanctions evasion,
+fraud, scams, and other prohibited activity.</li>
+<li>Monitoring payments, claims, and payouts.</li>
+<li>Escalating and reporting suspicious activity where required.</li>
+<li>Maintaining records for partner, audit, and regulatory review.</li>
+</ul>
+<p>This policy is designed to support a risk-based compliance program.
+It must be reviewed by qualified counsel before production use in any
+regulated market.</p>
+<h2 id="2-scope">2. Scope</h2>
+<p>This policy applies to:</p>
+<ul>
+<li>Settley employees, founders, contractors, agents, and service
+providers who operate or support the product.</li>
+<li>Senders who fund transfers.</li>
+<li>Recipients who claim transfers.</li>
+<li>Business partners, payout providers, off-ramp providers, card
+providers, gift-card providers, infrastructure providers, and other
+third parties involved in the transfer lifecycle.</li>
+<li>All supported chains, assets, wallets, payment methods, claim codes,
+and payout methods.</li>
+</ul>
+<h2 id="3-regulatory-orientation">3. Regulatory Orientation</h2>
+<p>Settley will operate its compliance program according to generally
+accepted AML/CFT principles, including:</p>
+<ul>
+<li>Risk-based customer identification and verification.</li>
+<li>Customer due diligence and enhanced due diligence for higher-risk
+users or activity.</li>
+<li>Sanctions, politically exposed person, and adverse media screening
+where appropriate.</li>
+<li>Transaction monitoring and suspicious activity escalation.</li>
+<li>Recordkeeping and auditability.</li>
+<li>Third-party provider diligence and oversight.</li>
+</ul>
+<p>Settley will also align its controls with applicable requirements in
+the jurisdictions where it operates, including partner-specific
+requirements imposed by off-ramp, card, gift-card, banking, and
+virtual-asset service providers.</p>
+<h2 id="4-product-risk-statement">4. Product Risk Statement</h2>
+<p>Settley involves digital assets, cross-border transfers, claim codes,
+and third-party payout rails. These features create specific financial
+crime risks, including:</p>
+<ul>
+<li>Use of stolen or sanctioned funds to fund escrow.</li>
+<li>Use of claim codes to obscure the relationship between sender and
+recipient.</li>
+<li>Structuring transfers to avoid limits or review.</li>
+<li>Fraud, romance scams, mule activity, account takeover, or
+coercion.</li>
+<li>Sanctions evasion through wallet transfers or indirect
+beneficiaries.</li>
+<li>Abuse of gift cards, airtime, or virtual cards for resale or
+laundering.</li>
+<li>Mismatch between stated transfer purpose and actual behavior.</li>
+<li>Payout to false identities, compromised accounts, or unauthorized
+recipients.</li>
+</ul>
+<p>Settley will mitigate these risks through identity controls, transfer
+limits, wallet screening, payout provider controls, monitoring rules,
+manual review, and audit records.</p>
+<h2 id="5-roles-and-responsibilities">5. Roles and Responsibilities</h2>
+<h3 id="51-founder--executive-management">5.1 Founder / Executive
+Management</h3>
+<p>Executive management is responsible for:</p>
+<ul>
+<li>Approving this policy and material changes.</li>
+<li>Ensuring adequate resources for compliance operations.</li>
+<li>Setting risk appetite, transfer limits, and supported
+corridors.</li>
+<li>Suspending product features or markets when compliance risk is
+unacceptable.</li>
+</ul>
+<h3 id="52-head-of-legal--compliance-lead">5.2 Head of Legal /
+Compliance Lead</h3>
+<p>The Head of Legal or designated Compliance Lead is responsible
+for:</p>
+<ul>
+<li>Maintaining this policy.</li>
+<li>Reviewing partner requirements and regulatory obligations.</li>
+<li>Approving KYC/KYB standards and escalation procedures.</li>
+<li>Reviewing high-risk cases and suspicious activity escalations.</li>
+<li>Coordinating with outside counsel and regulated partners.</li>
+<li>Ensuring recordkeeping, audit readiness, and staff training.</li>
+</ul>
+<h3 id="53-operations-and-product-team">5.3 Operations and Product
+Team</h3>
+<p>Operations and Product are responsible for:</p>
+<ul>
+<li>Implementing this policy in workflows, product screens, APIs, and
+back-office tooling.</li>
+<li>Ensuring payout status is based on provider confirmation, not user
+assertion.</li>
+<li>Ensuring claim and payout records are durable, auditable, and
+protected.</li>
+<li>Maintaining controls against duplicate payouts and unauthorized
+claims.</li>
+</ul>
+<h2 id="6-customer-identification-and-verification">6. Customer
+Identification and Verification</h2>
+<p>Settley will apply a tiered, risk-based KYC model. The minimum
+required information depends on the role, value, jurisdiction, payout
+method, and partner requirements.</p>
+<h3 id="61-sender-information">6.1 Sender Information</h3>
+<p>For senders, Settley may collect:</p>
+<ul>
+<li>Full name.</li>
+<li>Email address and/or Telegram handle.</li>
+<li>Phone number.</li>
+<li>Wallet address.</li>
+<li>Country of residence.</li>
+<li>Date of birth where required.</li>
+<li>Government identification where required.</li>
+<li>Source of funds or purpose of transfer where required.</li>
+<li>Device, IP, and session metadata.</li>
+</ul>
+<p>For lower-risk, low-value transfers, Settley may apply simplified due
+diligence if permitted by applicable law and partner requirements.
+Higher-risk activity requires enhanced due diligence.</p>
+<h3 id="62-recipient-information">6.2 Recipient Information</h3>
+<p>For recipients, Settley may collect:</p>
+<ul>
+<li>Full name.</li>
+<li>Email address, Telegram handle, and/or phone number.</li>
+<li>Country of residence.</li>
+<li>Payout method selected.</li>
+<li>Bank name and account number for bank payout.</li>
+<li>Wallet address for wallet payout.</li>
+<li>Cardholder information for virtual card issuance.</li>
+<li>Gift-card or airtime delivery information.</li>
+<li>Government identification, BVN, NIN, or other local identity fields
+where required by provider or law.</li>
+</ul>
+<p>Settley will not promise bank, OPay, card, or gift-card payout unless
+the relevant provider confirms the payout method is supported and the
+recipient passes required checks.</p>
+<h3 id="63-business-customers-and-partners">6.3 Business Customers and
+Partners</h3>
+<p>For business customers, partners, and vendors, Settley may
+collect:</p>
+<ul>
+<li>Legal entity name.</li>
+<li>Registration number.</li>
+<li>Registered address.</li>
+<li>Tax identification number where applicable.</li>
+<li>Beneficial ownership information.</li>
+<li>Director or controller information.</li>
+<li>Proof of authorization.</li>
+<li>Business activity and expected volumes.</li>
+<li>Licenses or regulatory registrations where applicable.</li>
+<li>Sanctions, PEP, adverse media, and watchlist screening results.</li>
+</ul>
+<h2 id="7-sanctions-and-watchlist-screening">7. Sanctions and Watchlist
+Screening</h2>
+<p>Settley will screen, directly or through vendors and partners where
+applicable:</p>
+<ul>
+<li>Senders.</li>
+<li>Recipients.</li>
+<li>Business customers.</li>
+<li>Beneficial owners and controllers.</li>
+<li>Wallet addresses.</li>
+<li>Payout accounts.</li>
+<li>High-risk counterparties.</li>
+</ul>
+<p>Screening may include sanctions lists, PEP lists, adverse media, law
+enforcement lists, blockchain risk scores, and provider-specific
+watchlists.</p>
+<p>Settley will not process a transfer, claim, or payout where it knows
+or has reason to believe that a party is sanctioned, blocked,
+prohibited, or otherwise ineligible.</p>
+<h2 id="8-wallet-and-blockchain-risk-controls">8. Wallet and Blockchain
+Risk Controls</h2>
+<p>For on-chain deposits and wallet payouts, Settley will apply controls
+appropriate to the asset, chain, value, and jurisdiction, which may
+include:</p>
+<ul>
+<li>Screening sender and recipient wallet addresses.</li>
+<li>Detecting exposure to sanctioned addresses, mixers, darknet markets,
+scams, stolen funds, ransomware, or high-risk services.</li>
+<li>Requiring additional review for indirect high-risk exposure.</li>
+<li>Rejecting or holding transfers linked to prohibited activity.</li>
+<li>Preserving transaction hashes, chain IDs, token addresses,
+timestamps, and confirmation records.</li>
+</ul>
+<p>Supported chains and tokens must be approved before production
+support. New chains or assets require a compliance and operational
+review.</p>
+<h2 id="9-risk-rating">9. Risk Rating</h2>
+<p>Settley will assign risk ratings to users, transfers, claims, and
+payouts. Risk factors may include:</p>
+<ul>
+<li>Country of sender or recipient.</li>
+<li>Transfer amount and frequency.</li>
+<li>Payout method.</li>
+<li>Chain and asset used.</li>
+<li>Wallet risk score.</li>
+<li>Use of privacy tools, mixers, bridges, or high-risk exchanges.</li>
+<li>Inconsistent identity or account information.</li>
+<li>Multiple claims to the same payout account.</li>
+<li>Multiple accounts controlled by the same device, IP, phone number,
+wallet, or beneficiary.</li>
+<li>Scam indicators or user reports.</li>
+<li>Provider alerts, failed checks, or manual review outcomes.</li>
+</ul>
+<p>Risk ratings may be low, medium, high, or prohibited. High-risk
+activity requires enhanced review before payout.</p>
+<h2 id="10-enhanced-due-diligence">10. Enhanced Due Diligence</h2>
+<p>Enhanced due diligence may be required when:</p>
+<ul>
+<li>Transfer value exceeds internal or provider thresholds.</li>
+<li>Activity is unusual for the user's profile.</li>
+<li>User, wallet, corridor, or payout method is high risk.</li>
+<li>Recipient requests a high-risk payout method.</li>
+<li>There is adverse media, sanctions proximity, PEP exposure, or law
+enforcement concern.</li>
+<li>A partner or provider requests additional information.</li>
+</ul>
+<p>Enhanced due diligence may include:</p>
+<ul>
+<li>Government ID verification.</li>
+<li>Selfie or liveness verification.</li>
+<li>Proof of address.</li>
+<li>Source of funds or source of wealth.</li>
+<li>Relationship between sender and recipient.</li>
+<li>Purpose of transfer.</li>
+<li>Additional wallet or transaction history review.</li>
+<li>Manual compliance approval.</li>
+</ul>
+<h2 id="11-transfer-and-payout-limits">11. Transfer and Payout
+Limits</h2>
+<p>Settley will maintain configurable transfer limits by:</p>
+<ul>
+<li>User verification tier.</li>
+<li>Country.</li>
+<li>Chain and token.</li>
+<li>Payout method.</li>
+<li>Provider limit.</li>
+<li>Daily, weekly, monthly, and lifetime volume.</li>
+<li>Risk score.</li>
+</ul>
+<p>Initial production limits should be conservative until provider
+reliability, fraud controls, and compliance workflows are validated.</p>
+<p>Suggested draft limits for legal review:</p>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Requirements</th>
+<th style="text-align: right;">Single transfer</th>
+<th style="text-align: right;">Monthly volume</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tier 0</td>
+<td>Contact-only, wallet screened</td>
+<td style="text-align: right;">USD 50</td>
+<td style="text-align: right;">USD 100</td>
+</tr>
+<tr>
+<td>Tier 1</td>
+<td>Basic KYC, contact verified</td>
+<td style="text-align: right;">USD 250</td>
+<td style="text-align: right;">USD 1,000</td>
+</tr>
+<tr>
+<td>Tier 2</td>
+<td>Government ID and enhanced checks</td>
+<td style="text-align: right;">USD 1,000</td>
+<td style="text-align: right;">USD 5,000</td>
+</tr>
+<tr>
+<td>Tier 3</td>
+<td>Manual approval / business review</td>
+<td style="text-align: right;">Case-by-case</td>
+<td style="text-align: right;">Case-by-case</td>
+</tr>
+</tbody>
+</table>
+<p>These draft limits are placeholders and must be confirmed by legal
+counsel and payout providers.</p>
+<h2 id="12-transaction-monitoring">12. Transaction Monitoring</h2>
+<p>Settley will monitor the full transfer lifecycle:</p>
+<ol type="1">
+<li>Payment intent created.</li>
+<li>Stablecoin deposit detected.</li>
+<li>Deposit verified.</li>
+<li>Claim code issued.</li>
+<li>Recipient claim initiated.</li>
+<li>Payout method selected.</li>
+<li>Recipient and payout details validated.</li>
+<li>Payout created with provider.</li>
+<li>Provider webhook confirms success, failure, or reversal.</li>
+</ol>
+<p>Monitoring rules may include:</p>
+<ul>
+<li>Multiple failed claim attempts.</li>
+<li>Repeated transfers below review thresholds.</li>
+<li>Rapid claim-and-payout behavior.</li>
+<li>Multiple recipients using the same payout account.</li>
+<li>Multiple senders funding one recipient.</li>
+<li>Multiple recipients linked to one wallet, IP, device, email, or
+phone.</li>
+<li>Wallet exposure to high-risk services.</li>
+<li>Attempts to claim from sanctioned or unsupported jurisdictions.</li>
+<li>Gift-card or virtual-card abuse patterns.</li>
+<li>Mismatches between sender instructions and recipient details.</li>
+</ul>
+<p>Alerts will be reviewed by the Compliance Lead or designated
+operations staff.</p>
+<h2 id="13-claim-code-controls">13. Claim Code Controls</h2>
+<p>Claim codes are sensitive financial instruments. Settley will:</p>
+<ul>
+<li>Generate unique, high-entropy claim codes.</li>
+<li>Store claim codes securely.</li>
+<li>Associate each claim code with one funded payment intent.</li>
+<li>Prevent reuse after successful payout.</li>
+<li>Expire unclaimed codes after a defined period.</li>
+<li>Allow sender cancellation or refund where permitted and safe.</li>
+<li>Lock claim codes after excessive failed attempts.</li>
+<li>Require additional verification when claim behavior is
+suspicious.</li>
+</ul>
+<p>Claim codes must not be considered paid until the payout provider
+confirms successful delivery or settlement.</p>
+<h2 id="14-payout-provider-controls">14. Payout Provider Controls</h2>
+<p>Settley may use third-party providers for bank payout, off-ramp, gift
+cards, airtime, data, virtual cards, or wallet infrastructure.</p>
+<p>Before production use, each provider must be reviewed for:</p>
+<ul>
+<li>Supported countries and payout methods.</li>
+<li>Licensing, regulatory posture, and terms of service.</li>
+<li>KYB and KYC requirements.</li>
+<li>Sanctions and AML controls.</li>
+<li>Data protection and privacy practices.</li>
+<li>Fees, limits, and settlement timelines.</li>
+<li>API reliability and incident process.</li>
+<li>Webhook signing and status reconciliation.</li>
+<li>Refund, reversal, dispute, and failed payout handling.</li>
+</ul>
+<p>Provider integrations must use:</p>
+<ul>
+<li>Unique idempotency keys.</li>
+<li>Internal payout references.</li>
+<li>Provider payout references.</li>
+<li>Webhook signature verification where available.</li>
+<li>Status reconciliation and retry logic.</li>
+<li>Manual review for ambiguous or delayed payout states.</li>
+</ul>
+<h2 id="15-prohibited-activity">15. Prohibited Activity</h2>
+<p>Settley prohibits use of the product for:</p>
+<ul>
+<li>Money laundering or terrorist financing.</li>
+<li>Sanctions evasion.</li>
+<li>Fraud, scams, extortion, blackmail, ransomware, or stolen
+funds.</li>
+<li>Human trafficking, child exploitation, or illegal goods and
+services.</li>
+<li>Illegal gambling or unlicensed financial activity.</li>
+<li>Structuring or evasion of limits.</li>
+<li>Use by sanctioned persons or persons in prohibited
+jurisdictions.</li>
+<li>Use of another person's identity or payout account without
+authorization.</li>
+<li>Resale or abuse of gift cards, cards, or airtime in violation of
+provider rules.</li>
+</ul>
+<p>Settley may suspend, reject, hold, refund, or report activity that
+appears prohibited or suspicious.</p>
+<h2 id="16-suspicious-activity-escalation">16. Suspicious Activity
+Escalation</h2>
+<p>When activity is suspicious, Settley will:</p>
+<ol type="1">
+<li>Pause the transfer, claim, or payout where operationally
+possible.</li>
+<li>Preserve all relevant records.</li>
+<li>Conduct internal review.</li>
+<li>Request additional information where appropriate.</li>
+<li>Escalate to the Head of Legal or Compliance Lead.</li>
+<li>Notify or report to regulated partners or authorities where legally
+required.</li>
+<li>Avoid tipping off users where prohibited.</li>
+</ol>
+<p>Suspicious activity decisions and rationale must be documented.</p>
+<h2 id="17-recordkeeping">17. Recordkeeping</h2>
+<p>Settley will maintain records of:</p>
+<ul>
+<li>Customer and recipient identity information.</li>
+<li>KYC/KYB checks and verification results.</li>
+<li>Sanctions, PEP, adverse media, and wallet screening results.</li>
+<li>Payment intents, deposits, claims, payouts, refunds, reversals, and
+failures.</li>
+<li>On-chain transaction hashes and confirmations.</li>
+<li>Provider references and webhook payloads.</li>
+<li>Manual reviews and escalation decisions.</li>
+<li>Policy versions and approvals.</li>
+<li>Staff training records.</li>
+</ul>
+<p>Records should be retained for at least five years unless a longer
+period is required by law, partner agreement, or internal policy.</p>
+<h2 id="18-data-protection">18. Data Protection</h2>
+<p>Settley will collect only the information reasonably required for
+product operation, compliance, fraud prevention, and partner
+obligations.</p>
+<p>Sensitive data must be:</p>
+<ul>
+<li>Stored securely.</li>
+<li>Access-controlled.</li>
+<li>Encrypted where appropriate.</li>
+<li>Shared only with providers, partners, and authorities where
+necessary and permitted.</li>
+<li>Retained according to legal and operational requirements.</li>
+<li>Deleted or anonymized when retention is no longer required.</li>
+</ul>
+<h2 id="19-training">19. Training</h2>
+<p>Settley personnel involved in product, operations, support,
+engineering, compliance, or partner management must receive AML/KYC
+training appropriate to their role.</p>
+<p>Training should cover:</p>
+<ul>
+<li>Product-specific financial crime risks.</li>
+<li>Red flags and escalation procedures.</li>
+<li>Sanctions and prohibited activity.</li>
+<li>Data handling.</li>
+<li>Claim-code and payout controls.</li>
+<li>Incident and suspicious activity handling.</li>
+</ul>
+<h2 id="20-independent-review">20. Independent Review</h2>
+<p>Settley will periodically review the effectiveness of this policy and
+related controls. Reviews may be conducted internally or by external
+counsel, auditors, or compliance consultants.</p>
+<p>Reviews should consider:</p>
+<ul>
+<li>Changes in product functionality.</li>
+<li>New payout providers or corridors.</li>
+<li>Regulatory changes.</li>
+<li>Fraud or suspicious activity trends.</li>
+<li>Partner feedback.</li>
+<li>Incident reports.</li>
+<li>Monitoring rule performance.</li>
+</ul>
+<h2 id="21-current-implementation-gaps-to-resolve-before-production">21.
+Current Implementation Gaps to Resolve Before Production</h2>
+<p>Before Settley launches live fiat, card, or gift-card payouts, the
+following must be completed:</p>
+<ul>
+<li>Durable database for payments, claims, recipients, payouts, and
+audit logs.</li>
+<li>KYC/KYB vendor or provider-led KYC flow.</li>
+<li>Wallet screening provider or documented manual wallet review
+process.</li>
+<li>Provider-specific payout integration and signed webhook
+handling.</li>
+<li>Idempotent payout creation and retry controls.</li>
+<li>Clear refund and failed-payout process.</li>
+<li>Transfer limits approved by legal and providers.</li>
+<li>Terms of service, privacy policy, and user disclosures.</li>
+<li>Jurisdiction and licensing review.</li>
+<li>Incident response process.</li>
+</ul>
+<h2 id="22-approval">22. Approval</h2>
+<p>By signing below, the undersigned acknowledge that they have reviewed
+this KYC/AML Policy and approve it for use as Settley's baseline
+compliance policy, subject to legal review and updates required by
+applicable law, provider requirements, and product changes.</p>
+<h3 id="head-of-legal">Head of Legal</h3>
+<p>Name: ________________________________________________</p>
+<p>Title: Head of Legal</p>
+<p>Signature: ___________________________________________</p>
+<p>Date: ________________________________________________</p>
+<h3 id="founder">Founder</h3>
+<p>Name: Naro Omo-Osagie</p>
+<p>Title: Founder</p>
+<p>Signature: ___________________________________________</p>
+<p>Date: ________________________________________________</p>
+<h3 id="founder-1">Founder</h3>
+<p>Name: Temisan Gerrrard Agbajoh</p>
+<p>Title: Founder</p>
+<p>Signature: ___________________________________________</p>
+<p>Date: ________________________________________________</p>
+
+  </article>
+</body>
+</html>

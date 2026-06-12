@@ -1,7 +1,7 @@
 {
   "name": "celo-fx-agent",
   "version": "1.0.0",
-  "description": "Celo FX Agent — Telegram remittance bot with live Mento USD→cKES quotes and real onchain settlement",
+  "description": "SettleySend — Telegram remittance bot for stablecoin-funded claim-code payouts",
   "main": "src/index.ts",
   "type": "commonjs",
   "scripts": {

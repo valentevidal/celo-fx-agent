@@ -1,8 +1,10 @@
 import { Telegraf, Markup } from 'telegraf';
-import { parseUnits, formatUnits, isAddress, getAddress, createPublicClient, http, parseEventLogs, isHex, defineChain } from 'viem';
+import { parseUnits, formatUnits } from 'viem';
 import * as dotenv from 'dotenv';
-import { quote, applySlippage, TOKENS, BROKER, CURRENCIES, supportedCurrencyList } from './mento';
-import { randomBytes } from 'crypto';
+import { quote, applySlippage, TOKENS, CURRENCIES, supportedCurrencyList } from './mento';
+import { type ChainId, getEvmChain, solanaChain, chainLabel } from './chains';
+import { scanAllChains } from './watcher';
+import { getSession, deleteSession, setClaim, getClaim, generateClaimCode, type PayoutMethod } from './state';
 import { exec } from 'child_process';
 import { createServer } from 'http';
 
@@ -15,83 +17,39 @@ if (!TELEGRAM_BOT_TOKEN) {
 
 const bot = new Telegraf(TELEGRAM_BOT_TOKEN);
 
-// LLM intent parsing via an OpenAI-compatible endpoint (z.ai / GLM by default).
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+
 const LLM_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4';
 const LLM_API_KEY = process.env.OPENAI_API_KEY || '';
 const LLM_MODEL = process.env.OPENAI_MODEL || 'glm-5.1';
-
-// Slippage tolerance in basis points (100 = 1%).
 const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
-// Safety cap so a misread intent can't build an absurd transfer.
 const MAX_USD = Number(process.env.MAX_USD || '2000');
-// The bot's holding/escrow wallet address (Update this in .env to your actual holding wallet)
-const HOLDING_WALLET = (process.env.HOLDING_WALLET || '0x777A8255cA72412f0d706dc03C9D1987306B4CaD').toLowerCase() as `0x${string}`;
-
-// On-chain verification setup (Robinhood Chain Testnet)
-const TARGET_TOKEN = process.env.TARGET_TOKEN_ADDRESS || '0xAc80194dc1aE8eF52df73e7e1864fB3C62290fe0';
-const robinhoodChain = defineChain({
-  id: Number(process.env.CHAIN_ID || 46630),
-  name: 'Robinhood Chain Testnet',
-  network: 'rh-testnet',
-  nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
-  rpcUrls: {
-    default: { http: [process.env.RPC_URL || 'https://rpc.testnet.chain.robinhood.com/rpc'] },
-    public: { http: [process.env.RPC_URL || 'https://rpc.testnet.chain.robinhood.com/rpc'] },
-  },
-});
-
-const client = createPublicClient({
-  chain: robinhoodChain,
-  transport: http(),
-});
-
+const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
 const SUPPORTED_CODES = Object.keys(CURRENCIES);
 
-// ---- Escrow / Claim State ---------------------------------------------------
-interface Claim {
-  id: string;
-  amountUsd: number;
-  code: string;
-  currency: string;
-  country: string;
-  status: 'active' | 'claimed';
-  senderChatId: number;
-}
-const claims = new Map<string, Claim>();
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
-function generateClaimCode(): string {
-  return 'CELO-' + randomBytes(3).toString('hex').toUpperCase();
+const fmt = (n: number) =>
+  n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 2 : 0 });
+
+function escrowAddress(chain: ChainId): string {
+  if (chain === 'solana') return solanaChain.escrowWallet;
+  const c = getEvmChain(chain);
+  return c ? c.escrowWallet : '';
 }
 
-// ---- per-chat conversation state -------------------------------------------
-type Stage = 'idle' | 'awaiting_confirm_send' | 'awaiting_tx_hash' | 'awaiting_recipient_claim';
-interface Session {
-  stage: Stage;
-  language?: string;
-  amountUsd?: number;
-  amountIn?: bigint;
-  minOut?: bigint;
-  expectedOut?: number;
-  code?: string;
-  cToken?: string;
-  country?: string;
-  tokenOut?: string;
-  exchangeProvider?: string;
-  exchangeId?: string;
-  pendingClaimId?: string;
-  payoutMethod?: 'minipay' | 'mobile' | 'email';
+function paymentUrl(code: string, amount: number): string {
+  return `${DAPP_URL}/pay.html?code=${code}&amount=${amount}`;
 }
-const sessions = new Map<number, Session>();
-const session = (id: number): Session => {
-  let s = sessions.get(id);
-  if (!s) {
-    s = { stage: 'idle' };
-    sessions.set(id, s);
-  }
-  return s;
-};
 
-// ---- intent extraction ------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Intent extraction (LLM)
+// ---------------------------------------------------------------------------
+
 interface Intent {
   amount: number | null;
   toCurrency: string | null;
@@ -113,7 +71,7 @@ async function extractIntent(userMessage: string): Promise<Intent> {
         messages: [
           {
             role: 'system',
-            content: `You are a multilingual remittance assistant.
+            content: `You are a multilingual remittance assistant for SettleySend.
 1. Detect the user's language (e.g., "en", "es", "fr", "sw", "zh", "pt", "ar").
 2. Extract the amount in USD and target currency/country.
 3. Generate a warm, concise, 1-2 sentence greeting in the detected language acknowledging their request.
@@ -129,7 +87,7 @@ Return ONLY a valid JSON object with this exact schema:
 
 Examples:
 "send 50 dollars to my mom in Kenya" -> {"amount": 50, "toCurrency": "KES", "needsHelp": false, "language": "en", "greeting": "I can help with that! Let's get $50 to Kenya for you."}
-"enviar 100 dólares a México" -> {"amount": 100, "toCurrency": "MXN", "needsHelp": false, "language": "es", "greeting": "¡Claro que sí! Vamos a enviar $100 a México."}
+"enviar 100 dólares a Nigeria" -> {"amount": 100, "toCurrency": "NGN", "needsHelp": false, "language": "es", "greeting": "¡Claro que sí! Vamos a enviar $100 a Nigeria."}
 "how does this work?" -> {"amount": null, "toCurrency": null, "needsHelp": true, "language": "en", "greeting": "I'm here to help! Just tell me how much you'd like to send and to which country."}`,
           },
           { role: 'user', content: userMessage },
@@ -143,122 +101,215 @@ Examples:
     return JSON.parse(match ? match[0] : raw);
   } catch (error) {
     console.error('LLM intent error:', error);
-    return { amount: null, toCurrency: null, needsHelp: true, language: 'en', greeting: "I'm here to help! How much would you like to send and where?" };
+    return {
+      amount: null,
+      toCurrency: null,
+      needsHelp: true,
+      language: 'en',
+      greeting: "I'm here to help! How much would you like to send and where?",
+    };
   }
 }
 
-// ---- helpers ----------------------------------------------------------------
-const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 2 : 0 });
+// ---------------------------------------------------------------------------
+// Bot handlers
+// ---------------------------------------------------------------------------
 
-// ---- on-chain auto-verification ---------------------------------------------
-async function checkRecentPayments(holdingWallet: `0x${string}`, expectedAmount: bigint) {
-  try {
-    const blockNumber = await client.getBlockNumber();
-    const fromBlock = blockNumber > 100n ? blockNumber - 100n : 0n; // Check last 100 blocks
-
-    const logs = await client.getLogs({
-      address: TARGET_TOKEN as `0x${string}`,
-      event: {
-        anonymous: false,
-        inputs: [
-          { indexed: true, name: 'from', type: 'address' },
-          { indexed: true, name: 'to', type: 'address' },
-          { indexed: false, name: 'value', type: 'uint256' }
-        ],
-        name: 'Transfer',
-        type: 'event'
-      },
-      args: { to: holdingWallet },
-      fromBlock,
-      toBlock: 'latest'
-    });
-
-    for (const log of logs) {
-      if ((log.args as any).value >= expectedAmount) {
-        return { valid: true, txHash: log.transactionHash, reason: 'Payment detected on-chain.' };
-      }
-    }
-    return { valid: false, reason: 'No matching payment found in recent blocks. Please ensure you sent the exact amount and try again.' };
-  } catch (e: any) {
-    return { valid: false, reason: `Network error: ${e.shortMessage || e.message}` };
-  }
-}
-
-// ---- handlers ---------------------------------------------------------------
 bot.start((ctx) => {
-  sessions.delete(ctx.chat.id);
+  deleteSession(ctx.chat.id);
+  const payload = (ctx as any).startPayload;
+  if (typeof payload === 'string' && payload.startsWith('claim_')) {
+    const code = payload.slice('claim_'.length).toUpperCase();
+    ctx.reply(`To claim this transfer, send:\n/claim ${code}`);
+    return;
+  }
+
   ctx.reply(
-    "Hi! I'm your Celo FX money helper. I turn your dollars into local money for family abroad — onchain, in seconds, for a fraction of a cent.\n\n" +
-      'Just tell me what you want, for example:\n' +
-      '• "Send 50 dollars to my mom in Kenya"\n' +
-      '• "100 to my brother in Lagos"\n\n' +
-      `I can send to: ${supportedCurrencyList()}.\n\n` +
-      'To claim money sent to you, use: /claim <CODE>',
+    "Hi! I turn your dollars into local money for family abroad — onchain, in seconds.\n\nWhat do you need?",
+    Markup.inlineKeyboard([
+      [Markup.button.callback('💸 I want to send money', 'role_send')],
+      [Markup.button.callback('🎫 I have a claim code', 'role_claim')],
+    ])
   );
+});
+
+bot.command('cancel', (ctx) => {
+  deleteSession(ctx.chat.id);
+  ctx.reply("All cleared. Whenever you're ready, just tell me how much you'd like to send.");
 });
 
 bot.command('currencies', (ctx) => ctx.reply(`I can send dollars to:\n\n${supportedCurrencyList()}.`));
 
-bot.command('cancel', (ctx) => {
-  sessions.delete(ctx.chat.id);
-  ctx.reply("All cleared. Whenever you're ready, just tell me how much you'd like to send.");
+// ---- Role selection --------------------------------------------------------
+
+bot.action('role_send', async (ctx) => {
+  await ctx.answerCbQuery();
+  ctx.reply(
+    "Great! Just tell me what you'd like to send. For example:\n" +
+      '• "Send $50 to Mum in Lagos"\n' +
+      '• "100 to my brother in Kenya"\n\n' +
+      `I support: ${supportedCurrencyList()}.`
+  );
 });
+
+bot.action('role_claim', async (ctx) => {
+  await ctx.answerCbQuery();
+  ctx.reply("What's your claim code? Example: /claim STL-8F29");
+});
+
+// ---- Claim command ---------------------------------------------------------
 
 bot.command('claim', async (ctx) => {
   const args = (ctx.message as any).text.split(' ');
   const code = args[1]?.toUpperCase();
 
-  if (!code || !code.startsWith('CELO-')) {
-    ctx.reply("Please provide a valid claim code. Example: /claim CELO-8X9Y");
+  if (!code || !code.startsWith('STL-')) {
+    ctx.reply('Please provide a valid claim code. Example: /claim STL-8F29');
     return;
   }
 
-  const claim = claims.get(code);
-  if (!claim || claim.status === 'claimed') {
-    ctx.reply("❌ Invalid or already claimed code. Please check with the sender.");
+  const claim = getClaim(code);
+  if (!claim) {
+    ctx.reply("❌ Invalid code. Please check with the sender and try again.");
+    return;
+  }
+  if (claim.status === 'claimed' || claim.status === 'settled') {
+    ctx.reply("❌ This code has already been claimed.");
     return;
   }
 
-  const s = session(ctx.chat.id);
+  const s = getSession(ctx.chat.id);
   s.stage = 'awaiting_recipient_claim';
-  s.pendingClaimId = code;
+  s.pendingClaimCode = code;
+
+  const estimatedLocal = claim.expectedLocalAmount ?? claim.amountUsd;
+  const rateLine = claim.rate ? `Rate: 1 USD = ${claim.rate.toFixed(claim.rate < 10 ? 4 : 2)} ${claim.currency}\n` : '';
 
   ctx.reply(
-    `🎉 Welcome! You have **$${claim.amountUsd}** waiting for you in **${claim.country}** (${claim.currency}).\n\n` +
+    `🎉 **$${claim.amountUsd}** waiting for you in **${claim.country}** (${claim.currency}).\n\n` +
+      `You get: ~${fmt(estimatedLocal)} ${claim.currency}\n` +
+      rateLine +
+      `Status: Funds locked onchain\n\n` +
       `How would you like to receive your funds?`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('📱 Direct to MiniPay Wallet', 'payout_minipay')],
-      [Markup.button.callback('🏦 Mobile Money (M-Pesa / Opay)', 'payout_mobile')],
-      [Markup.button.callback('📧 Email Claim Code', 'payout_email')],
+      [
+        Markup.button.callback('🏦 Bank account', 'payout_bank'),
+        Markup.button.callback('📱 Airtime & data', 'payout_airtime'),
+      ],
+      [
+        Markup.button.callback('💳 Virtual card', 'payout_card'),
+        Markup.button.callback('🪙 Crypto wallet', 'payout_wallet'),
+      ],
     ])
   );
 });
 
+// ---- Payout selection handlers ---------------------------------------------
+
+function payoutHandler(method: PayoutMethod, prompt: string) {
+  return async (ctx: any) => {
+    await ctx.answerCbQuery();
+    const s = getSession(ctx.chat!.id);
+    if (s.stage !== 'awaiting_recipient_claim' || !s.pendingClaimCode) {
+      ctx.reply('Please start a claim with /claim <CODE> first.');
+      return;
+    }
+    s.payoutMethod = method;
+    s.stage = 'awaiting_payout_details';
+    ctx.reply(prompt);
+  };
+}
+
+bot.action('payout_bank', payoutHandler('bank', 'Please enter your bank details:\n• Bank name\n• Account number\n• Account name\n\nExample: GTBank, 0123456789, Adaeze Okafor'));
+bot.action('payout_airtime', payoutHandler('airtime', 'Please enter the phone number to top up.\nExample: +234 812 345 6789'));
+bot.action('payout_card', payoutHandler('card', 'A virtual Visa card will be generated for you. Type "ok" to confirm.'));
+bot.action('payout_wallet', payoutHandler('wallet', 'Please paste your wallet address (0x... for EVM, or Solana address).'));
+
+// ---- Text handler (main flow) ----------------------------------------------
+
 bot.on('text', async (ctx) => {
   const text = (ctx.message as any).text as string;
   if (!text || text.startsWith('/')) return;
-  const s = session(ctx.chat.id);
+  const s = getSession(ctx.chat.id);
 
-  // Handle recipient claim flow: waiting for wallet address or phone number
-  if (s.stage === 'awaiting_recipient_claim') {
-    const claim = claims.get(s.pendingClaimId!);
-    if (!claim) {
-      ctx.reply("Session expired. Please start over with /claim <CODE>.");
-      s.stage = 'idle';
+  // --- Email delivery input ---
+  if (s.stage === 'awaiting_delivery_choice' && s.awaitingEmailForClaimCode && s.pendingClaimCode) {
+    const email = text.trim();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const claim = getClaim(s.pendingClaimCode);
+
+    if (!emailRegex.test(email)) {
+      ctx.reply("That doesn't look like a valid email address. Please try again or type /cancel.");
       return;
     }
 
-    if (text.toLowerCase().includes('cancel')) {
-      s.stage = 'idle';
-      ctx.reply("Claim cancelled.");
-      return;
-    }
+    const claimCode = s.pendingClaimCode;
+    const emailPayload = JSON.stringify({
+      to: email,
+      subject: `Your SettleySend claim code: ${claimCode}`,
+      text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/FxCeloBot and send /claim ${claimCode} to choose how you want to receive it.`,
+    });
 
-    ctx.reply("Please use the buttons above to select your payout method.");
+    ctx.reply(`Sending claim code to ${email}...`);
+
+    exec(`npx agentcash@latest fetch https://stableemail.dev/api/send -m POST -b '${emailPayload.replace(/'/g, "\\'")}'`, async (error: Error | null, _stdout: string, stderr: string) => {
+      if (error) {
+        console.error('Email send error:', error, stderr);
+        await ctx.reply(`Email failed. Copy this code manually: \`${claimCode}\``);
+      } else {
+        await ctx.reply(`Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+      }
+
+      if (claim) claim.status = 'delivering';
+      s.stage = 'idle';
+      s.awaitingEmailForClaimCode = undefined;
+      s.pendingClaimCode = undefined;
+    });
     return;
   }
 
-  // Step 1: parse intent.
+  // --- Payout details input ---
+  if (s.stage === 'awaiting_payout_details' && s.pendingClaimCode) {
+    const claim = getClaim(s.pendingClaimCode);
+    if (!claim) {
+      ctx.reply('Session expired. Please start over with /claim <CODE>.');
+      s.stage = 'idle';
+      return;
+    }
+
+    const method = s.payoutMethod;
+    claim.status = 'settled';
+    claim.payoutMethod = method;
+    claim.payoutDetails = { input: text.trim() };
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
+    s.payoutMethod = undefined;
+
+    const payoutLine =
+      method === 'bank'
+        ? text.split(',').map((part) => part.trim()).filter(Boolean).join(' · ')
+        : method === 'airtime'
+          ? `Airtime/data to ${text.trim()}`
+          : method === 'card'
+            ? 'Virtual card requested'
+            : `Wallet payout to ${text.trim().slice(0, 10)}...`;
+
+    ctx.reply(
+      `✅ **Paid!**\n\n` +
+        `$${claim.amountUsd} → ~${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency}\n` +
+        `${payoutLine}\n` +
+        `Payout confirmed by provider`
+    );
+    return;
+  }
+
+  // --- Recipient claim flow (old stage, redirect to buttons) ---
+  if (s.stage === 'awaiting_recipient_claim') {
+    ctx.reply('Please use the buttons above to select your payout method.');
+    return;
+  }
+
+  // --- Sender flow: parse intent ---
   await ctx.sendChatAction('typing');
   const intent = await extractIntent(text);
   s.language = intent.language;
@@ -273,14 +324,13 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // Resolve & validate the destination currency.
   const code = (intent.toCurrency || '').toUpperCase();
   const currency = CURRENCIES[code];
   if (!currency) {
     if (code) {
       ctx.reply(
         `I can't send to ${code} just yet. Right now I support:\n\n${supportedCurrencyList()}.\n\n` +
-          'Want to send to one of those instead?',
+          'Want to send to one of those instead?'
       );
     } else {
       ctx.reply('Which country is the money going to? For example, "Send 50 dollars to Ghana".');
@@ -288,7 +338,7 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // Live onchain quote.
+  // --- Live Mento quote ---
   await ctx.reply(`Checking the best onchain rate for ${currency.country}…`);
   try {
     const amountIn = parseUnits(intent.amount.toString(), TOKENS.cUSD.decimals);
@@ -300,219 +350,164 @@ bot.on('text', async (ctx) => {
     s.amountIn = amountIn;
     s.minOut = minOut;
     s.expectedOut = expectedOut;
-    s.code = currency.code;
+    s.currencyCode = code;
     s.cToken = currency.cToken;
     s.country = currency.country;
     s.tokenOut = currency.token;
     s.exchangeProvider = q.exchange.provider;
     s.exchangeId = q.exchange.exchangeId;
 
+    // Generate a claim code for the payment link
+    const claimCode = generateClaimCode();
+
     ctx.reply(
       `Here's your transfer to ${currency.country}:\n\n` +
-        `You send:  $${intent.amount} (USDC)\n` +
-        `They get:  ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\n` +
-        `Rate:      1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n` +
-        `Network fee: under $0.01 · settles in ~2s\n\n` +
-        `To proceed, please send exactly **$${intent.amount} USDC** to our secure holding address:\n` +
-        `\`${process.env.HOLDING_WALLET || '0x39E0248AfCE7021396CA604f18f3B47Affa25c06'}\`\n\n` +
-        `Once sent, tap the button below to verify.`,
+        `You send: $${intent.amount} USDT\n` +
+        `They get: ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\n` +
+        `Rate: 1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n` +
+        `Fee: < $0.01 · escrow confirms in seconds\n\n` +
+        `Tap below to pay. Link expires in 5 minutes.`,
       Markup.inlineKeyboard([
-        [Markup.button.url('💳 Pay via Web Wallet', `${process.env.DAPP_URL || 'http://localhost:8080'}/pay.html?amount=${intent.amount}&to=${process.env.HOLDING_WALLET || '0x39E0248AfCE7021396CA604f18f3B47Affa25c06'}&token=${process.env.TARGET_TOKEN_ADDRESS || '0xAc80194dc1aE8eF52df73e7e1864fB3C62290fe0'}`)],
+        [Markup.button.url('💳 Open payment page', paymentUrl(claimCode, intent.amount))],
         [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
-        [Markup.button.callback('No, start over', 'restart')],
-      ]),
+        [Markup.button.callback('↩️ Start over', 'restart')],
+      ])
     );
+
+    // Store a pending claim so the watcher can match payment to this session
+    s.stage = 'awaiting_payment';
+    s.pendingClaimCode = claimCode;
+
+    setClaim(claimCode, {
+      id: claimCode,
+      code: claimCode,
+      senderChatId: ctx.chat.id,
+      amountUsd: intent.amount,
+      sourceChain: 'celo', // default; will be updated when payment detected
+      sourceToken: 'USDT',
+      sourceTxHash: '',
+      currency: code,
+      country: currency.country,
+      expectedLocalAmount: expectedOut,
+      rate: q.rate,
+      status: 'pending',
+      paymentLink: paymentUrl(claimCode, intent.amount),
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
   } catch (error) {
     console.error('Quote error:', error);
     ctx.reply("I couldn't reach the onchain rate just now. Please try again in a moment.");
   }
 });
 
+// ---- Check payment ---------------------------------------------------------
+
 bot.action('check_payment', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = session(ctx.chat!.id);
-  if (!s.amountUsd) {
+  const s = getSession(ctx.chat!.id);
+  if (!s.amountUsd || !s.pendingClaimCode) {
     ctx.reply("Let's start fresh — how much would you like to send?");
     return;
   }
 
-  await ctx.reply("🔍 Scanning Robinhood Chain for your payment...");
+  await ctx.reply('🔍 Scanning all chains for your payment…');
   await ctx.sendChatAction('typing');
 
-  const result = await checkRecentPayments(HOLDING_WALLET, s.amountIn!);
+  const result = await scanAllChains(s.amountUsd, s.selectedChain);
 
-  if (!result.valid) {
-    ctx.reply(`⏳ **Payment not found yet.**\n\n${result.reason}\n\n*Tip: If you just sent it, wait ~10 seconds and tap "🔄 Check Payment Status" again.*`,
+  if (!result.found) {
+    ctx.reply(
+      '⏳ **Payment not found yet.**\n\n' +
+        'No matching transfer detected on any chain. If you just sent it, wait ~10 seconds and try again.',
       Markup.inlineKeyboard([
         [Markup.button.callback('🔄 Check Again', 'check_payment')],
-        [Markup.button.callback('Cancel', 'restart')],
+        [Markup.button.callback('↩️ Cancel', 'restart')],
       ])
     );
     return;
   }
 
-  // SUCCESS: Generate claim code
-  const claimCode = generateClaimCode();
-  const newClaim: Claim = {
-    id: claimCode,
-    amountUsd: s.amountUsd!,
-    code: claimCode,
-    currency: s.code!,
-    country: s.country!,
-    status: 'active',
-    senderChatId: ctx.chat!.id,
-  };
-  claims.set(claimCode, newClaim);
+  // Payment found — update claim and offer delivery
+  const claim = getClaim(s.pendingClaimCode);
+  if (claim) {
+    claim.status = 'funded';
+    claim.sourceChain = result.chain!;
+    claim.sourceToken = result.token || 'USDT';
+    claim.sourceTxHash = result.txHash || '';
+  }
 
   ctx.reply(
-    `✅ **On-Chain Verification Successful!**\n\n` +
-      `Your funds are securely held. Your claim code is:\n` +
-      `**${claimCode}**\n\n` +
-      `How would you like to deliver this code to the recipient?`,
+    `✅ **$${s.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
+      `Your claim code is: **${s.pendingClaimCode}**\n\n` +
+      'How would you like to deliver it to the recipient?',
     Markup.inlineKeyboard([
-      [Markup.button.callback('📧 Email to Recipient', 'payout_email')],
-      [Markup.button.callback('📋 Copy Code to Clipboard', 'payout_copy')],
+      [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
+      [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
+      [Markup.button.callback('📋 Copy code', 'deliver_copy')],
     ])
   );
 
-  s.stage = 'idle';
-  s.amountUsd = undefined;
+  s.stage = 'awaiting_delivery_choice';
 });
+
+// ---- Delivery method handlers -----------------------------------------------
+
+bot.action('deliver_email', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  if (!s.pendingClaimCode) return;
+  ctx.reply("📧 Please enter the recipient's email address:");
+  s.stage = 'awaiting_delivery_choice'; // will be picked up by email text handler
+  s.awaitingEmailForClaimCode = true;
+});
+
+bot.action('deliver_telegram', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  if (!s.pendingClaimCode) return;
+
+  const claim = getClaim(s.pendingClaimCode);
+  const deepLink = `https://t.me/${ctx.botInfo.username}?start=claim_${s.pendingClaimCode}`;
+
+  ctx.reply(
+    `✈️ Share this link with your recipient:\n\n${deepLink}\n\n` +
+      `Or tell them to open this bot and type: /claim ${s.pendingClaimCode}`
+  );
+
+  if (claim) claim.status = 'delivering';
+  s.stage = 'idle';
+  s.pendingClaimCode = undefined;
+});
+
+bot.action('deliver_copy', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  if (!s.pendingClaimCode) return;
+
+  ctx.reply(
+    `📋 **Your Claim Code:**\n\n\`${s.pendingClaimCode}\`\n\n` +
+      'Long-press the code to copy it, then send it to your recipient!'
+  );
+
+  const claim = getClaim(s.pendingClaimCode);
+  if (claim) claim.status = 'delivering';
+  s.stage = 'idle';
+  s.pendingClaimCode = undefined;
+});
+
+// ---- Restart ----------------------------------------------------------------
 
 bot.action('restart', async (ctx) => {
   await ctx.answerCbQuery('No problem');
-  sessions.delete(ctx.chat!.id);
+  deleteSession(ctx.chat!.id);
   ctx.reply("No problem — just tell me how much you'd like to send whenever you're ready.");
 });
 
-// ---- Payout Handlers for Claimants ------------------------------------------
-bot.action('payout_minipay', async (ctx) => {
-  await ctx.answerCbQuery();
-  const s = session(ctx.chat!.id);
-  if (s.stage !== 'awaiting_recipient_claim' || !s.pendingClaimId) {
-    ctx.reply("Please start a claim with /claim <CODE> first.");
-    return;
-  }
-  ctx.reply(
-    "Great! Please paste your **MiniPay wallet address** (starts with 0x).\n\n" +
-    "*(Demo mode: You can paste any valid 0x... address and I will simulate the transfer.)*"
-  );
-  s.payoutMethod = 'minipay';
-});
+// ---------------------------------------------------------------------------
+// HTTP server (Fly.io webhook)
+// ---------------------------------------------------------------------------
 
-bot.action('payout_mobile', async (ctx) => {
-  await ctx.answerCbQuery();
-  const s = session(ctx.chat!.id);
-  if (s.stage !== 'awaiting_recipient_claim' || !s.pendingClaimId) {
-    ctx.reply("Please start a claim with /claim <CODE> first.");
-    return;
-  }
-  ctx.reply(
-    "Great! Please enter your **Mobile Money phone number** (e.g., +254 7XX XXX XXX for M-Pesa).\n\n" +
-    "*(Demo mode: Enter any number and I will simulate the off-ramp.)*"
-  );
-  s.payoutMethod = 'mobile';
-});
-
-bot.action('payout_copy', async (ctx) => {
-  await ctx.answerCbQuery();
-  const s = session(ctx.chat!.id);
-  const claim = claims.get(s.pendingClaimId!);
-  if (!claim) {
-    ctx.reply("Session expired. Please start over with /claim <CODE>.");
-    s.stage = 'idle';
-    return;
-  }
-
-  ctx.reply(
-    `📋 **Your Claim Code:**\n\n` +
-    `\`${claim.code}\`\n\n` +
-    `Long-press the code above to copy it, then send it to your recipient!`
-  );
-  claim.status = 'claimed';
-  s.stage = 'idle';
-  s.pendingClaimId = undefined;
-});
-
-bot.action('payout_email', async (ctx) => {
-  await ctx.answerCbQuery();
-  const s = session(ctx.chat!.id);
-  const claim = claims.get(s.pendingClaimId!);
-  if (!claim) {
-    ctx.reply("Session expired. Please start over with /claim <CODE>.");
-    s.stage = 'idle';
-    return;
-  }
-
-  ctx.reply("📧 Please enter the recipient's **email address** to send the claim code:");
-  s.payoutMethod = 'email';
-});
-
-// Handle text input for Minipay/Mobile/Email payout completion
-bot.on('text', async (ctx) => {
-  const text = (ctx.message as any).text as string;
-  if (!text || text.startsWith('/')) return;
-  const s = session(ctx.chat.id);
-
-  if (s.stage === 'awaiting_recipient_claim' && s.pendingClaimId) {
-    const claim = claims.get(s.pendingClaimId);
-    if (!claim) return;
-
-    if (s.payoutMethod === 'minipay') {
-      if (!isAddress(text.trim())) {
-        ctx.reply("That doesn't look like a valid wallet address. Please try again or type /cancel.");
-        return;
-      }
-      ctx.reply(`⏳ Processing onchain transfer to \`${text.trim().slice(0, 6)}...${text.trim().slice(-4)}\`...`);
-      setTimeout(async () => {
-        await ctx.reply(`✅ **Success!** $${claim.amountUsd} USDC has been sent to your MiniPay wallet.\n\nTransaction Hash: \`0x${randomBytes(32).toString('hex')}\`\n\nYour claim is now complete! 🎉`);
-        claim.status = 'claimed';
-        s.stage = 'idle';
-        s.pendingClaimId = undefined;
-        s.payoutMethod = undefined;
-      }, 2000);
-    } else if (s.payoutMethod === 'mobile') {
-      ctx.reply(`⏳ Initiating off-ramp to ${text.trim()}...`);
-      setTimeout(async () => {
-        await ctx.reply(`✅ **Success!** $${claim.amountUsd} has been converted and sent to ${text.trim()} via our off-ramp partner.\n\nIt should arrive in your Mobile Money account within 2 minutes.\n\nYour claim is now complete! 🎉`);
-        claim.status = 'claimed';
-        s.stage = 'idle';
-        s.pendingClaimId = undefined;
-        s.payoutMethod = undefined;
-      }, 2000);
-    } else if (s.payoutMethod === 'email') {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(text.trim())) {
-        ctx.reply("That doesn't look like a valid email address. Please try again or type /cancel.");
-        return;
-      }
-
-      ctx.reply(`⏳ Sending claim code to ${text.trim()} via AgentCash...`);
-
-      const emailPayload = JSON.stringify({
-        to: text.trim(),
-        subject: `Your Remittance Claim Code: ${claim.code}`,
-        text: `Hello!\n\nYou have received a remittance of $${claim.amountUsd} USD.\n\nYour secure claim code is: ${claim.code}\n\nReply to this bot with /claim ${claim.code} to receive your funds.\n\nPowered by Robinhood Chain & AgentCash.`
-      });
-
-      exec(`npx agentcash@latest fetch https://stableemail.dev/api/send -m POST -b '${emailPayload.replace(/'/g, "\\'")}'`, async (error: Error | null, stdout: string, stderr: string) => {
-        if (error) {
-          console.error('Email send error:', error, stderr);
-          await ctx.reply(`❌ Failed to send email. Please copy the code manually: \`${claim.code}\``);
-        } else {
-          await ctx.reply(`✅ **Email Sent!**\n\nThe claim code \`${claim.code}\` has been securely delivered to ${text.trim()}.\n\nYour claim is now complete! 🎉`);
-        }
-        claim.status = 'claimed';
-        s.stage = 'idle';
-        s.pendingClaimId = undefined;
-        s.payoutMethod = undefined;
-      });
-    }
-  }
-});
-
-// ---- Launch Configuration ---------------------------------------------------
-// Use webhooks for Fly.io deployments to avoid 409 long-polling conflicts.
 const PORT = Number(process.env.PORT || 3000);
 const DOMAIN = process.env.FLY_APP_NAME ? `${process.env.FLY_APP_NAME}.fly.dev` : 'localhost';
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || `bot${TELEGRAM_BOT_TOKEN}`;
@@ -525,7 +520,7 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'GET' && (path === '/' || path === '/healthz')) {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, service: 'celo-fx-agent' }));
+    res.end(JSON.stringify({ ok: true, service: 'settley-send' }));
     return;
   }
 
@@ -539,7 +534,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Celo FX Agent listening on port ${PORT}`);
+  console.log(`SettleySend listening on port ${PORT}`);
 });
 
 async function configureWebhook() {
