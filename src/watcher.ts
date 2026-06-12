@@ -1,5 +1,6 @@
 import { type Address, parseUnits } from 'viem';
 import { type ChainId, getEvmChain, ERC20_TRANSFER_EVENT, solanaChain } from './chains';
+import { getLastScannedBlock, setLastScannedBlock } from './blockStore';
 
 export interface PaymentResult {
   found: boolean;
@@ -10,7 +11,7 @@ export interface PaymentResult {
 }
 
 // ---------------------------------------------------------------------------
-// EVM payment scanning — checks last N blocks for ERC-20 Transfer to escrow
+// EVM payment scanning — checks from last scanned block for ERC-20 Transfer to escrow
 // ---------------------------------------------------------------------------
 
 export async function scanEvmPayments(
@@ -23,7 +24,11 @@ export async function scanEvmPayments(
 
   try {
     const blockNumber = await chain.client.getBlockNumber();
-    const fromBlock = blockNumber > 200n ? blockNumber - 200n : 0n;
+    const lastScanned = getLastScannedBlock(chainId);
+    // Fallback to 2000 blocks (~2-4 hours) if no history or state is corrupted
+    const fromBlock = lastScanned > 0n && lastScanned < blockNumber 
+      ? lastScanned 
+      : (blockNumber > 2000n ? blockNumber - 2000n : 0n);
 
     for (const token of chain.tokens) {
       if (tokenSymbol && token.symbol !== tokenSymbol) continue;
@@ -41,6 +46,7 @@ export async function scanEvmPayments(
       for (const log of logs) {
         const value = (log.args as any).value as bigint;
         if (value >= expected) {
+          setLastScannedBlock(chainId, blockNumber);
           return {
             found: true,
             txHash: log.transactionHash,
@@ -51,6 +57,8 @@ export async function scanEvmPayments(
         }
       }
     }
+    // Update even if no payment found, to advance the window and save RPC calls
+    setLastScannedBlock(chainId, blockNumber);
   } catch (e: any) {
     console.error(`scanEvmPayments(${chainId}) error:`, e.shortMessage || e.message);
   }
