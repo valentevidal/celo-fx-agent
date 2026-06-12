@@ -1,94 +1,103 @@
 # 🌍 Settley FX Settlement Agent
 
-> **Autonomous, conversational onchain routing for cross-border stablecoin payments.**  
+> **Autonomous, conversational onchain routing for cross-border stablecoin payments.**
 > Built for the **Celo Onchain Agents Hackathon** | [View on Agentscan](https://agentscan.info/agents/b8b95711-384a-4684-8c46-247dd39768df)
 
 ## 🚀 The Problem
 Cross-border remittances are plagued by high fees, slow settlement, and complex DeFi UIs that exclude non-technical users (like diaspora workers sending money home). Users shouldn't need to understand "slippage," "routing," or "calldata" to send money to their families.
 
 ## 💡 The Solution
-The **Settley FX Settlement Agent** is a Telegram-based AI assistant that abstracts away all DeFi complexity. It uses a **local LLM** to understand natural language intent, fetches real-time rates from **Ubeswap**, and generates secure, signable onchain transactions via **viem**. 
+The **Settley FX Settlement Agent** is a Telegram-based AI assistant that abstracts away all DeFi complexity. It uses an **LLM** to understand natural-language intent, fetches **live onchain rates from Mento**, and hands off a **slippage-protected, non-custodial** transaction the user signs in their own wallet (MiniPay).
 
 It is designed to be **mom-friendly**: zero crypto jargon, forgiving conversational input, and clear, step-by-step guidance. The bot *never* holds user funds; it acts purely as a non-custodial intent router.
 
+**Supported corridors (11, all live):** Kenya (KES), Nigeria (NGN), Ghana (GHS), South Africa (ZAR), West Africa CFA (XOF), Colombia (COP), Brazil (BRL), Eurozone (EUR), Australia (AUD), Canada (CAD), Philippines (PHP) — every one a direct cUSD↔local pair on Mento, no multi-hop.
+
+> **Live-verified:** `100 cUSD → 134,677 NGN @ 1346.77` · `12,807 KES @ 128.07` · `86.26 EUR @ 0.8626` — all quoted directly from the Mento Broker on Celo mainnet.
+
 ## ✨ Key Features
-- 🧠 **Local-First LLM Intent**: Uses Ollama (e.g., `qwen2.5` or `llama3.2`) to parse flexible, natural language requests (e.g., *"Send 50 dollars to Kenya"*) into structured onchain actions. No external API keys required.
-- 📊 **Real-Time DEX Aggregation**: Queries the Ubeswap V3 API for live, accurate exchange rates and gas estimates.
-- ⛓️ **Deterministic Onchain Execution**: Uses `viem` to encode real `swapExactTokensForTokens` calldata, ensuring transparent, verifiable onchain activity.
-- 📱 **Mobile-Native Handoff**: Generates MiniPay-compatible `ce://` deep links for seamless wallet approval on mobile devices.
-- 🔄 **Proactive UX**: Offers market insights on startup and gentle, guided help flows for users who need assistance.
-- 🛡️ **Self-Healing Uptime**: Managed via `pm2` to guarantee 24/7 availability for the hackathon demo and beyond.
+- 🧠 **Pluggable LLM Intent**: Parses flexible natural language (*"Send 50 dollars to my mom in Kenya"*) into structured actions via any OpenAI-compatible endpoint — z.ai/GLM by default, or a local Ollama model. Defensive JSON parsing handles reasoning-model output.
+- 📊 **Live Onchain Quotes (Mento)**: Queries the **Mento Broker** directly via `viem` for real cUSD→local pricing across **11 currencies** (KES, NGN, GHS, ZAR, XOF, COP, BRL, EUR, AUD, CAD, PHP) — discovering each exchange at runtime and caching it. No third-party rate API to break.
+- 🛡️ **Slippage Protection**: `amountOutMin` is derived from the live quote minus a configurable guard (`SLIPPAGE_BPS`, default 1%), plus a per-transfer `MAX_USD` safety cap.
+- ⛓️ **Real Onchain Settlement**: A wallet page (`public/execute.html`) runs **approve → Mento `swapIn` → transfer to recipient** through the injected EIP-1193 provider, then surfaces **real tx hashes + Celoscan links**.
+- 💬 **Stateful Conversation**: Per-chat sessions collect amount → confirmation → recipient address, with `/cancel` and graceful "Kenya only (for now)" handling.
 
 ## 🏗️ Architecture
 
 ```text
-[User in Telegram] 
-       │ (Natural Language: "Send 50 USD to Kenya")
+[User in Telegram]
+       │ "Send 50 dollars to my mom in Kenya"
        ▼
-[Telegraf Bot] ────► [Local Ollama LLM] (Extracts: {amount: 50, from: USD, to: KES})
+[Telegraf Bot] ──► [LLM intent: z.ai/GLM] ──► {amount: 50, toCurrency: KES}
        │
        ▼
-[Ubeswap V3 API] ◄── (Fetches live quote & route)
+[Mento Broker via viem] ──► live quote cUSD→cKES + amountOutMin (slippage guard)
        │
        ▼
-[viem Transaction Builder] (Encodes real swapExactTokensForTokens calldata)
+[Confirm + recipient 0x address]  (per-chat session)
        │
        ▼
-[MiniPay / WalletConnect] (User signs & approves directly on their device)
+[Wallet page: execute.html] ──► approve → swapIn → transfer ──► tx hashes + Celoscan
+   (MiniPay / EIP-1193, user signs on device — bot never custodies funds)
 ```
 
 ## 🛠️ Tech Stack
 - **Runtime**: Node.js, TypeScript (`tsx`)
 - **Bot Framework**: `telegraf`
-- **AI/LLM**: Local Ollama (`qwen2.5:7b` or `llama3.2`) via OpenAI-compatible local endpoint
-- **Web3**: `viem` (for deterministic calldata encoding)
-- **Process Management**: `pm2` (for automated self-healing)
-- **Target Network**: Celo Mainnet
+- **AI/LLM**: Any OpenAI-compatible endpoint (z.ai `glm-5.1` by default; local Ollama supported)
+- **Web3**: `viem` (Mento Broker reads + calldata); `ethers` (in the browser wallet page, via CDN)
+- **Liquidity**: **Mento** (cUSD ↔ cKES)
+- **Target Network**: Celo Mainnet (chainId 42220)
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 - Node.js (v18+)
-- [Ollama](https://ollama.com/) installed and running locally (with `qwen2.5:7b` or `llama3.2` pulled)
 - A Telegram Bot Token (from [@BotFather](https://t.me/BotFather))
+- An LLM API key for any OpenAI-compatible endpoint (e.g. z.ai), **or** a local Ollama install
 
 ### Installation
 ```bash
-# 1. Clone the repository
 git clone https://github.com/temisangerrard/celo-fx-agent.git
 cd celo-fx-agent
-
-# 2. Install dependencies
 npm install
 
-# 3. Set up environment variables
-cp .env.example .env
-# Edit .env and add your TELEGRAM_BOT_TOKEN
-# (Optional) Set OLLAMA_MODEL=llama3.2 if preferred
-
-# 4. Start the bot
-npm start
+cp .env.example .env          # add TELEGRAM_BOT_TOKEN + OPENAI_API_KEY
+npm run typecheck             # tsc --noEmit
+npm start                     # launch the bot
+npm run serve                 # serve public/execute.html on :8080 (local testing)
 ```
 
-### Production Deployment (Self-Healing)
-```bash
-# Install pm2 globally if not already installed
-npm install -g pm2
+Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and set `DAPP_URL` to its public URL.
 
-# Start the bot with pm2
-pm2 start npm --name celo-fx-agent -- start
+### Environment
+| Var | Purpose |
+|-----|---------|
+| `TELEGRAM_BOT_TOKEN` | from @BotFather |
+| `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | LLM intent parsing |
+| `CELO_RPC` | Celo RPC (default `https://forno.celo.org`) |
+| `SLIPPAGE_BPS` | slippage guard, basis points (default 100 = 1%) |
+| `MAX_USD` | per-transfer safety cap |
+| `DAPP_URL` | public URL of the wallet execution page |
 
-# Save the pm2 process list
-pm2 save
-pm2 startup
-```
+### Live-testing the swap
+Open the generated `DAPP_URL?...` link inside **MiniPay** (or any Celo wallet browser) on an account holding cUSD. Quoting and the full bot flow work today without funds; only the final on-chain swap needs a funded wallet.
+
+### Production Deployment
+Production deploys are handled by GitHub Actions. Pull requests and pushes must pass TypeScript, Fly config validation, and Docker image build checks; pushes to `main` deploy to Fly automatically.
+
+See [docs/deployment.md](docs/deployment.md) for the deployment rule and required `FLY_API_TOKEN` GitHub secret.
 
 ## 🏆 Hackathon Alignment
-- **Track 1: Best Agent on Celo** – Demonstrates genuine AI utility (local LLM intent parsing) combined with real, verifiable onchain execution (`viem` calldata), not just mock responses.
-- **Track 2: Most Onchain Transactions** – The frictionless Telegram + MiniPay flow is explicitly designed for high-volume, repeatable micro-transactions (remittances), driving genuine onchain volume.
-- **ERC-8004 Compliance** – Fully registered on the ERC-8004 Identity Registry.  
-  🔗 **Agentscan Profile**: https://agentscan.info/agents/b8b95711-384a-4684-8c46-247dd39768df  
+- **Track 1: Best Agent on Celo** – Genuine AI utility (LLM intent parsing) combined with real, verifiable onchain execution (live Mento quotes + onchain settlement), not mock responses.
+- **Track 2: Most Onchain Transactions** – The frictionless Telegram + MiniPay flow is built for high-volume, repeatable micro-remittances.
+- **ERC-8004 Compliance** – Registered on the ERC-8004 Identity Registry.
+  🔗 **Agentscan Profile**: https://agentscan.info/agents/b8b95711-384a-4684-8c46-247dd39768df
   🪙 **Token ID**: `9224`
+
+## 🔭 Known follow-ups
+- Recipient is collected as a `0x` address; phone-number → address resolution (MiniPay SocialConnect / ODIS) is the natural next step.
+- Settlement delivers cKES to the recipient's wallet; a fiat cash-out (M-Pesa) off-ramp is out of scope for this build.
 
 ## 📜 License
 MIT License – feel free to fork, adapt, and build upon this for your own remittance or agentic commerce projects.

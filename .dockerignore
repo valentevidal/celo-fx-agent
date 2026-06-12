@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.git
+.wrangler
+node_modules
+npm-debug.log
+Dockerfile
+fly.toml
