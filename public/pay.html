@@ -400,6 +400,29 @@
 
     let expiresAt = Date.now() + 5 * 60 * 1000;
     const timerEl = document.getElementById('timer');
+    const depositStatus = document.getElementById('depositStatus');
+
+    // Poll backend for payment status
+    let pollInterval = setInterval(async () => {
+      if (!code) return;
+      try {
+        const res = await fetch(`/api/status?code=${encodeURIComponent(code)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        
+        if (data.status === 'funded' || data.status === 'settled') {
+          clearInterval(pollInterval);
+          depositStatus.className = 'status success';
+          depositStatus.innerHTML = '✅ Payment confirmed! Notify the sender in Telegram.';
+        } else if (data.status === 'expired') {
+          clearInterval(pollInterval);
+          depositStatus.className = 'status';
+          depositStatus.textContent = 'Payment link expired. Please request a new one.';
+        }
+      } catch (err) {
+        // Ignore network errors during polling
+      }
+    }, 5000); // Poll every 5 seconds
 
     setInterval(() => {
       const remaining = Math.max(0, expiresAt - Date.now());
@@ -408,8 +431,10 @@
       timerEl.textContent = m + ':' + s.toString().padStart(2, '0');
 
       if (remaining <= 0) {
+        clearInterval(pollInterval);
         timerEl.textContent = 'Expired';
-        document.getElementById('depositStatus').textContent = 'Payment link expired. Please request a new one.';
+        depositStatus.className = 'status';
+        depositStatus.textContent = 'Payment link expired. Please request a new one.';
       }
     }, 1000);
   </script>

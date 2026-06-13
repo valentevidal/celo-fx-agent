@@ -4,8 +4,10 @@ import * as dotenv from 'dotenv';
 import { quote, applySlippage, TOKENS, CURRENCIES, supportedCurrencyList } from './mento';
 import { type ChainId, getEvmChain, solanaChain, chainLabel } from './chains';
 import { scanAllChains } from './watcher';
-import { getSession, deleteSession, setClaim, getClaim, generateClaimCode, type PayoutMethod } from './state';
-import { exec } from 'child_process';
+import { 
+  getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
+  updateClaimStatus, getPendingClaims, type PayoutMethod, type ClaimStatus 
+} from './state';
 import { createServer } from 'http';
 
 dotenv.config();
@@ -29,6 +31,11 @@ const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
 const SUPPORTED_CODES = Object.keys(CURRENCIES);
 
+// Email config (e.g., Resend, SendGrid, or your own SMTP API)
+const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
+const EMAIL_API_KEY = process.env.EMAIL_API_KEY || '';
+const EMAIL_FROM = process.env.EMAIL_FROM || 'claims@settley.com';
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -44,6 +51,28 @@ function escrowAddress(chain: ChainId): string {
 
 function paymentUrl(code: string, amount: number): string {
   return `${DAPP_URL}/pay.html?code=${code}&amount=${amount}`;
+}
+
+async function sendEmail(to: string, subject: string, text: string): Promise<boolean> {
+  if (!EMAIL_API_KEY) {
+    console.warn('EMAIL_API_KEY not set. Email delivery skipped.');
+    return false;
+  }
+  try {
+    const res = await fetch(EMAIL_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${EMAIL_API_KEY}`,
+      },
+      body: JSON.stringify({ from: EMAIL_FROM, to, subject, text }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return true;
+  } catch (error) {
+    console.error('Email send error:', error);
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +223,14 @@ async function processClaim(ctx: any, code: string) {
     ctx.reply("❌ Invalid code. Please check with the sender and try again.");
     return;
   }
+  
+  // Expiration check
+  if (claim.expiresAt < Date.now()) {
+    updateClaimStatus(code, 'expired');
+    ctx.reply("❌ This claim code has expired. Please ask the sender to generate a new one.");
+    return;
+  }
+
   if (claim.status === 'claimed' || claim.status === 'settled') {
     ctx.reply("❌ This code has already been claimed.");
     return;
@@ -284,29 +321,20 @@ bot.on('text', async (ctx) => {
     const emailPayload = {
       to: email,
       subject: `Your SettleySend claim code: ${claimCode}`,
-      text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/FxCeloBot and send /claim ${claimCode} to choose how you want to receive it.`,
+      text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/${ctx.botInfo.username} and send /claim ${claimCode} to choose how you want to receive it.`,
     };
 
     ctx.reply(`Sending claim code to ${email}...`);
 
-    try {
-      const res = await fetch('https://stableemail.dev/api/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(emailPayload),
-      });
-      
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      await ctx.reply(`Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
-    } catch (error) {
-      console.error('Email send error:', error);
-      await ctx.reply(`Email failed. Copy this code manually: \`${claimCode}\``);
+    const success = await sendEmail(emailPayload.to, emailPayload.subject, emailPayload.text);
+    
+    if (success) {
+      await ctx.reply(`✅ Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+    } else {
+      await ctx.reply(`⚠️ Email delivery failed. Please copy this code manually and send it to your recipient: \`${claimCode}\``);
     }
 
-    if (claim) claim.status = 'delivering';
+    if (claim) updateClaimStatus(claimCode, 'delivering');
     s.stage = 'idle';
     s.pendingClaimCode = undefined;
     return;
@@ -321,10 +349,25 @@ bot.on('text', async (ctx) => {
       return;
     }
 
+    // Expiration check
+    if (claim.expiresAt < Date.now()) {
+      updateClaimStatus(s.pendingClaimCode, 'expired');
+      ctx.reply("❌ This claim has expired. Please ask the sender to generate a new one.");
+      s.stage = 'idle';
+      s.pendingClaimCode = undefined;
+      return;
+    }
+
     const method = s.payoutMethod;
-    claim.status = 'settled';
-    claim.payoutMethod = method;
-    claim.payoutDetails = { input: text.trim() };
+    
+    // TODO: Integrate real payout provider here (e.g., Flutterwave for bank/airtime, or viem signer for crypto)
+    // For now, we simulate successful payout execution.
+    
+    updateClaimStatus(s.pendingClaimCode, 'settled', {
+      payoutMethod: method,
+      payoutDetails: { input: text.trim() }
+    });
+    
     s.stage = 'idle';
     s.pendingClaimCode = undefined;
     s.payoutMethod = undefined;
@@ -455,6 +498,15 @@ bot.action('check_payment', async (ctx) => {
     return;
   }
 
+  const claim = getClaim(s.pendingClaimCode);
+  if (claim && claim.expiresAt < Date.now()) {
+    updateClaimStatus(s.pendingClaimCode, 'expired');
+    ctx.reply("❌ This payment link has expired. Please start a new transfer.");
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
+    return;
+  }
+
   await ctx.reply('🔍 Scanning all chains for your payment…');
   await ctx.sendChatAction('typing');
 
@@ -473,12 +525,12 @@ bot.action('check_payment', async (ctx) => {
   }
 
   // Payment found — update claim and offer delivery
-  const claim = getClaim(s.pendingClaimCode);
   if (claim) {
-    claim.status = 'funded';
-    claim.sourceChain = result.chain!;
-    claim.sourceToken = result.token || 'USDT';
-    claim.sourceTxHash = result.txHash || '';
+    updateClaimStatus(s.pendingClaimCode, 'funded', {
+      sourceChain: result.chain!,
+      sourceToken: result.token || 'USDT',
+      sourceTxHash: result.txHash || '',
+    });
   }
 
   ctx.reply(
@@ -519,7 +571,7 @@ bot.action('deliver_telegram', async (ctx) => {
     { disable_notification: true }
   );
 
-  if (claim) claim.status = 'delivering';
+  if (claim) updateClaimStatus(s.pendingClaimCode, 'delivering');
   s.stage = 'idle';
   s.pendingClaimCode = undefined;
 });
@@ -535,7 +587,7 @@ bot.action('deliver_copy', async (ctx) => {
   );
 
   const claim = getClaim(s.pendingClaimCode);
-  if (claim) claim.status = 'delivering';
+  if (claim) updateClaimStatus(s.pendingClaimCode, 'delivering');
   s.stage = 'idle';
   s.pendingClaimCode = undefined;
 });
@@ -549,7 +601,48 @@ bot.action('restart', async (ctx) => {
 });
 
 // ---------------------------------------------------------------------------
-// HTTP server (Fly.io webhook)
+// Background Payment Watcher
+// ---------------------------------------------------------------------------
+
+setInterval(async () => {
+  const pendingClaims = getPendingClaims();
+  for (const claim of pendingClaims) {
+    if (claim.expiresAt < Date.now()) {
+      updateClaimStatus(claim.code, 'expired');
+      try {
+        await bot.telegram.sendMessage(claim.senderChatId, `⏰ Your payment link for $${claim.amountUsd} has expired. Please start a new transfer.`);
+      } catch (e) { /* ignore if user blocked bot */ }
+      continue;
+    }
+
+    if (claim.status === 'pending') {
+      const result = await scanAllChains(claim.amountUsd, undefined, claim.sourceToken);
+      if (result.found) {
+        updateClaimStatus(claim.code, 'funded', {
+          sourceChain: result.chain!,
+          sourceToken: result.token || 'USDT',
+          sourceTxHash: result.txHash || '',
+        });
+        try {
+          await bot.telegram.sendMessage(
+            claim.senderChatId,
+            `✅ **$${claim.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
+            `Your claim code is: **${claim.code}**\n\n` +
+            `How would you like to deliver it to the recipient?`,
+            Markup.inlineKeyboard([
+              [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
+              [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
+              [Markup.button.callback('📋 Copy code', 'deliver_copy')],
+            ])
+          );
+        } catch (e) { /* ignore if user blocked bot */ }
+      }
+    }
+  }
+}, 10000); // Check every 10 seconds
+
+// ---------------------------------------------------------------------------
+// HTTP server (Fly.io webhook + API)
 // ---------------------------------------------------------------------------
 
 const PORT = Number(process.env.PORT || 3000);
@@ -561,13 +654,39 @@ const webhookHandler = bot.webhookCallback(HOOK_PATH);
 
 const server = createServer(async (req, res) => {
   const path = req.url?.split('?')[0] || '/';
+  const url = new URL(req.url || '', `http://${req.headers.host}`);
 
+  // Health check
   if (req.method === 'GET' && (path === '/' || path === '/healthz')) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, service: 'settley-send' }));
     return;
   }
 
+  // API endpoint for frontend payment page polling
+  if (req.method === 'GET' && path === '/api/status') {
+    const code = url.searchParams.get('code');
+    if (!code) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Missing code parameter' }));
+      return;
+    }
+    const claim = getClaim(code);
+    if (!claim) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Claim not found' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ 
+      status: claim.status, 
+      sourceChain: claim.sourceChain,
+      sourceTxHash: claim.sourceTxHash 
+    }));
+    return;
+  }
+
+  // Telegram webhook
   if (req.method === 'POST' && path === HOOK_PATH) {
     await webhookHandler(req, res);
     return;
