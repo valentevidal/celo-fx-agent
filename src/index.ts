@@ -34,7 +34,7 @@ const SUPPORTED_CODES = Object.keys(CURRENCIES);
 // Email config (Resend)
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
 const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
-const EMAIL_FROM = process.env.EMAIL_FROM || process.env.RESEND_FROM || 'claims@settley.com';
+const EMAIL_FROM = process.env.EMAIL_FROM || process.env.RESEND_FROM || 'claims@settley.co';
 
 // ---------------------------------------------------------------------------
 // Helpers
