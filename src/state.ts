@@ -200,12 +200,7 @@ export interface Session {
 
 export function getSession(chatId: number): Session {
   const row = db.prepare('SELECT * FROM sessions WHERE chat_id = ?').get(chatId) as any;
-  if (!row) {
-    const s: Session = { stage: 'idle' };
-    saveSession(chatId, s);
-    return s;
-  }
-  return {
+  const base: Session = row ? {
     stage: row.stage,
     language: row.language || undefined,
     amountUsd: row.amount_usd || undefined,
@@ -221,7 +216,20 @@ export function getSession(chatId: number): Session {
     selectedChain: row.selected_chain || undefined,
     pendingClaimCode: row.pending_claim_code || undefined,
     payoutMethod: row.payout_method || undefined,
-  };
+  } : { stage: 'idle' };
+
+  if (!row) {
+    saveSession(chatId, base);
+  }
+
+  // Return a Proxy that automatically persists mutations to SQLite
+  return new Proxy(base, {
+    set(target, prop, value) {
+      (target as any)[prop] = value;
+      saveSession(chatId, target);
+      return true;
+    }
+  }) as Session;
 }
 
 function saveSession(chatId: number, s: Session): void {

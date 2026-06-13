@@ -607,7 +607,9 @@ bot.action('restart', async (ctx) => {
 setInterval(async () => {
   const pendingClaims = getPendingClaims();
   for (const claim of pendingClaims) {
-    if (claim.expiresAt < Date.now()) {
+    // Only expire unfunded payment links. Funded claims should not expire 
+    // here, as the recipient still needs time to claim them.
+    if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
       updateClaimStatus(claim.code, 'expired');
       try {
         await bot.telegram.sendMessage(claim.senderChatId, `⏰ Your payment link for $${claim.amountUsd} has expired. Please start a new transfer.`);
