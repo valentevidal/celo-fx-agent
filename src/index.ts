@@ -503,7 +503,8 @@ bot.action('deliver_telegram', async (ctx) => {
 
   ctx.reply(
     `✈️ Share this link with your recipient:\n\n${deepLink}\n\n` +
-      `Or tell them to open this bot and type: /claim ${s.pendingClaimCode}`
+      `Or tell them to open this bot and type: /claim ${s.pendingClaimCode}`,
+    { disable_notification: true }
   );
 
   if (claim) claim.status = 'delivering';
