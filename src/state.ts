@@ -45,6 +45,7 @@ export type Stage =
   | 'idle'
   | 'awaiting_confirm_send'
   | 'awaiting_payment'
+  | 'awaiting_email_input'
   | 'awaiting_delivery_choice'
   | 'awaiting_recipient_claim'
   | 'awaiting_payout_details';
@@ -65,7 +66,6 @@ export interface Session {
   selectedChain?: ChainId;
   pendingClaimCode?: string;
   payoutMethod?: PayoutMethod;
-  awaitingEmailForClaimCode?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -99,7 +99,7 @@ export function deleteSession(chatId: number): void {
 export function generateClaimCode(): string {
   let code: string;
   do {
-    code = 'STL-' + randomBytes(2).toString('hex').toUpperCase();
+    code = 'STL-' + randomBytes(6).toString('hex').toUpperCase();
   } while (claims.has(code));
   return code;
 }

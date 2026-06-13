@@ -113,6 +113,11 @@ export async function scanSolanaPayments(
           const dest = info?.destination || info?.to;
           if (dest !== solanaChain.escrowWallet) continue;
 
+          // Verify the token mint matches an expected stablecoin
+          const mint = info?.mint;
+          const isExpectedMint = solanaChain.tokens.some(t => t.address === mint);
+          if (!isExpectedMint) continue;
+
           const amount = Number(info?.tokenAmount?.uiAmount || info?.lamports || info?.amount || 0);
           if (amount >= expectedAmountUsd * 0.99) {
             return {

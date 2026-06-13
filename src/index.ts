@@ -233,7 +233,7 @@ bot.on('text', async (ctx) => {
   const s = getSession(ctx.chat.id);
 
   // --- Email delivery input ---
-  if (s.stage === 'awaiting_delivery_choice' && s.awaitingEmailForClaimCode && s.pendingClaimCode) {
+  if (s.stage === 'awaiting_email_input' && s.pendingClaimCode) {
     const email = text.trim();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const claim = getClaim(s.pendingClaimCode);
@@ -244,27 +244,34 @@ bot.on('text', async (ctx) => {
     }
 
     const claimCode = s.pendingClaimCode;
-    const emailPayload = JSON.stringify({
+    const emailPayload = {
       to: email,
       subject: `Your SettleySend claim code: ${claimCode}`,
       text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/FxCeloBot and send /claim ${claimCode} to choose how you want to receive it.`,
-    });
+    };
 
     ctx.reply(`Sending claim code to ${email}...`);
 
-    exec(`npx agentcash@latest fetch https://stableemail.dev/api/send -m POST -b '${emailPayload.replace(/'/g, "\\'")}'`, async (error: Error | null, _stdout: string, stderr: string) => {
-      if (error) {
-        console.error('Email send error:', error, stderr);
-        await ctx.reply(`Email failed. Copy this code manually: \`${claimCode}\``);
-      } else {
-        await ctx.reply(`Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+    try {
+      const res = await fetch('https://stableemail.dev/api/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(emailPayload),
+      });
+      
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
       }
 
-      if (claim) claim.status = 'delivering';
-      s.stage = 'idle';
-      s.awaitingEmailForClaimCode = undefined;
-      s.pendingClaimCode = undefined;
-    });
+      await ctx.reply(`Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+    } catch (error) {
+      console.error('Email send error:', error);
+      await ctx.reply(`Email failed. Copy this code manually: \`${claimCode}\``);
+    }
+
+    if (claim) claim.status = 'delivering';
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
     return;
   }
 
@@ -458,8 +465,7 @@ bot.action('deliver_email', async (ctx) => {
   const s = getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
   ctx.reply("📧 Please enter the recipient's email address:");
-  s.stage = 'awaiting_delivery_choice'; // will be picked up by email text handler
-  s.awaitingEmailForClaimCode = true;
+  s.stage = 'awaiting_email_input';
 });
 
 bot.action('deliver_telegram', async (ctx) => {
