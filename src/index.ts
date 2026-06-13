@@ -127,10 +127,9 @@ bot.start((ctx) => {
     ctx.reply(
       "👋 Welcome to Settley Send!\n\n" +
       "It looks like someone wants to send you money. You can choose to receive it as a local bank transfer, phone airtime, a virtual card, or crypto — no app needed on your end.\n\n" +
-      "To get started, tap the button below or type:\n" +
-      `/claim ${code}`,
+      "To get started, tap the button below to claim your funds:",
       Markup.inlineKeyboard([
-        [Markup.button.callback('🎫 Claim my money', 'role_claim')],
+        [Markup.button.callback('🎫 Claim my money', `claim_btn_${code}`)],
       ])
     );
     return;
@@ -182,12 +181,9 @@ bot.action('role_claim', async (ctx) => {
   );
 });
 
-// ---- Claim command ---------------------------------------------------------
+// ---- Claim processing (reusable for both command and deep-link button) -----
 
-bot.command('claim', async (ctx) => {
-  const args = (ctx.message as any).text.split(' ');
-  const code = args[1]?.toUpperCase();
-
+async function processClaim(ctx: any, code: string) {
   if (!code || !code.startsWith('STL-')) {
     ctx.reply('Please provide a valid claim code. Example: /claim STL-8F29');
     return;
@@ -203,7 +199,7 @@ bot.command('claim', async (ctx) => {
     return;
   }
 
-  const s = getSession(ctx.chat.id);
+  const s = getSession((ctx as any).chat.id);
   s.stage = 'awaiting_recipient_claim';
   s.pendingClaimCode = code;
 
@@ -227,6 +223,22 @@ bot.command('claim', async (ctx) => {
       ],
     ])
   );
+}
+
+// ---- Claim command ---------------------------------------------------------
+
+bot.command('claim', async (ctx) => {
+  const args = (ctx.message as any).text.split(' ');
+  const code = args[1]?.toUpperCase();
+  await processClaim(ctx, code);
+});
+
+// ---- Deep-link claim button handler ----------------------------------------
+
+bot.action(/^claim_btn_(.+)/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1].toUpperCase();
+  await processClaim(ctx, code);
 });
 
 // ---- Payout selection handlers ---------------------------------------------
