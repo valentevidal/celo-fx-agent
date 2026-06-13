@@ -20,7 +20,7 @@
         <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
       </div>
       <h1 class="text-2xl font-bold">Secure Remittance</h1>
-      <p class="text-slate-400 text-sm mt-1">Robinhood Chain Testnet</p>
+      <p class="text-slate-400 text-sm mt-1">Deprecated test payment page</p>
     </div>
 
     <div class="space-y-4 mb-6">
@@ -45,7 +45,7 @@
     </button>
 
     <p class="text-xs text-slate-500 text-center mt-4">
-      Powered by Robinhood Chain & AgentCash
+      Deprecated prototype. Use public/pay.html for SettleySend payment links.
     </p>
   </div>
 
@@ -53,7 +53,7 @@
     const params = new URLSearchParams(window.location.search);
     const amount = params.get('amount');
     const to = params.get('to');
-    const token = params.get('token') || '0xAc80194dc1aE8eF52df73e7e1864fB3C62290fe0'; // Robinhood Testnet USDC
+    const token = params.get('token') || ''; // Deprecated prototype; do not use for production payments.
 
     document.getElementById('displayAmount').textContent = amount ? `$${amount} USDC` : 'Unknown';
     document.getElementById('displayTo').textContent = to || 'Unknown';
@@ -86,7 +86,7 @@
         userAddress = accounts[0];
         const network = await provider.getNetwork();
         
-        // Check if on Robinhood Chain Testnet (Chain ID 46630)
+        // Deprecated prototype network check.
         if (network.chainId !== 46630n) {
           try {
             await window.ethereum.request({
@@ -94,7 +94,7 @@
               params: [{ chainId: '0xb626' }], // 46630 in hex
             });
           } catch (switchError) {
-            showStatus('Please switch to Robinhood Chain Testnet (ID: 46630) in your wallet.', 'error');
+            showStatus('This deprecated prototype payment page is not connected to SettleySend production rails.', 'error');
             return;
           }
         }

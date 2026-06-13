@@ -2,143 +2,416 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Secure Payment</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/ethers@6.9.0/dist/ethers.umd.min.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SettleySend — Complete your payment</title>
+  <link rel="icon" href="data:,">
   <style>
-    body { background-color: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    .btn { transition: all 0.2s; }
-    .btn:active { transform: scale(0.98); }
-    .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+    :root {
+      --ink: #111111;
+      --muted: #6b6b6b;
+      --paper: #ffffff;
+      --line: rgba(0,0,0,0.08);
+      --accent: #0f6b4b;
+      --accent-dark: #084b35;
+      --mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; }
+
+    html, body {
+      min-height: 100vh;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+    }
+
+    .card {
+      width: min(460px, 100%);
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      padding: 32px;
+    }
+
+    h1 {
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .timer {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .amount {
+      font-family: var(--mono);
+      font-size: 36px;
+      font-weight: 900;
+      text-align: center;
+      padding: 24px 0;
+      color: var(--ink);
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 760;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+
+    .chain-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+
+    .chain-opt {
+      padding: 14px;
+      border-radius: 12px;
+      background: #f5f5f5;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: inset 0 0 0 1px var(--line);
+      border: none;
+    }
+
+    .chain-opt:hover {
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+    }
+
+    .chain-opt.selected {
+      background: rgba(15,107,75,0.08);
+      box-shadow: inset 0 0 0 2px var(--accent);
+      color: var(--accent);
+    }
+
+    .chain-opt .chain-name { display: block; font-weight: 800; }
+    .chain-opt .chain-tokens { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .method-toggle {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .method-btn {
+      flex: 1;
+      padding: 12px;
+      border-radius: 10px;
+      background: #f5f5f5;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: inset 0 0 0 1px var(--line);
+      border: none;
+    }
+
+    .method-btn.selected {
+      background: rgba(15,107,75,0.08);
+      box-shadow: inset 0 0 0 2px var(--accent);
+      color: var(--accent);
+    }
+
+    .deposit-section { display: none; }
+    .deposit-section.active { display: block; }
+
+    .address-box {
+      padding: 16px;
+      border-radius: 12px;
+      background: #f5f5f5;
+      font-family: var(--mono);
+      font-size: 13px;
+      word-break: break-all;
+      line-height: 1.5;
+      position: relative;
+      margin-bottom: 12px;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: white;
+      border: none;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { background: var(--accent-dark); }
+
+    .connect-section { display: none; }
+    .connect-section.active { display: block; }
+
+    .connect-btn {
+      width: 100%;
+      padding: 16px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: white;
+      border: none;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .connect-btn:hover { background: var(--accent-dark); }
+    .connect-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .status {
+      text-align: center;
+      padding: 20px 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .status.success {
+      color: var(--accent);
+      font-weight: 800;
+      font-size: 16px;
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(15,107,75,0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: inline-block;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .logo {
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--accent);
+    }
+
+    .footer-note {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
   </style>
 </head>
-<body class="flex items-center justify-center min-h-screen p-4">
-  <div class="glass rounded-2xl p-6 w-full max-w-md shadow-2xl">
-    <div class="text-center mb-6">
-      <div class="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
-        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-      </div>
-      <h1 class="text-2xl font-bold">Secure Remittance</h1>
-      <p class="text-slate-400 text-sm mt-1">Robinhood Chain Testnet</p>
+<body>
+  <div class="card">
+    <div class="header-row">
+      <span class="logo">SettleySend</span>
+      <span class="timer" id="timer">5:00</span>
+    </div>
+    <h1>Complete your payment</h1>
+    <div class="amount" id="amountDisplay">$50 USDT</div>
+
+    <div class="section-label">Select network</div>
+    <div class="chain-grid" id="chainGrid">
+      <button class="chain-opt selected" data-chain="celo">
+        <span class="chain-name">Celo</span>
+        <span class="chain-tokens">USDT · USDC · cUSD</span>
+      </button>
+      <button class="chain-opt" data-chain="arbitrum">
+        <span class="chain-name">Arbitrum</span>
+        <span class="chain-tokens">USDT · USDC</span>
+      </button>
+      <button class="chain-opt" data-chain="base">
+        <span class="chain-name">Base</span>
+        <span class="chain-tokens">USDC</span>
+      </button>
+      <button class="chain-opt" data-chain="solana">
+        <span class="chain-name">Solana</span>
+        <span class="chain-tokens">USDT · USDC</span>
+      </button>
     </div>
 
-    <div class="space-y-4 mb-6">
-      <div class="bg-slate-800/50 rounded-lg p-4">
-        <p class="text-xs text-slate-400 uppercase tracking-wider">Amount to Send</p>
-        <p class="text-3xl font-bold text-blue-400" id="displayAmount">Loading...</p>
-      </div>
-      <div class="bg-slate-800/50 rounded-lg p-4">
-        <p class="text-xs text-slate-400 uppercase tracking-wider">Recipient Holding Wallet</p>
-        <p class="text-sm font-mono text-slate-300 break-all" id="displayTo">Loading...</p>
-      </div>
+    <div class="section-label">Payment method</div>
+    <div class="method-toggle">
+      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
+      <button class="method-btn selected" id="methodAddress" onclick="showMethod('address')">Send to address</button>
     </div>
 
-    <div id="status" class="hidden mb-4 p-3 rounded-lg text-center text-sm font-medium"></div>
+    <div class="connect-section" id="connectSection">
+      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect Wallet</button>
+      <div class="status" id="connectStatus"></div>
+    </div>
 
-    <button id="connectBtn" class="btn w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-xl text-lg mb-3">
-      Connect Wallet
-    </button>
-    
-    <button id="payBtn" class="btn w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-xl text-lg hidden">
-      Confirm & Send Payment
-    </button>
+    <div class="deposit-section active" id="depositSection">
+      <div class="section-label">Send to this address</div>
+      <div class="address-box" id="addressBox">
+        <button class="copy-btn" onclick="copyAddress()">Copy</button>
+        <span id="addressText">Loading…</span>
+      </div>
+      <div class="status" id="depositStatus"><span class="spinner"></span> Waiting for payment…</div>
+    </div>
 
-    <p class="text-xs text-slate-500 text-center mt-4">
-      Powered by Robinhood Chain & AgentCash
-    </p>
+    <div class="footer-note">
+      Payment expires in 5 minutes.<br>
+      Only send the exact amount shown above.
+    </div>
   </div>
 
   <script>
     const params = new URLSearchParams(window.location.search);
-    const amount = params.get('amount');
-    const to = params.get('to');
-    const token = params.get('token') || '0xAc80194dc1aE8eF52df73e7e1864fB3C62290fe0'; // Robinhood Testnet USDC
+    const code = params.get('code') || '';
+    const amount = Number(params.get('amount') || '50');
 
-    document.getElementById('displayAmount').textContent = amount ? `$${amount} USDC` : 'Unknown';
-    document.getElementById('displayTo').textContent = to || 'Unknown';
+    document.getElementById('amountDisplay').textContent = '$' + amount + ' USDT';
 
-    let provider, signer, userAddress;
+    const CHAINS = {
+      celo: {
+        chainId: 42220,
+        name: 'Celo',
+        escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
+      },
+      arbitrum: {
+        chainId: 42161,
+        name: 'Arbitrum',
+        escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
+      },
+      base: {
+        chainId: 8453,
+        name: 'Base',
+        escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
+      },
+      solana: {
+        name: 'Solana',
+        escrow: '',
+      },
+    };
 
-    const statusEl = document.getElementById('status');
-    const connectBtn = document.getElementById('connectBtn');
-    const payBtn = document.getElementById('payBtn');
+    let selectedChain = 'celo';
 
-    function showStatus(msg, type = 'info') {
-      statusEl.textContent = msg;
-      statusEl.className = `mb-4 p-3 rounded-lg text-center text-sm font-medium ${
-        type === 'error' ? 'bg-red-900/50 text-red-200' : 
-        type === 'success' ? 'bg-emerald-900/50 text-emerald-200' : 
-        'bg-blue-900/50 text-blue-200'
-      }`;
-      statusEl.classList.remove('hidden');
+    document.querySelectorAll('.chain-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chain-opt').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        selectedChain = btn.dataset.chain;
+        updateAddress();
+      });
+    });
+
+    function updateAddress() {
+      const chain = CHAINS[selectedChain];
+      document.getElementById('addressText').textContent = chain.escrow || 'Not configured';
     }
 
-    connectBtn.addEventListener('click', async () => {
-      if (!window.ethereum) {
-        showStatus('No crypto wallet found. Please install MetaMask or Rabby.', 'error');
-        return;
-      }
+    updateAddress();
+
+    function showMethod(method) {
+      document.getElementById('methodConnect').classList.toggle('selected', method === 'connect');
+      document.getElementById('methodAddress').classList.toggle('selected', method === 'address');
+      document.getElementById('connectSection').classList.toggle('active', method === 'connect');
+      document.getElementById('depositSection').classList.toggle('active', method === 'address');
+    }
+
+    async function connectWallet() {
+      const btn = document.getElementById('connectBtn');
+      const status = document.getElementById('connectStatus');
+      btn.disabled = true;
+      status.textContent = 'Connecting…';
+
       try {
-        showStatus('Connecting to wallet...', 'info');
-        provider = new ethers.BrowserProvider(window.ethereum);
-        const accounts = await provider.send("eth_requestAccounts", []);
-        userAddress = accounts[0];
-        const network = await provider.getNetwork();
-        
-        // Check if on Robinhood Chain Testnet (Chain ID 46630)
-        if (network.chainId !== 46630n) {
-          try {
-            await window.ethereum.request({
-              method: 'wallet_switchEthereumChain',
-              params: [{ chainId: '0xb626' }], // 46630 in hex
-            });
-          } catch (switchError) {
-            showStatus('Please switch to Robinhood Chain Testnet (ID: 46630) in your wallet.', 'error');
+        if (selectedChain === 'solana') {
+          const provider = window.solana || window.phantom?.solana;
+          if (!provider) {
+            status.textContent = 'Please install Phantom or Solflare wallet.';
+            btn.disabled = false;
             return;
           }
+          const resp = await provider.connect();
+          status.textContent = 'Connected: ' + resp.publicKey.toString().slice(0, 8) + '…';
+          status.innerHTML = '<span class="spinner"></span> Waiting for payment…';
+          return;
         }
-        
-        signer = await provider.getSigner();
-        connectBtn.classList.add('hidden');
-        payBtn.classList.remove('hidden');
-        showStatus(`Connected: ${userAddress.slice(0,6)}...${userAddress.slice(-4)}`, 'success');
-      } catch (err) {
-        showStatus('Connection failed: ' + err.message, 'error');
-      }
-    });
 
-    payBtn.addEventListener('click', async () => {
-      if (!signer || !amount || !to) return;
-      try {
-        showStatus('Preparing transaction...', 'info');
-        payBtn.disabled = true;
-        payBtn.textContent = 'Processing...';
+        if (!window.ethereum) {
+          status.textContent = 'Please install MetaMask or another EVM wallet.';
+          btn.disabled = false;
+          return;
+        }
 
-        // ERC20 Transfer ABI
-        const erc20Abi = ["function transfer(address to, uint256 amount) returns (bool)"];
-        const tokenContract = new ethers.Contract(token, erc20Abi, signer);
-        
-        // Parse amount to 6 decimals for USDC
-        const amountWei = ethers.parseUnits(amount, 6);
-        
-        showStatus('Please approve the transaction in your wallet...', 'info');
-        const tx = await tokenContract.transfer(to, amountWei);
-        
-        showStatus('Transaction sent! Waiting for confirmation...', 'info');
-        await tx.wait();
-        
-        showStatus('✅ Payment Successful! Return to Telegram to get your claim code.', 'success');
-        payBtn.textContent = 'Payment Sent';
-        
-        // Optional: Notify Telegram bot via a simple fetch if we had a webhook, 
-        // but for now the user just goes back and taps "Check Payment Status"
+        const chain = CHAINS[selectedChain];
+        await window.ethereum.request({ method: 'eth_requestAccounts' });
+
+        try {
+          await window.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: '0x' + chain.chainId.toString(16) }],
+          });
+        } catch (switchErr) {
+          if (switchErr.code === 4902) {
+            status.textContent = 'Please add ' + chain.name + ' to your wallet.';
+            btn.disabled = false;
+            return;
+          }
+          throw switchErr;
+        }
+
+        const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+        status.textContent = 'Connected: ' + accounts[0].slice(0, 6) + '…' + accounts[0].slice(-4);
+        status.innerHTML = '<span class="spinner"></span> Waiting for payment…';
       } catch (err) {
-        showStatus('Transaction failed: ' + (err.reason || err.message), 'error');
-        payBtn.disabled = false;
-        payBtn.textContent = 'Confirm & Send Payment';
+        status.textContent = 'Connection failed: ' + (err.message || err);
+        btn.disabled = false;
       }
-    });
+    }
+
+    function copyAddress() {
+      const addr = document.getElementById('addressText').textContent;
+      navigator.clipboard.writeText(addr).then(() => {
+        document.querySelector('.copy-btn').textContent = 'Copied!';
+        setTimeout(() => { document.querySelector('.copy-btn').textContent = 'Copy'; }, 2000);
+      });
+    }
+
+    let expiresAt = Date.now() + 5 * 60 * 1000;
+    const timerEl = document.getElementById('timer');
+
+    setInterval(() => {
+      const remaining = Math.max(0, expiresAt - Date.now());
+      const m = Math.floor(remaining / 60000);
+      const s = Math.floor((remaining % 60000) / 1000);
+      timerEl.textContent = m + ':' + s.toString().padStart(2, '0');
+
+      if (remaining <= 0) {
+        timerEl.textContent = 'Expired';
+        document.getElementById('depositStatus').textContent = 'Payment link expired. Please request a new one.';
+      }
+    }, 1000);
   </script>
 </body>
 </html>

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Celo FX — Send</title>
+  <title>SettleySend — Execute transfer</title>
+  <link rel="icon" href="data:,">
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.2/dist/ethers.umd.min.js"></script>
   <style>
     :root { --green:#0fa45a; --ink:#0a0b0d; --muted:#6b7280; --line:#e9ebee; --bg:#fff; }
@@ -36,7 +37,7 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="brand"><span class="m"></span> CELO FX</div>
+    <div class="brand"><span class="m"></span> SettleySend</div>
     <h1 id="title">Confirm your transfer</h1>
     <div class="sub" id="subtitle">Review and approve in your wallet.</div>
 
@@ -55,7 +56,7 @@
 
     <div class="done-banner" id="done" style="display:none">
       <div class="seal">✓</div>
-      <div style="font-weight:700;font-size:20px">Settled onchain</div>
+      <div style="font-weight:700;font-size:20px">Onchain transfer confirmed</div>
       <div class="sub" id="done-detail"></div>
     </div>
 

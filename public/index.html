@@ -1,0 +1,1763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settley Send — Send stablecoins. They pick how to get paid.</title>
+  <meta name="description" content="Send USDT or USDC. Your people get local currency, airtime, a virtual card, or crypto — they pick.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    /* Hallmark · macrostructure: Workbench · tone: editorial · anchor hue: forest-green */
+
+    :root {
+      --color-ink: #111111;
+      --color-muted: #6b6b6b;
+      --color-paper: #ffffff;
+      --color-panel: #ffffff;
+      --color-panel-strong: #f5f5f5;
+      --color-line: rgba(0, 0, 0, 0.08);
+      --color-accent: #0f6b4b;
+      --color-accent-dark: #084b35;
+      --color-gold: #0f6b4b;
+      --color-ngn: #0f6b4b;
+      --color-warn: #a64623;
+      --shadow-soft: 0 18px 60px rgba(0, 0, 0, 0.08);
+      --shadow-tight: 0 8px 28px rgba(0, 0, 0, 0.06);
+      --font-display: Georgia, "Times New Roman", serif;
+      --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --ease-out: cubic-bezier(0.2, 0, 0, 1);
+      --dur-short: 180ms;
+      --dur-med: 380ms;
+    }
+
+    * { box-sizing: border-box; }
+
+    html,
+    body {
+      margin: 0;
+      overflow-x: clip;
+      background: var(--color-paper);
+      color: var(--color-ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body { min-height: 100vh; }
+
+    a { color: inherit; text-decoration: none; }
+
+    /* --- Animations --- */
+
+    @keyframes fade-up {
+      from { opacity: 0; transform: translateY(22px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes slide-in-left {
+      from { opacity: 0; transform: translateX(-28px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    @keyframes slide-in-right {
+      from { opacity: 0; transform: translateX(28px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    @keyframes arrow-pulse {
+      0%, 100% { transform: translateX(0); }
+      50%      { transform: translateX(6px); }
+    }
+
+    @keyframes dot-blink {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0.3; }
+    }
+
+    @keyframes code-reveal {
+      0%   { opacity: 0; transform: scale(0.85); filter: blur(6px); }
+      60%  { opacity: 1; filter: blur(0); }
+      80%  { transform: scale(1.03); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes glow-ring {
+      0%   { box-shadow: 0 0 0 0 rgba(15, 107, 75, 0.35); }
+      70%  { box-shadow: 0 0 0 10px rgba(15, 107, 75, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(15, 107, 75, 0); }
+    }
+
+    @keyframes shimmer {
+      0%   { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+
+    @keyframes pop-in {
+      0%   { opacity: 0; transform: scale(0.8); }
+      70%  { transform: scale(1.04); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes draw-line {
+      from { stroke-dashoffset: 40; }
+      to   { stroke-dashoffset: 0; }
+    }
+
+    @keyframes count-up {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    .is-visible {
+      opacity: 1 !important;
+      transform: translateY(0) !important;
+    }
+
+    .page {
+      position: relative;
+      min-height: 100vh;
+    }
+
+    .page::before {
+      display: none;
+    }
+
+    .shell {
+      width: min(1180px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    /* --- Nav --- */
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 22px 0;
+      animation: fade-up var(--dur-med) var(--ease-out) both;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-weight: 800;
+      font-size: 17px;
+    }
+
+    .brand svg {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+    }
+
+    .brand-word {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+    }
+
+    .brand-word .send {
+      font-family: var(--font-display);
+      font-style: italic;
+      color: var(--color-accent);
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .nav-links a {
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 14px;
+      border-radius: 8px;
+      color: var(--color-muted);
+      font-size: 14px;
+      white-space: nowrap;
+      transition: color var(--dur-short) var(--ease-out);
+    }
+
+    .nav-links a:hover {
+      color: var(--color-ink);
+      background: rgba(23, 21, 15, 0.04);
+    }
+
+    .menu-toggle {
+      display: none;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      border: 1px solid var(--color-line);
+      border-radius: 10px;
+      background: var(--color-panel);
+      color: var(--color-ink);
+      font-size: 20px;
+      cursor: pointer;
+      -webkit-appearance: none;
+    }
+
+    /* --- Buttons --- */
+
+    .button {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 0 18px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font-weight: 750;
+      font-size: 14px;
+      transition-property: transform, background-color, color, box-shadow;
+      transition-duration: 200ms;
+      transition-timing-function: var(--ease-out);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .button:hover {
+      transform: translateY(-1px);
+    }
+
+    .button:active {
+      transform: translateY(0) scale(0.97);
+    }
+
+    .button:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    .button.primary {
+      background: var(--color-accent);
+      color: var(--color-panel);
+      box-shadow: 0 12px 30px rgba(15, 107, 75, 0.22);
+    }
+
+    .button.primary:hover {
+      background: var(--color-accent-dark);
+    }
+
+    .button.secondary {
+      border-color: var(--color-line);
+      background: #ffffff;
+      color: var(--color-ink);
+    }
+
+    .button.secondary:hover {
+      box-shadow: var(--shadow-tight);
+      background: var(--color-panel);
+    }
+
+    /* --- Hero --- */
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(320px, 0.78fr);
+      align-items: center;
+      gap: 56px;
+      padding: 48px 0 72px;
+    }
+
+    .hero-copy {
+      animation: fade-up var(--dur-med) var(--ease-out) 0.1s both;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--color-line);
+      border-radius: 999px;
+      background: #ffffff;
+      color: var(--color-muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .eyebrow-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--color-gold);
+      animation: dot-blink 2s ease-in-out infinite;
+    }
+
+    h1 {
+      max-width: 840px;
+      margin: 24px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(52px, 8vw, 112px);
+      line-height: 0.91;
+      letter-spacing: 0;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+    }
+
+    .lead {
+      max-width: 650px;
+      margin: 26px 0 0;
+      color: var(--color-muted);
+      font-size: clamp(18px, 2vw, 22px);
+      line-height: 1.52;
+      text-wrap: pretty;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 34px;
+    }
+
+    /* --- Transfer board (animated demo) --- */
+
+    .transfer-board {
+      position: relative;
+      animation: fade-up var(--dur-med) var(--ease-out) 0.25s both;
+    }
+
+    .demo {
+      padding: 22px;
+      border-radius: 18px;
+      background: var(--color-panel);
+      min-height: 420px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Demo header with role indicator */
+    .demo-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .demo-role {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      white-space: nowrap;
+      transition: all 0.4s var(--ease-out);
+    }
+
+    .demo-role.sender {
+      background: rgba(0, 0, 0, 0.06);
+      color: var(--color-ink);
+    }
+
+    .demo-role.receiver {
+      background: rgba(15, 107, 75, 0.11);
+      color: var(--color-accent);
+    }
+
+    .demo-role-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      transition: background 0.4s var(--ease-out);
+    }
+
+    .sender .demo-role-dot { background: var(--color-ink); }
+    .receiver .demo-role-dot { background: var(--color-accent); animation: dot-blink 1.6s ease-in-out infinite; }
+
+    .demo-step-label {
+      font-size: 12px;
+      color: var(--color-muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    /* Step progress dots */
+    .demo-progress {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .demo-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.12);
+      transition: background 0.3s var(--ease-out), transform 0.3s var(--ease-out);
+    }
+
+    .demo-dot.active {
+      background: var(--color-accent);
+      transform: scale(1.3);
+    }
+
+    .demo-dot.done {
+      background: var(--color-accent);
+    }
+
+    /* Step container — holds animated scenes */
+    .demo-stage {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .demo-scene {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      opacity: 0;
+      transform: translateX(40px);
+      transition: opacity 0.5s var(--ease-out), transform 0.5s var(--ease-out);
+      pointer-events: none;
+    }
+
+    .demo-scene.active {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
+    }
+
+    .demo-scene.exit {
+      opacity: 0;
+      transform: translateX(-40px);
+    }
+
+    /* Scene 1: Sender sends */
+    .send-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .send-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .send-recipient {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #f5f5f5;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .send-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      color: white;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      font-weight: 900;
+    }
+
+    .send-recipient-info {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .send-recipient-name {
+      font-weight: 750;
+      font-size: 14px;
+    }
+
+    .send-recipient-detail {
+      font-size: 12px;
+      color: var(--color-muted);
+    }
+
+    .send-btn {
+      min-height: 48px;
+      border-radius: 12px;
+      background: var(--color-accent);
+      color: white;
+      font-weight: 800;
+      font-size: 15px;
+      text-align: center;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out);
+      border: none;
+    }
+
+    .send-btn:hover { background: var(--color-accent-dark); }
+    .send-btn:active { transform: scale(0.97); }
+
+    .send-btn.sent {
+      background: var(--color-accent);
+    }
+
+    .send-input-label {
+      font-size: 12px;
+      font-weight: 760;
+      color: var(--color-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .tg-msg {
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.45;
+      max-width: 92%;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.3s var(--ease-out), transform 0.3s var(--ease-out);
+    }
+
+    .tg-msg.shown {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .tg-msg.incoming {
+      background: #f0f0f0;
+      border-bottom-left-radius: 4px;
+      align-self: flex-start;
+    }
+
+    .tg-msg.outgoing {
+      background: var(--color-accent);
+      color: white;
+      border-bottom-right-radius: 4px;
+      align-self: flex-end;
+    }
+
+    .tg-sender {
+      display: block;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--color-accent);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .tg-msg strong {
+      font-weight: 800;
+    }
+
+    /* Payment link button */
+    .pay-link-btn {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--color-accent);
+      color: white;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      transition: background 0.2s var(--ease-out);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.3s var(--ease-out), transform 0.3s var(--ease-out), background 0.2s var(--ease-out);
+    }
+
+    .pay-link-btn.shown {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .pay-link-btn:hover { background: var(--color-accent-dark); }
+
+    .pay-link-icon {
+      font-size: 20px;
+      font-weight: 900;
+    }
+
+    .pay-link-label {
+      display: block;
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .pay-link-url {
+      display: block;
+      font-size: 12px;
+      opacity: 0.7;
+    }
+
+    /* Embedded payment page */
+    .pay-page {
+      padding: 16px;
+      border-radius: 14px;
+      border: 1px solid var(--color-line);
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      opacity: 0;
+      transform: scale(0.96);
+      transition: opacity 0.4s var(--ease-out), transform 0.4s var(--ease-out);
+    }
+
+    .pay-page.shown {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .pay-page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .pay-page-title {
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .pay-page-timer {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--color-accent);
+    }
+
+    .pay-page-amount {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 900;
+      text-align: center;
+    }
+
+    .pay-page-options {
+      display: flex;
+      gap: 8px;
+    }
+
+    .pay-opt {
+      flex: 1;
+      padding: 10px;
+      border-radius: 10px;
+      background: #f5f5f5;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+    }
+
+    .pay-opt.selected {
+      background: rgba(15, 107, 75, 0.08);
+      box-shadow: inset 0 0 0 2px var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    .pay-opt-icon { font-size: 16px; }
+
+    .pay-page-status {
+      text-align: center;
+      font-size: 13px;
+      color: var(--color-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .pay-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(15, 107, 75, 0.2);
+      border-top-color: var(--color-accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .pay-page-success {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--color-accent);
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(15, 107, 75, 0.08);
+      opacity: 0;
+      transform: scale(0.9);
+      transition: opacity 0.3s var(--ease-out), transform 0.3s var(--ease-out);
+    }
+
+    .pay-page-success.shown {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Delivery method options */
+    .delivery-options {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .delivery-opt {
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #f5f5f5;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.2s var(--ease-out);
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      opacity: 0;
+    }
+
+    .delivery-opt[style*="opacity: 1"],
+    .delivery-opt.shown {
+      opacity: 1;
+    }
+
+    .delivery-opt:hover {
+      box-shadow: inset 0 0 0 1.5px var(--color-accent);
+    }
+
+    .delivery-opt.selected {
+      background: rgba(15, 107, 75, 0.08);
+      box-shadow: inset 0 0 0 2px var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    .delivery-icon {
+      font-size: 16px;
+    }
+
+    /* Receiver entry options */
+    .receiver-entry {
+      display: flex;
+      gap: 8px;
+    }
+
+    .entry-opt {
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #f5f5f5;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      transition: all 0.2s var(--ease-out);
+      opacity: 0;
+    }
+
+    .entry-opt.selected {
+      background: rgba(15, 107, 75, 0.08);
+      box-shadow: inset 0 0 0 2px var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    .send-quote {
+      display: none;
+    }
+
+    .quote-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 13px;
+    }
+
+    .quote-line span {
+      color: var(--color-muted);
+    }
+
+    .quote-line strong {
+      font-weight: 800;
+    }
+
+    /* Scene 2: Code reveal */
+    .code-reveal {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      text-align: center;
+    }
+
+    .confirm-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(15, 107, 75, 0.1);
+      color: var(--color-accent);
+      font-size: 13px;
+      font-weight: 800;
+      animation: pop-in 0.4s var(--ease-out) both;
+    }
+
+    .code-reveal-label {
+      font-size: 13px;
+      color: var(--color-muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .code-reveal-box {
+      padding: 20px 32px;
+      border-radius: 14px;
+      background: var(--color-ink);
+      color: var(--color-panel);
+      font-family: var(--font-mono);
+      font-size: 28px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      animation: code-reveal 0.7s var(--ease-out) 0.2s both, glow-ring 2s var(--ease-out) 0.8s 1;
+    }
+
+    .code-share-hint {
+      font-size: 13px;
+      color: var(--color-muted);
+    }
+
+    .code-arrow {
+      font-size: 24px;
+      color: var(--color-accent);
+      animation: arrow-pulse 1.8s var(--ease-out) infinite;
+    }
+
+    /* Scene 3: Receiver claims */
+    .claim-screen {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Scene 4: Pick payout */
+    .pick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .pick-option {
+      padding: 14px;
+      border-radius: 12px;
+      background: #f5f5f5;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      cursor: pointer;
+      transition: all 0.3s var(--ease-out);
+    }
+
+    .pick-option:hover {
+      box-shadow: inset 0 0 0 1.5px var(--color-accent);
+      transform: translateY(-2px);
+    }
+
+    .pick-option.selected {
+      background: rgba(15, 107, 75, 0.08);
+      box-shadow: inset 0 0 0 2px var(--color-accent);
+    }
+
+    .pick-option strong {
+      display: block;
+      font-size: 14px;
+    }
+
+    .pick-option span {
+      display: block;
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--color-muted);
+    }
+
+    /* Scene 5: Paid! */
+    .paid-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      text-align: center;
+    }
+
+    .paid-check {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      color: white;
+      font-size: 32px;
+      display: grid;
+      place-items: center;
+      animation: pop-in 0.5s var(--ease-out) both, glow-ring 2s var(--ease-out) 0.4s 1;
+    }
+
+    .paid-title {
+      font-size: 22px;
+      font-weight: 900;
+    }
+
+    .paid-detail {
+      font-size: 14px;
+      color: var(--color-muted);
+    }
+
+    .paid-amount {
+      font-family: var(--font-mono);
+      font-size: 28px;
+      font-weight: 900;
+      color: var(--color-accent);
+    }
+
+    /* Loop indicator */
+    .demo-loop {
+      text-align: center;
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--color-muted);
+      opacity: 0;
+      transition: opacity 0.3s var(--ease-out);
+    }
+
+    .demo-loop.visible {
+      opacity: 1;
+    }
+
+    /* --- Sections --- */
+
+    .band {
+      border-top: 1px solid var(--color-line);
+    }
+
+    .band-rails {
+      padding: 72px 0;
+    }
+
+    h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(34px, 5vw, 64px);
+      line-height: 0.98;
+      letter-spacing: 0;
+      text-wrap: balance;
+    }
+
+    /* --- Rails section --- */
+
+    .rails-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 0.5fr);
+      gap: 40px;
+      align-items: end;
+      margin-bottom: 40px;
+    }
+
+    .rails-head h2 {
+      max-width: 600px;
+    }
+
+    .rails-head p {
+      margin: 0;
+      color: var(--color-muted);
+      font-size: 17px;
+      line-height: 1.56;
+    }
+
+    .rails {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .rail-card {
+      padding: 24px;
+      border-radius: 14px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      transition: box-shadow var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+    }
+
+    .rail-card:hover {
+      box-shadow: inset 0 0 0 1px var(--color-accent), 0 6px 20px rgba(15, 107, 75, 0.08);
+      transform: translateY(-2px);
+    }
+
+    .rail-card:first-child {
+      grid-column: span 2;
+    }
+
+    .rail-card:last-child {
+      grid-column: span 2;
+    }
+
+    .rail-badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(15, 107, 75, 0.1);
+      color: var(--color-accent);
+      font-size: 12px;
+      font-weight: 800;
+      margin-bottom: 14px;
+    }
+
+    .rail-card h3 {
+      margin: 0;
+      font-size: 21px;
+      line-height: 1.15;
+      letter-spacing: 0;
+    }
+
+    .rail-card p {
+      margin: 12px 0 0;
+      color: var(--color-muted);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    /* --- CTA --- */
+
+    .cta-band {
+      padding: 80px 0;
+      color: var(--color-panel);
+      background: var(--color-ink);
+    }
+
+    .cta-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 32px;
+    }
+
+    .cta-panel h2 {
+      max-width: 760px;
+    }
+
+    .cta-panel p {
+      max-width: 640px;
+      color: rgba(255, 255, 255, 0.68);
+      font-size: 17px;
+      line-height: 1.55;
+    }
+
+    .cta-panel .button.primary {
+      background: var(--color-panel);
+      color: var(--color-ink);
+      box-shadow: none;
+    }
+
+    .cta-panel .button.primary:hover {
+      background: var(--color-panel-strong);
+    }
+
+    /* --- Footer --- */
+
+    .footer {
+      padding: 28px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      color: rgba(255, 255, 255, 0.58);
+      background: var(--color-ink);
+      font-size: 13px;
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    /* --- Responsive --- */
+
+    @media (max-width: 920px) {
+      .hero,
+      .workflow,
+      .cta-panel,
+      .rails-head {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding: 32px 0 56px;
+      }
+
+      .rails {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .rail-card:first-child,
+      .rail-card:last-child {
+        grid-column: span 1;
+      }
+
+      .route-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 680px) {
+      .shell {
+        width: min(100% - 28px, 1180px);
+      }
+
+      .topbar {
+        position: relative;
+      }
+
+      .nav-links {
+        display: none;
+        position: absolute;
+        top: 76px;
+        right: 14px;
+        left: 14px;
+        flex-direction: column;
+        padding: 12px;
+        border-radius: 14px;
+        background: var(--color-panel);
+        box-shadow: var(--shadow-soft);
+        z-index: 100;
+      }
+
+      .nav-links.is-open {
+        display: flex;
+      }
+
+      .nav-links a {
+        min-height: 48px;
+        padding: 0 12px;
+        border-radius: 8px;
+      }
+
+      .menu-toggle {
+        display: grid;
+      }
+
+      h1 {
+        font-size: clamp(46px, 16vw, 68px);
+      }
+
+      .hero {
+        gap: 34px;
+        padding: 28px 0 48px;
+      }
+
+      .demo {
+        min-height: 380px;
+      }
+
+      .pick-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .code-reveal-box {
+        font-size: 22px;
+        padding: 16px 24px;
+      }
+
+      .rails {
+        grid-template-columns: 1fr;
+      }
+
+      .rail-card:first-child,
+      .rail-card:last-child {
+        grid-column: span 1;
+      }
+
+      .band-rails {
+        padding: 48px 0;
+      }
+
+      .hero-actions {
+        flex-direction: column;
+      }
+
+      .button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="shell topbar">
+      <a class="brand" href="#">
+        <img src="../docs/settleysend-logo.svg" alt="Settley Send" height="44" />
+      </a>
+      <div class="nav-right">
+        <div class="nav-links" id="navMenu">
+          <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Where they get paid</a>
+          <a href="https://t.me/FxCeloBot" aria-label="Open Telegram">Telegram</a>
+          <a class="button secondary" href="mailto:partners@settley.example">Partner access</a>
+        </div>
+        <button class="menu-toggle" aria-label="Toggle menu" onclick="document.getElementById('navMenu').classList.toggle('is-open')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+      </div>
+    </header>
+
+    <section class="shell hero">
+      <div class="hero-copy">
+        <h1>Send dollars. They pick how to get paid.</h1>
+        <p class="lead">
+          Send USDT or USDC. No app needed on their end.
+        </p>
+        <div class="hero-actions">
+          <a class="button primary" href="https://t.me/FxCeloBot">Start a transfer in Telegram</a>
+          <a class="button secondary" href="#rails">Where they get paid</a>
+        </div>
+      </div>
+
+      <aside class="transfer-board" aria-label="Animated demo">
+        <div class="demo">
+          <div class="demo-header">
+            <div class="demo-role sender" id="demoRole">
+              <span class="demo-role-dot"></span>
+              <span id="demoRoleText">Sender</span>
+            </div>
+            <div class="demo-progress">
+              <span class="demo-dot active" id="dot0"></span>
+              <span class="demo-dot" id="dot1"></span>
+              <span class="demo-dot" id="dot2"></span>
+              <span class="demo-dot" id="dot3"></span>
+              <span class="demo-dot" id="dot4"></span>
+              <span class="demo-dot" id="dot5"></span>
+            </div>
+            <span class="demo-step-label" id="stepLabel">Step 1 of 6</span>
+          </div>
+
+          <div class="demo-stage">
+            <!-- Scene 1: Sender types intent in Telegram -->
+            <div class="demo-scene active" id="scene0">
+              <div class="send-form">
+                <div class="tg-msg incoming">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">Hi! I turn your dollars into local money for family abroad. Just tell me what you want.</span>
+                </div>
+                <div class="tg-msg outgoing">
+                  <span class="tg-text" id="sendAmount">Send $50 to Mum in Lagos</span>
+                </div>
+                <div class="tg-msg incoming" id="sendQuote">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">
+                    Checking the best onchain rate for Nigeria&hellip;<br><br>
+                    <strong>You send:</strong> $50 USDT<br>
+                    <strong>They get:</strong> <span id="quoteAmount"></span><br>
+                    <strong>Rate:</strong> 1 USD = 1,570 NGN<br>
+                    <strong>Fee:</strong> &lt; $0.01 &middot; settles in ~2s
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 2: Payment link — sender clicks, pays on web page -->
+            <div class="demo-scene" id="scene1">
+              <div class="send-form">
+                <div class="tg-msg incoming">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">
+                    Here&rsquo;s your transfer to Nigeria:<br><br>
+                    <strong>You send:</strong> $50 USDT<br>
+                    <strong>They get:</strong> ~78,500 NGN<br>
+                    <strong>Fee:</strong> &lt; $0.01 &middot; ~2s<br><br>
+                    Tap below to pay. Link expires in 5 minutes.
+                  </span>
+                </div>
+                <div class="pay-link-btn" id="payLinkBtn">
+                  <span class="pay-link-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></span>
+                  <div>
+                    <span class="pay-link-label">Open payment page</span>
+                    <span class="pay-link-url">pay.settleysend.com/STL-8F29</span>
+                  </div>
+                </div>
+                <div class="pay-page" id="payPage">
+                  <div class="pay-page-header">
+                    <span class="pay-page-title">Complete your payment</span>
+                    <span class="pay-page-timer" id="payTimer">4:59</span>
+                  </div>
+                  <div class="pay-page-amount">$50 USDT</div>
+                  <div class="pay-page-options">
+                    <div class="pay-opt selected">
+                      <span class="pay-opt-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></span>
+                      <span>Connect wallet</span>
+                    </div>
+                    <div class="pay-opt">
+                      <span class="pay-opt-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></span>
+                      <span>Send to address</span>
+                    </div>
+                  </div>
+                  <div class="pay-page-status" id="payStatus">
+                    <span class="pay-spinner"></span>
+                    Waiting for payment&hellip;
+                  </div>
+                  <div class="pay-page-success" id="paySuccess">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Payment received!
+                  </div>
+                </div>
+                <div class="tg-msg incoming" id="payConfirm">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> <strong>$50 USDT received!</strong> Your claim code is ready.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 3: Sender picks delivery method for the code -->
+            <div class="demo-scene" id="scene2">
+              <div class="send-form">
+                <div class="tg-msg incoming">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> <strong>Payment confirmed!</strong><br><br>
+                    Your claim code is: <strong>STL-8F29</strong><br><br>
+                    How would you like to deliver it to the recipient?
+                  </span>
+                </div>
+                <div class="delivery-options">
+                  <div class="delivery-opt" id="delEmail">
+                    <span class="delivery-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></span>
+                    <span>Email to recipient</span>
+                  </div>
+                  <div class="delivery-opt selected" id="delTelegram">
+                    <span class="delivery-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>
+                    <span>Send Telegram link</span>
+                  </div>
+                  <div class="delivery-opt" id="delCopy">
+                    <span class="delivery-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg></span>
+                    <span>Copy code</span>
+                  </div>
+                </div>
+                <div class="tg-msg outgoing">
+                  <span class="tg-text" id="deliveryConfirm"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> Link sent to Mum on Telegram</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 4: Receiver opens bot — "I have a code" entry -->
+            <div class="demo-scene" id="scene3">
+              <div class="send-form">
+                <div class="tg-msg incoming">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">Welcome! I handle money transfers. What do you need?</span>
+                </div>
+                <div class="receiver-entry">
+                  <div class="entry-opt" id="entrySend">I want to send money</div>
+                  <div class="entry-opt selected" id="entryClaim">I have a claim code</div>
+                </div>
+                <div class="tg-msg outgoing">
+                  <span class="tg-text">/claim <span id="claimInput"></span></span>
+                </div>
+                <div class="tg-msg incoming">
+                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-text">
+                    <strong>$50</strong> waiting for you in <strong>Nigeria</strong> (NGN).<br><br>
+                    <strong>You get:</strong> ~78,500 NGN<br>
+                    <strong>Rate:</strong> 1 USD = 1,570 NGN<br>
+                    <strong>Status:</strong> Funds locked onchain<br><br>
+                    How would you like to receive your funds?
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 5: Pick payout + enter bank details -->
+            <div class="demo-scene" id="scene4">
+              <div class="claim-screen">
+                <div class="pick-grid">
+                  <div class="pick-option" data-pick="bank">
+                    <strong>Bank account</strong>
+                    <span>Local currency to any bank</span>
+                  </div>
+                  <div class="pick-option" data-pick="airtime">
+                    <strong>Airtime &amp; data</strong>
+                    <span>Phone top-up</span>
+                  </div>
+                  <div class="pick-option" data-pick="card">
+                    <strong>Virtual card</strong>
+                    <span>Spend online</span>
+                  </div>
+                  <div class="pick-option" data-pick="wallet">
+                    <strong>Crypto wallet</strong>
+                    <span>USDT, USDC, cNGN</span>
+                  </div>
+                </div>
+                <div class="send-recipient" id="pickDetail" style="opacity: 0; transition: opacity 0.4s var(--ease-out);">
+                  <div class="send-avatar" style="background: var(--color-accent);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><line x1="4" y1="10" x2="4" y2="21"/><line x1="8" y1="10" x2="8" y2="21"/><line x1="12" y1="10" x2="12" y2="21"/><line x1="16" y1="10" x2="16" y2="21"/><line x1="20" y1="10" x2="20" y2="21"/></svg></div>
+                  <div class="send-recipient-info">
+                    <span class="send-recipient-name">GTBank &middot; Adaeze Okafor</span>
+                    <span class="send-recipient-detail">0123456789 &middot; Savings account</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 6: Paid! -->
+            <div class="demo-scene" id="scene5">
+              <div class="paid-screen">
+                <div class="paid-check"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+                <div class="paid-title">Paid!</div>
+                <div class="paid-amount">$50 &rarr; ~78,500 NGN</div>
+                <div class="paid-detail">GTBank &middot; Adaeze Okafor &middot; ****6789</div>
+                <div class="paid-detail" style="margin-top: 4px;">Settled onchain in ~2 seconds</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo-loop" id="demoLoop">Restarting demo&hellip;</div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="band band-rails" id="rails">
+      <div class="shell">
+        <div class="rails-head">
+          <h2>They pick how to get paid.</h2>
+        </div>
+        <div class="rails">
+          <article class="rail-card">
+            <span class="rail-badge">Most popular</span>
+            <h3>Local currency to any bank</h3>
+            <p>Money lands in their bank as local currency.</p>
+          </article>
+          <article class="rail-card">
+            <span class="rail-badge">Instant</span>
+            <h3>Airtime and data</h3>
+            <p>Phone top-up and data bundles.</p>
+          </article>
+          <article class="rail-card">
+            <span class="rail-badge">Online spend</span>
+            <h3>Virtual Visa card</h3>
+            <p>Funded card for online shopping and bills.</p>
+          </article>
+          <article class="rail-card">
+            <span class="rail-badge">Crypto-native</span>
+            <h3>Send to a wallet</h3>
+            <p>USDT, USDC, cNGN, or Celo assets.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="shell cta-panel">
+        <div>
+          <h2>Send dollars home today.</h2>
+          <p>No signup fee. $10 or $1,000.</p>
+        </div>
+        <a class="button primary" href="https://t.me/FxCeloBot">Open Telegram bot</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="shell footer-inner">
+      <span>Settley Send &mdash; send dollars, they pick how to receive</span>
+      <span>Bank &middot; airtime &middot; card &middot; wallet &mdash; they pick.</span>
+    </div>
+  </footer>
+
+  <script>
+    // Demo orchestrator — 6 scenes
+    const roles = ['sender', 'sender', 'sender', 'receiver', 'receiver', 'receiver'];
+    const roleLabels = ['Sender', 'Sender', 'Sender', 'Receiver', 'Receiver', 'Receiver'];
+    const durations = [4000, 5000, 2800, 3000, 2800, 3000];
+    const totalSteps = 6;
+    let current = 0;
+    let timer = null;
+
+    const roleEl = document.getElementById('demoRole');
+    const roleText = document.getElementById('demoRoleText');
+    const stepLabel = document.getElementById('stepLabel');
+    const loopEl = document.getElementById('demoLoop');
+
+    function goTo(index) {
+      // Update scenes
+      for (let i = 0; i < totalSteps; i++) {
+        const s = document.getElementById('scene' + i);
+        s.classList.remove('active', 'exit');
+        if (i < index) s.classList.add('exit');
+        if (i === index) s.classList.add('active');
+      }
+
+      // Update dots
+      for (let i = 0; i < totalSteps; i++) {
+        const d = document.getElementById('dot' + i);
+        d.classList.remove('active', 'done');
+        if (i < index) d.classList.add('done');
+        if (i === index) d.classList.add('active');
+      }
+
+      // Update role
+      roleEl.className = 'demo-role ' + roles[index];
+      roleText.textContent = roleLabels[index];
+      stepLabel.textContent = 'Step ' + (index + 1) + ' of ' + totalSteps;
+
+      // Auto-advance
+      clearTimeout(timer);
+      if (index < totalSteps - 1) {
+        timer = setTimeout(() => goTo(index + 1), durations[index]);
+      } else {
+        loopEl.classList.add('visible');
+        timer = setTimeout(() => {
+          loopEl.classList.remove('visible');
+          goTo(0);
+        }, 2000);
+      }
+    }
+
+    // Scene 1 typing animation
+    const sendAmount = document.getElementById('sendAmount');
+    const sendBtn = document.getElementById('sendBtn');
+    const quoteAmount = document.getElementById('quoteAmount');
+    const typeSeq = ['S', 'Se', 'Sen', 'Send', 'Send ', 'Send $', 'Send $5', 'Send $50', 'Send $50 ', 'Send $50 t', 'Send $50 to', 'Send $50 to ', 'Send $50 to M', 'Send $50 to Mu', 'Send $50 to Mum', 'Send $50 to Mum ', 'Send $50 to Mum i', 'Send $50 to Mum in', 'Send $50 to Mum in ', 'Send $50 to Mum in L', 'Send $50 to Mum in La', 'Send $50 to Mum in Lag', 'Send $50 to Mum in Lago', 'Send $50 to Mum in Lagos'];
+    const quoteSeq = ['', '', '', '', '', '', '~7', '~78', '~78,', '~78,5', '~78,50', '~78,500', '~78,500 NGN'];
+
+    function typeSend() {
+      // Stagger-reveal the chat messages
+      const msgs = document.querySelectorAll('#scene0 .tg-msg');
+      msgs.forEach((m, i) => m.classList.remove('shown'));
+
+      msgs[0].classList.add('shown'); // bot greeting immediately
+      setTimeout(() => {
+        // Start typing outgoing message
+        let i = 0;
+        sendAmount.textContent = '';
+        msgs[1].classList.add('shown');
+        const t = setInterval(() => {
+          if (i < typeSeq.length) sendAmount.textContent = typeSeq[i];
+          if (i >= 8 && i - 8 < quoteSeq.length) quoteAmount.textContent = quoteSeq[i - 8];
+          i++;
+          if (i >= Math.max(typeSeq.length, 8 + quoteSeq.length)) {
+            clearInterval(t);
+            // Show bot reply with quote
+            setTimeout(() => msgs[2].classList.add('shown'), 200);
+          }
+        }, 60);
+      }, 800);
+    }
+
+    // Scene 2: Payment link animation
+    const payLinkBtn = document.getElementById('payLinkBtn');
+    const payPage = document.getElementById('payPage');
+    const payStatusEl = document.getElementById('payStatus');
+    const paySuccess = document.getElementById('paySuccess');
+    const payTimer = document.getElementById('payTimer');
+
+    function animatePayment() {
+      const msgs = document.querySelectorAll('#scene1 .tg-msg');
+      msgs.forEach(m => m.classList.remove('shown'));
+      payLinkBtn.classList.remove('shown');
+      payPage.classList.remove('shown');
+      paySuccess.classList.remove('shown');
+      payStatusEl.style.display = 'flex';
+      payTimer.textContent = '4:59';
+
+      // Stagger: bot quote → pay link → (click) payment page → waiting → success → bot confirm
+      msgs[0].classList.add('shown');
+      setTimeout(() => payLinkBtn.classList.add('shown'), 400);
+      setTimeout(() => {
+        payPage.classList.add('shown');
+        // Countdown timer
+        let seconds = 299;
+        const countdown = setInterval(() => {
+          seconds--;
+          if (seconds >= 0) {
+            const m = Math.floor(seconds / 60);
+            const s = (seconds % 60).toString().padStart(2, '0');
+            payTimer.textContent = m + ':' + s;
+          }
+          if (seconds <= 295 || !payPage.classList.contains('shown')) clearInterval(countdown);
+        }, 1000);
+      }, 1200);
+      setTimeout(() => {
+        payStatusEl.style.display = 'none';
+        paySuccess.classList.add('shown');
+      }, 2800);
+      setTimeout(() => msgs[1].classList.add('shown'), 3400);
+    }
+
+    // Scene 3: Delivery choice animation
+    function animateDelivery() {
+      const msgs = document.querySelectorAll('#scene2 .tg-msg');
+      const opts = document.querySelectorAll('.delivery-opt');
+      const confirm = document.getElementById('deliveryConfirm');
+      msgs.forEach(m => m.classList.remove('shown'));
+      opts.forEach(o => o.classList.remove('selected'));
+      confirm.parentElement.classList.remove('shown');
+
+      msgs[0].classList.add('shown');
+      setTimeout(() => {
+        opts.forEach(o => o.style.opacity = '1');
+        document.getElementById('delTelegram').classList.add('selected');
+      }, 600);
+      setTimeout(() => {
+        confirm.parentElement.classList.add('shown');
+      }, 1400);
+    }
+
+    // Scene 4: /claim typing
+    const claimInput = document.getElementById('claimInput');
+    const claimSeq = ['S', 'ST', 'STL', 'STL-', 'STL-8', 'STL-8F', 'STL-8F2', 'STL-8F29'];
+
+    function typeClaim() {
+      const msgs = document.querySelectorAll('#scene3 .tg-msg');
+      const entryOpts = document.querySelectorAll('.entry-opt');
+      msgs.forEach(m => m.classList.remove('shown'));
+      entryOpts.forEach(o => o.style.opacity = '0');
+
+      msgs[0].classList.add('shown');
+      setTimeout(() => {
+        entryOpts.forEach(o => o.style.opacity = '1');
+      }, 400);
+      setTimeout(() => {
+        let i = 0;
+        claimInput.textContent = '';
+        msgs[1].classList.add('shown');
+        const t = setInterval(() => {
+          claimInput.textContent = claimSeq[i];
+          i++;
+          if (i >= claimSeq.length) {
+            clearInterval(t);
+            setTimeout(() => msgs[2].classList.add('shown'), 300);
+          }
+        }, 100);
+      }, 900);
+    }
+
+    // Scene 4 pick animation
+    const pickOptions = document.querySelectorAll('.pick-option');
+    const pickDetail = document.getElementById('pickDetail');
+    pickOptions.forEach(opt => opt.classList.remove('selected'));
+
+    function pickPayout() {
+      pickOptions.forEach(opt => opt.classList.remove('selected'));
+      pickDetail.style.opacity = '0';
+      setTimeout(() => {
+        pickOptions[0].classList.add('selected');
+        setTimeout(() => {
+          pickDetail.style.opacity = '1';
+        }, 400);
+      }, 800);
+    }
+
+    // Watch scene transitions for inline animations
+    let prevScene = -1;
+    const origGoTo = goTo;
+    goTo = function(index) {
+      origGoTo(index);
+      if (index !== prevScene) {
+        if (index === 0) setTimeout(typeSend, 300);
+        if (index === 1) setTimeout(animatePayment, 200);
+        if (index === 2) setTimeout(animateDelivery, 200);
+        if (index === 3) setTimeout(typeClaim, 200);
+        if (index === 4) setTimeout(pickPayout, 200);
+      }
+      prevScene = index;
+    };
+
+    // Start
+    goTo(0);
+
+    // Click to advance (any scene)
+    document.querySelector('.demo-stage').addEventListener('click', () => {
+      clearTimeout(timer);
+      loopEl.classList.remove('visible');
+      if (current < totalSteps - 1) {
+        current++;
+      } else {
+        current = 0;
+      }
+      goTo(current);
+    });
+
+    // Also update the current tracker for click advances
+    const origGoTo2 = goTo;
+    goTo = function(index) {
+      current = index;
+      origGoTo2(index);
+    };
+
+    // Scroll-triggered section animations
+    const sectionObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.style.opacity = '1';
+          entry.target.style.transform = 'translateY(0)';
+          sectionObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15 });
+
+    document.querySelectorAll('.band, .cta-band').forEach(el => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(24px)';
+      el.style.transition = 'opacity 0.6s cubic-bezier(0.2, 0, 0, 1), transform 0.6s cubic-bezier(0.2, 0, 0, 1)';
+      sectionObserver.observe(el);
+    });
+
+    // Stagger rail cards
+    const railObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const cards = entry.target.querySelectorAll('.rail-card');
+          cards.forEach((card, i) => {
+            card.style.opacity = '0';
+            card.style.transform = 'translateY(16px)';
+            card.style.transition = 'opacity 0.5s cubic-bezier(0.2, 0, 0, 1) ' + (i * 0.1) + 's, transform 0.5s cubic-bezier(0.2, 0, 0, 1) ' + (i * 0.1) + 's';
+            requestAnimationFrame(() => {
+              card.style.opacity = '1';
+              card.style.transform = 'translateY(0)';
+            });
+          });
+          railObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1 });
+
+    const railsGrid = document.querySelector('.rails');
+    if (railsGrid) railObserver.observe(railsGrid);
+  </script>
+
