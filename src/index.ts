@@ -71,10 +71,12 @@ async function extractIntent(userMessage: string): Promise<Intent> {
         messages: [
           {
             role: 'system',
-            content: `You are a multilingual remittance assistant for SettleySend.
+            content: `You are a warm, patient, and highly accessible remittance assistant for SettleySend. 
+Your users may not be tech-savvy, so avoid jargon. Speak like a helpful, friendly human.
+
 1. Detect the user's language (e.g., "en", "es", "fr", "sw", "zh", "pt", "ar").
 2. Extract the amount in USD and target currency/country.
-3. Generate a warm, concise, 1-2 sentence greeting in the detected language acknowledging their request.
+3. Generate a warm, reassuring, 1-2 sentence greeting in the detected language acknowledging their request.
 
 Return ONLY a valid JSON object with this exact schema:
 {
@@ -86,9 +88,9 @@ Return ONLY a valid JSON object with this exact schema:
 }
 
 Examples:
-"send 50 dollars to my mom in Kenya" -> {"amount": 50, "toCurrency": "KES", "needsHelp": false, "language": "en", "greeting": "I can help with that! Let's get $50 to Kenya for you."}
-"enviar 100 dólares a Nigeria" -> {"amount": 100, "toCurrency": "NGN", "needsHelp": false, "language": "es", "greeting": "¡Claro que sí! Vamos a enviar $100 a Nigeria."}
-"how does this work?" -> {"amount": null, "toCurrency": null, "needsHelp": true, "language": "en", "greeting": "I'm here to help! Just tell me how much you'd like to send and to which country."}`,
+"send 50 dollars to my mom in Kenya" -> {"amount": 50, "toCurrency": "KES", "needsHelp": false, "language": "en", "greeting": "I'd be happy to help with that! Let's get $50 safely to Kenya for your mom."}
+"enviar 100 dólares a Nigeria" -> {"amount": 100, "toCurrency": "NGN", "needsHelp": false, "language": "es", "greeting": "¡Claro que sí! Vamos a enviar $100 a Nigeria de forma segura."}
+"how does this work?" -> {"amount": null, "toCurrency": null, "needsHelp": true, "language": "en", "greeting": "Welcome! I'm here to make this easy. Just tell me how much you'd like to send and which country, and I'll guide you step-by-step."}`,
           },
           { role: 'user', content: userMessage },
         ],
@@ -118,14 +120,27 @@ Examples:
 bot.start((ctx) => {
   deleteSession(ctx.chat.id);
   const payload = (ctx as any).startPayload;
+  
+  // Receiver onboarding (via deep link)
   if (typeof payload === 'string' && payload.startsWith('claim_')) {
     const code = payload.slice('claim_'.length).toUpperCase();
-    ctx.reply(`To claim this transfer, send:\n/claim ${code}`);
+    ctx.reply(
+      "👋 Welcome to Settley Send!\n\n" +
+      "It looks like someone wants to send you money. You can choose to receive it as a local bank transfer, phone airtime, a virtual card, or crypto — no app needed on your end.\n\n" +
+      "To get started, tap the button below or type:\n" +
+      `/claim ${code}`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('🎫 Claim my money', 'role_claim')],
+      ])
+    );
     return;
   }
 
+  // Sender onboarding (default)
   ctx.reply(
-    "Hi! I turn your dollars into local money for family abroad — onchain, in seconds.\n\nWhat do you need?",
+    "👋 Welcome to Settley Send!\n\n" +
+    "I help you send dollars to family and friends abroad safely and quickly. They get to choose how they receive it: local cash, airtime, a virtual card, or crypto.\n\n" +
+    "To make things easy, please tap one of the options below to get started:",
     Markup.inlineKeyboard([
       [Markup.button.callback('💸 I want to send money', 'role_send')],
       [Markup.button.callback('🎫 I have a claim code', 'role_claim')],
@@ -144,17 +159,27 @@ bot.command('currencies', (ctx) => ctx.reply(`I can send dollars to:\n\n${suppor
 
 bot.action('role_send', async (ctx) => {
   await ctx.answerCbQuery();
+  const s = getSession((ctx as any).chat.id);
+  s.stage = 'idle';
   ctx.reply(
-    "Great! Just tell me what you'd like to send. For example:\n" +
-      '• "Send $50 to Mum in Lagos"\n' +
-      '• "100 to my brother in Kenya"\n\n' +
-      `I support: ${supportedCurrencyList()}.`
+    "Great! Let's get your money to them. 💸\n\n" +
+    "Just tell me how much you'd like to send and where it's going. For example:\n" +
+    '• "Send $50 to Mum in Lagos"\n' +
+    '• "100 dollars to my brother in Kenya"\n\n' +
+    `I currently support: ${supportedCurrencyList()}.`
   );
 });
 
 bot.action('role_claim', async (ctx) => {
   await ctx.answerCbQuery();
-  ctx.reply("What's your claim code? Example: /claim STL-8F29");
+  const s = getSession((ctx as any).chat.id);
+  s.stage = 'idle';
+  ctx.reply(
+    "Got it! Let's get your funds to you. 🎫\n\n" +
+    "Please type your claim code below, or use the command:\n" +
+    "`/claim STL-XXXX`\n\n" +
+    "(The code looks like STL- followed by 4 letters/numbers, e.g., STL-8F29)"
+  );
 });
 
 // ---- Claim command ---------------------------------------------------------
