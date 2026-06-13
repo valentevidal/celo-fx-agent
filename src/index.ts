@@ -31,10 +31,10 @@ const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
 const SUPPORTED_CODES = Object.keys(CURRENCIES);
 
-// Email config (e.g., Resend, SendGrid, or your own SMTP API)
+// Email config (Resend)
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
-const EMAIL_API_KEY = process.env.EMAIL_API_KEY || '';
-const EMAIL_FROM = process.env.EMAIL_FROM || 'claims@settley.com';
+const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
+const EMAIL_FROM = process.env.EMAIL_FROM || process.env.RESEND_FROM || 'claims@settley.com';
 
 // ---------------------------------------------------------------------------
 // Helpers
