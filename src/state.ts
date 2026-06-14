@@ -45,9 +45,21 @@ db.exec(`
     exchange_id TEXT,
     selected_chain TEXT,
     pending_claim_code TEXT,
-    payout_method TEXT
+    payout_method TEXT,
+    pending_verification_data TEXT,
+    pending_payment_data TEXT
   );
 `);
+
+function ensureColumn(table: string, column: string, definition: string): void {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!rows.some((row) => row.name === column)) {
+    db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+  }
+}
+
+ensureColumn('sessions', 'pending_verification_data', 'TEXT');
+ensureColumn('sessions', 'pending_payment_data', 'TEXT');
 
 // ---------------------------------------------------------------------------
 // Claim
@@ -202,6 +214,9 @@ export interface Session {
     country: string;
     expectedOut: number;
     rate: number;
+    recipientName?: string;
+    recipientRelationship?: string;
+    transferPurpose?: string;
   };
   pendingPaymentData?: {
     amountUsd: number;
@@ -209,6 +224,10 @@ export interface Session {
     country: string;
     expectedOut: number;
     rate: number;
+    recipientName?: string;
+    recipientRelationship?: string;
+    transferPurpose?: string;
+    paymentReference?: string;
   };
 }
 

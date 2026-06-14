@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from 'telegraf';
+import { randomBytes } from 'crypto';
 import { parseUnits, formatUnits } from 'viem';
 import * as dotenv from 'dotenv';
 import { quote, applySlippage, TOKENS, CURRENCIES, supportedCurrencyList } from './mento';
@@ -51,6 +52,32 @@ function escrowAddress(chain: ChainId): string {
 
 function paymentUrl(code: string, amount: number): string {
   return `${DAPP_URL}/pay.html?code=${code}&amount=${amount}`;
+}
+
+function createPaymentReference(): string {
+  return `PAY-${randomBytes(8).toString('hex').toUpperCase()}`;
+}
+
+function parseSenderVerification(text: string): {
+  recipientName: string;
+  recipientRelationship: string;
+  transferPurpose: string;
+} | undefined {
+  const parts = text
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length < 3) return undefined;
+
+  const [recipientName, recipientRelationship, ...purposeParts] = parts;
+  const transferPurpose = purposeParts.join(', ');
+
+  if (recipientName.length < 2 || recipientRelationship.length < 2 || transferPurpose.length < 3) {
+    return undefined;
+  }
+
+  return { recipientName, recipientRelationship, transferPurpose };
 }
 
 async function sendEmail(to: string, subject: string, text: string): Promise<boolean> {
@@ -310,6 +337,42 @@ bot.on('text', async (ctx) => {
   if (!text || text.startsWith('/')) return;
   const s = getSession(ctx.chat.id);
 
+  // --- Sender verification input ---
+  if (s.stage === 'awaiting_verification' && s.pendingVerificationData) {
+    const verification = parseSenderVerification(text);
+    if (!verification) {
+      ctx.reply(
+        "Before payment, please tell me who is receiving the money and why.\n\n" +
+        "Use this format:\n" +
+        "`Recipient name, relationship, purpose`\n\n" +
+        "Example: `Ada Okafor, mother, family support`"
+      );
+      return;
+    }
+
+    s.pendingVerificationData = {
+      ...s.pendingVerificationData,
+      ...verification,
+    };
+
+    const data = s.pendingVerificationData;
+    ctx.reply(
+      `📋 **Please verify your transfer details:**\n\n` +
+      `You send: $${data.amountUsd} USDT\n` +
+      `Receiver: ${verification.recipientName} (${verification.recipientRelationship})\n` +
+      `Purpose: ${verification.transferPurpose}\n` +
+      `They get: ~${fmt(data.expectedOut)} ${data.toCurrency}\n` +
+      `Rate: 1 USD = ${data.rate.toFixed(data.rate < 10 ? 4 : 2)} ${data.toCurrency}\n` +
+      `Fee: < $0.01 · escrow confirms in seconds\n\n` +
+      `Does this look correct?`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('✅ Confirm & Pay', 'confirm_payment')],
+        [Markup.button.callback('❌ Change Details', 'change_details')],
+      ])
+    );
+    return;
+  }
+
   // --- Email delivery input ---
   if (s.stage === 'awaiting_email_input' && s.pendingClaimCode) {
     const email = text.trim();
@@ -509,16 +572,14 @@ async function processQuote(ctx: any, amount: number, code: string) {
     };
 
     ctx.reply(
-      `📋 **Please verify your transfer details:**\n\n` +
+      `I found a live estimate for ${currency.country}:\n\n` +
       `You send: $${amount} USDT\n` +
       `They get: ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\n` +
-      `Rate: 1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n` +
-      `Fee: < $0.01 · escrow confirms in seconds\n\n` +
-      `Does this look correct?`,
-      Markup.inlineKeyboard([
-        [Markup.button.callback('✅ Confirm & Pay', 'confirm_payment')],
-        [Markup.button.callback('❌ Change Details', 'change_details')],
-      ])
+      `Rate: 1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n\n` +
+      `Before payment, tell me who is receiving the money and why.\n\n` +
+      `Use this format:\n` +
+      `Recipient name, relationship, purpose\n\n` +
+      `Example: Ada Okafor, mother, family support`
     );
   } catch (error: any) {
     console.error('Quote error:', error);
@@ -560,16 +621,28 @@ bot.action('confirm_payment', async (ctx) => {
     return;
   }
 
-  const data = s.pendingVerificationData;
+  const verified = s.pendingVerificationData;
+  if (!verified.recipientName || !verified.recipientRelationship || !verified.transferPurpose) {
+    ctx.reply(
+      "I need the receiver details before payment.\n\n" +
+      "Please send: `Recipient name, relationship, purpose`"
+    );
+    return;
+  }
   
   // Transition to payment phase. No claim code exists yet.
+  const paymentReference = createPaymentReference();
+  const data = { ...verified, paymentReference };
   s.stage = 'awaiting_payment';
   s.pendingPaymentData = data;
 
-  const paymentLink = paymentUrl('pending', data.amountUsd);
+  const paymentLink = paymentUrl(paymentReference, data.amountUsd);
 
   ctx.reply(
     `✅ **Estimate Confirmed**\n\n` +
+    `Receiver: ${data.recipientName} (${data.recipientRelationship})\n` +
+    `Purpose: ${data.transferPurpose}\n` +
+    `Payment reference: \`${paymentReference}\`\n\n` +
     `Please send exactly **$${data.amountUsd}** to complete the transfer.\n\n` +
     `💳 [Open Payment Page](${paymentLink})\n\n` +
     `Once your payment is confirmed on-chain, I will generate your secure claim code and show you how to share it with the receiver.`,
@@ -653,7 +726,7 @@ bot.action('check_payment', async (ctx) => {
 
     // Save to DB as funded, now that payment is confirmed
     setClaim(claimCode, {
-      id: claimCode, code: claimCode, senderChatId: ctx.chat.id,
+      id: claimCode, code: claimCode, senderChatId: ctx.chat!.id,
       amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '0xSIMULATED...',
       currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
       rate: data.rate, status: 'funded', paymentLink: claimLink,

@@ -27,12 +27,12 @@ jobs:
       - name: Fetch PR Diff and Review
         id: review
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-          OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
-          OPENAI_BASE_URL: \${{ secrets.OPENAI_BASE_URL }}
-          OPENAI_MODEL: \${{ secrets.OPENAI_MODEL }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
         run: |
-          gh pr diff \${{ github.event.pull_request.number }} --repo \${{ github.repository }} > /tmp/pr_diff.txt
+          gh pr diff ${{ github.event.pull_request.number }} --repo ${{ github.repository }} > /tmp/pr_diff.txt
           python3 << 'PYTHON_EOF'
 import os, sys
 from openai import OpenAI
@@ -84,9 +84,9 @@ except Exception as e:
 PYTHON_EOF
 
       - name: Post Comment
-        if: \${{ hashFiles('pr_review.md') != '' }}
+        if: ${{ hashFiles('pr_review.md') != '' }}
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "**🤖 Agent Review**" > final_review.md
           echo "" >> final_review.md
@@ -94,4 +94,4 @@ PYTHON_EOF
           echo "" >> final_review.md
           echo "---" >> final_review.md
           echo "*Automated review by Hermes Agent*" >> final_review.md
-          gh pr comment \${{ github.event.pull_request.number }} --repo \${{ github.repository }} --body-file final_review.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file final_review.md
