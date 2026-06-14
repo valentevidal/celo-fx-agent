@@ -173,7 +173,7 @@ export function getPendingClaims(): Claim[] {
 
 export type Stage =
   | 'idle'
-  | 'awaiting_confirm_send'
+  | 'awaiting_verification'
   | 'awaiting_payment'
   | 'awaiting_email_input'
   | 'awaiting_delivery_choice'
@@ -196,6 +196,13 @@ export interface Session {
   selectedChain?: ChainId;
   pendingClaimCode?: string;
   payoutMethod?: PayoutMethod;
+  pendingVerificationData?: {
+    amountUsd: number;
+    toCurrency: string;
+    country: string;
+    expectedOut: number;
+    rate: number;
+  };
 }
 
 export function getSession(chatId: number): Session {
@@ -216,6 +223,7 @@ export function getSession(chatId: number): Session {
     selectedChain: row.selected_chain || undefined,
     pendingClaimCode: row.pending_claim_code || undefined,
     payoutMethod: row.payout_method || undefined,
+    pendingVerificationData: row.pending_verification_data ? JSON.parse(row.pending_verification_data) : undefined,
   } : { stage: 'idle' };
 
   if (!row) {
@@ -237,8 +245,8 @@ function saveSession(chatId: number, s: Session): void {
     INSERT OR REPLACE INTO sessions (
       chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
       currency_code, c_token, country, token_out, exchange_provider, exchange_id,
-      selected_chain, pending_claim_code, payout_method
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      selected_chain, pending_claim_code, payout_method, pending_verification_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     chatId,
     s.stage,
@@ -255,7 +263,8 @@ function saveSession(chatId: number, s: Session): void {
     s.exchangeId || null,
     s.selectedChain || null,
     s.pendingClaimCode || null,
-    s.payoutMethod || null
+    s.payoutMethod || null,
+    s.pendingVerificationData ? JSON.stringify(s.pendingVerificationData) : null
   );
 }
 

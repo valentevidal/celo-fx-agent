@@ -105,7 +105,8 @@ Your users may not be tech-savvy, so avoid jargon. Speak like a helpful, friendl
 
 1. Detect the user's language (e.g., "en", "es", "fr", "sw", "zh", "pt", "ar").
 2. Extract the amount in USD and target currency/country.
-3. Generate a warm, reassuring, 1-2 sentence greeting in the detected language acknowledging their request.
+3. CRITICAL: If the amount OR country is missing, set needsHelp: true and provide a warm, 1-2 sentence greeting asking *only* for the missing info. Do not guess.
+4. If both are present, set needsHelp: false.
 
 Return ONLY a valid JSON object with this exact schema:
 {
@@ -119,7 +120,8 @@ Return ONLY a valid JSON object with this exact schema:
 Examples:
 "send 50 dollars to my mom in Kenya" -> {"amount": 50, "toCurrency": "KES", "needsHelp": false, "language": "en", "greeting": "I'd be happy to help with that! Let's get $50 safely to Kenya for your mom."}
 "enviar 100 dólares a Nigeria" -> {"amount": 100, "toCurrency": "NGN", "needsHelp": false, "language": "es", "greeting": "¡Claro que sí! Vamos a enviar $100 a Nigeria de forma segura."}
-"how does this work?" -> {"amount": null, "toCurrency": null, "needsHelp": true, "language": "en", "greeting": "Welcome! I'm here to make this easy. Just tell me how much you'd like to send and which country, and I'll guide you step-by-step."}`,
+"how does this work?" -> {"amount": null, "toCurrency": null, "needsHelp": true, "language": "en", "greeting": "Welcome! I'm here to make this easy. Just tell me how much you'd like to send and which country, and I'll guide you step-by-step."}
+"50 to Nigeria" -> {"amount": 50, "toCurrency": "NGN", "needsHelp": false, "language": "en", "greeting": "Got it, $50 to Nigeria. Let me check the best rate for you."}`,
           },
           { role: 'user', content: userMessage },
         ],
@@ -475,145 +477,141 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // --- Live Mento quote ---
+  // --- Live Mento quote & Verification Flow ---
+  await processQuote(ctx, intent.amount, code);
+});
+
+// ---- Reusable Quote & Verification Logic ------------------------------------
+
+async function processQuote(ctx: any, amount: number, code: string) {
+  const s = getSession(ctx.chat!.id);
+  const currency = CURRENCIES[code];
+  
+  if (!currency) {
+    ctx.reply(`I can't send to ${code} just yet. I currently support: ${supportedCurrencyList()}.`);
+    return;
+  }
+
   await ctx.reply(`Checking the best onchain rate for ${currency.country}…`);
   try {
-    const amountIn = parseUnits(intent.amount.toString(), TOKENS.cUSD.decimals);
+    const amountIn = parseUnits(amount.toString(), TOKENS.cUSD.decimals);
     const q = await quote(amountIn, code);
-    const minOut = applySlippage(q.amountOut, SLIPPAGE_BPS);
     const expectedOut = Number(formatUnits(q.amountOut, currency.decimals));
 
-    s.amountUsd = intent.amount;
-    s.amountIn = amountIn;
-    s.minOut = minOut;
-    s.expectedOut = expectedOut;
-    s.currencyCode = code;
-    s.cToken = currency.cToken;
-    s.country = currency.country;
-    s.tokenOut = currency.token;
-    s.exchangeProvider = q.exchange.provider;
-    s.exchangeId = q.exchange.exchangeId;
-
-    // Generate a claim code for the payment link
-    const claimCode = generateClaimCode();
+    // Transition to verification stage
+    s.stage = 'awaiting_verification';
+    s.pendingVerificationData = {
+      amountUsd: amount,
+      toCurrency: code,
+      country: currency.country,
+      expectedOut,
+      rate: q.rate,
+    };
 
     ctx.reply(
-      `Here's your transfer to ${currency.country}:\n\n` +
-        `You send: $${intent.amount} USDT\n` +
-        `They get: ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\n` +
-        `Rate: 1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n` +
-        `Fee: < $0.01 · escrow confirms in seconds\n\n` +
-        `Tap below to pay. Link expires in 5 minutes.`,
+      `📋 **Please verify your transfer details:**\n\n` +
+      `You send: $${amount} USDT\n` +
+      `They get: ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\n` +
+      `Rate: 1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n` +
+      `Fee: < $0.01 · escrow confirms in seconds\n\n` +
+      `Does this look correct?`,
       Markup.inlineKeyboard([
-        [Markup.button.url('💳 Open payment page', paymentUrl(claimCode, intent.amount))],
-        [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
-        [Markup.button.callback('↩️ Start over', 'restart')],
+        [Markup.button.callback('✅ Confirm & Pay', 'confirm_payment')],
+        [Markup.button.callback('❌ Change Details', 'change_details')],
       ])
     );
-
-    // Store a pending claim so the watcher can match payment to this session
-    s.stage = 'awaiting_payment';
-    s.pendingClaimCode = claimCode;
-
-    setClaim(claimCode, {
-      id: claimCode,
-      code: claimCode,
-      senderChatId: ctx.chat.id,
-      amountUsd: intent.amount,
-      sourceChain: 'celo', // default; will be updated when payment detected
-      sourceToken: 'USDT',
-      sourceTxHash: '',
-      currency: code,
-      country: currency.country,
-      expectedLocalAmount: expectedOut,
-      rate: q.rate,
-      status: 'pending',
-      paymentLink: paymentUrl(claimCode, intent.amount),
-      createdAt: Date.now(),
-      expiresAt: Date.now() + 5 * 60 * 1000,
-    });
   } catch (error: any) {
     console.error('Quote error:', error);
     const isLiquidityError = error.message?.includes('no valid median') || error.message?.includes('reverted');
     
     if (isLiquidityError) {
-      // Fallback to a demo mock rate so the user isn't stuck in a loop
-      const mockRates: Record<string, number> = { NGN: 1500, KES: 130, GHS: 12, ZAR: 18, XOF: 600, COP: 4000, BRL: 5, EUR: 0.92, AUD: 1.5, CAD: 1.35, PHP: 56 };
-      const mockRate = mockRates[code] || 1.0;
-      const expectedOut = intent.amount * mockRate;
+      // Conversational fallback with alternative corridors
+      const alternatives = [
+        { code: 'KES', country: 'Kenya', flag: '🇰🇪' },
+        { code: 'GHS', country: 'Ghana', flag: '🇬🇭' },
+        { code: 'ZAR', country: 'South Africa', flag: '🇿🇦' }
+      ];
       
       ctx.reply(
-        `⚠️ **On-chain liquidity is currently low for this route.**\\n\\n` +
-        `For demo purposes, I'll use an estimated rate: 1 USD = ~${mockRate} ${code}\\n` +
-        `You send: $${intent.amount}\\n` +
-        `They get: ~${expectedOut.toFixed(2)} ${code}\\n\\n` +
-        `Tap below to proceed to the payment page.`,
+        `⚠️ On-chain liquidity is currently low for ${currency.country} (${code}).\n\n` +
+        `Would you like to try sending to one of these countries instead?`,
         Markup.inlineKeyboard([
-          [Markup.button.callback('💳 Proceed with estimate', `proceed_mock_${code}`)],
-          [Markup.button.callback('↩️ Try a different country', 'restart')],
+          Markup.button.callback(`${alternatives[0].flag} ${alternatives[0].country} (${alternatives[0].code})`, `alt_currency_${alternatives[0].code}`),
+          Markup.button.callback(`${alternatives[1].flag} ${alternatives[1].country} (${alternatives[1].code})`, `alt_currency_${alternatives[1].code}`),
+          Markup.button.callback(`${alternatives[2].flag} ${alternatives[2].country} (${alternatives[2].code})`, `alt_currency_${alternatives[2].code}`),
+          Markup.button.callback('↩️ Start over', 'restart')
         ])
       );
-      
-      s.amountUsd = intent.amount;
-      s.expectedOut = expectedOut;
-      s.currencyCode = code;
-      s.country = currency.country;
-      s.stage = 'awaiting_mock_confirm';
       return;
     }
     
     ctx.reply("I couldn't reach the onchain rate just now. Please try again in a moment.");
   }
-});
+}
 
-// ---- Mock quote confirmation ------------------------------------------------
+// ---- Verification & Recovery Handlers ---------------------------------------
 
-bot.action(/^proceed_mock_(.+)/, async (ctx) => {
+bot.action('confirm_payment', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  const code = ctx.match[1];
   
-  if (s.stage !== 'awaiting_mock_confirm' || s.currencyCode !== code) {
-    ctx.reply('Session expired or mismatched. Please start a new transfer.');
+  if (s.stage !== 'awaiting_verification' || !s.pendingVerificationData) {
+    ctx.reply('Session expired. Please start a new transfer.');
     return;
   }
 
+  const data = s.pendingVerificationData;
   const claimCode = generateClaimCode();
-  const paymentLink = paymentUrl(claimCode, s.amountUsd!);
+  const paymentLink = paymentUrl(claimCode, data.amountUsd);
+
+  setClaim(claimCode, {
+    id: claimCode, code: claimCode, senderChatId: ctx.chat.id,
+    amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '',
+    currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
+    rate: data.rate, status: 'pending', paymentLink,
+    createdAt: Date.now(), expiresAt: Date.now() + 5 * 60 * 1000,
+  });
+
+  s.stage = 'awaiting_payment';
+  s.pendingClaimCode = claimCode;
+  s.pendingVerificationData = undefined; // Clear verification data
 
   ctx.reply(
-    `Here's your transfer to ${s.country}:\\n\\n` +
-      `You send: $${s.amountUsd} USDT\\n` +
-      `They get: ~${s.expectedOut?.toFixed(2)} ${code} (Estimated)\\n` +
-      `Fee: < $0.01 · escrow confirms in seconds\\n\\n` +
-      `Tap below to pay. Link expires in 5 minutes.`,
+    `Here's your transfer to ${data.country}:\n\n` +
+    `You send: $${data.amountUsd} USDT\n` +
+    `They get: ~${fmt(data.expectedOut)} ${data.toCurrency}\n` +
+    `Fee: < $0.01 · escrow confirms in seconds\n\n` +
+    `Tap below to pay. Link expires in 5 minutes.`,
     Markup.inlineKeyboard([
       [Markup.button.url('💳 Open payment page', paymentLink)],
       [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
       [Markup.button.callback('↩️ Start over', 'restart')],
     ])
   );
+});
 
-  s.stage = 'awaiting_payment';
-  s.pendingClaimCode = claimCode;
+bot.action('change_details', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  s.stage = 'idle';
+  s.pendingVerificationData = undefined;
+  ctx.reply("No problem! How much would you like to send, and to which country?");
+});
 
-  setClaim(claimCode, {
-    id: claimCode,
-    code: claimCode,
-    senderChatId: ctx.chat.id,
-    amountUsd: s.amountUsd!,
-    sourceChain: 'celo',
-    sourceToken: 'USDT',
-    sourceTxHash: '',
-    currency: code,
-    country: s.country!,
-    expectedLocalAmount: s.expectedOut,
-    rate: s.expectedOut! / s.amountUsd!,
-    status: 'pending',
-    paymentLink,
-    createdAt: Date.now(),
-    expiresAt: Date.now() + 5 * 60 * 1000,
-  });
+bot.action(/^alt_currency_(.+)/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  const newCode = ctx.match[1];
+  
+  // Re-use the amount from the previous intent if available, otherwise prompt
+  const amount = s.pendingVerificationData?.amountUsd || s.amountUsd;
+  if (!amount) {
+    s.stage = 'idle';
+    ctx.reply("Let's start fresh. How much would you like to send?");
+    return;
+  }
+
+  await processQuote(ctx, amount, newCode);
 });
 
 // ---- Check payment ---------------------------------------------------------
