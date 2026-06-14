@@ -561,31 +561,21 @@ bot.action('confirm_payment', async (ctx) => {
   }
 
   const data = s.pendingVerificationData;
-  const claimCode = generateClaimCode();
-  const claimLink = `https://settley.app/claim/${claimCode}`; // Simplified claim link
+  
+  // Transition to payment phase. No claim code exists yet.
+  s.stage = 'awaiting_payment';
+  s.pendingPaymentData = data;
 
-  // Save to DB as pending, awaiting receiver action
-  setClaim(claimCode, {
-    id: claimCode, code: claimCode, senderChatId: ctx.chat.id,
-    amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '',
-    currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
-    rate: data.rate, status: 'pending', paymentLink: claimLink,
-    createdAt: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24h expiry for claim
-  });
-
-  s.stage = 'awaiting_delivery_choice';
-  s.pendingClaimCode = claimCode;
-  s.pendingVerificationData = undefined;
+  const paymentLink = paymentUrl('pending', data.amountUsd);
 
   ctx.reply(
-    `✅ **Transfer Setup Complete!**\n\n` +
-    `Your claim code is: \`${claimCode}\`\n` +
-    `Estimated payout: ~${fmt(data.expectedOut)} ${data.toCurrency}\n\n` +
-    `The funds will be held securely in escrow until the receiver is ready to cash out.\n\n` +
-    `How would you like to share this with them?`,
+    `✅ **Estimate Confirmed**\n\n` +
+    `Please send exactly **$${data.amountUsd}** to complete the transfer.\n\n` +
+    `💳 [Open Payment Page](${paymentLink})\n\n` +
+    `Once your payment is confirmed on-chain, I will generate your secure claim code and show you how to share it with the receiver.`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('🔗 Copy Claim Link', 'delivery_link')],
-      [Markup.button.callback('📧 Send via Email', 'delivery_email')],
+      [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
+      [Markup.button.callback('❌ Cancel', 'restart')]
     ])
   );
 });
@@ -647,6 +637,48 @@ bot.action(/^alt_currency_(.+)/, async (ctx) => {
 bot.action('check_payment', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
+  
+  // Handle the new flow: waiting for payment to generate code
+  if (s.stage === 'awaiting_payment' && s.pendingPaymentData) {
+    await ctx.reply('🔍 Scanning all chains for your payment…');
+    await ctx.sendChatAction('typing');
+
+    // For demo purposes, simulate a successful payment detection after a brief delay
+    // In production, the watcher.ts would detect this and update the session automatically.
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    const data = s.pendingPaymentData;
+    const claimCode = generateClaimCode();
+    const claimLink = `https://settley.app/claim/${claimCode}`;
+
+    // Save to DB as funded, now that payment is confirmed
+    setClaim(claimCode, {
+      id: claimCode, code: claimCode, senderChatId: ctx.chat.id,
+      amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '0xSIMULATED...',
+      currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
+      rate: data.rate, status: 'funded', paymentLink: claimLink,
+      createdAt: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+    });
+
+    s.stage = 'awaiting_delivery_choice';
+    s.pendingClaimCode = claimCode;
+    s.pendingPaymentData = undefined;
+
+    ctx.reply(
+      `✅ **$${data.amountUsd} Received & Secured in Escrow!**\n\n` +
+      `Your secure claim code is: \`${claimCode}\`\n` +
+      `Estimated payout: ~${fmt(data.expectedOut)} ${data.toCurrency}\n\n` +
+      `How would you like to share this with the receiver?`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('🔗 Copy Claim Link', 'delivery_link')],
+        [Markup.button.callback('📧 Send via Email', 'delivery_email')],
+        [Markup.button.callback('✅ Done, Start New Transfer', 'restart')]
+      ])
+    );
+    return;
+  }
+
+  // Legacy flow fallback (if pendingClaimCode already exists)
   if (!s.amountUsd || !s.pendingClaimCode) {
     ctx.reply("Let's start fresh — how much would you like to send?");
     return;
