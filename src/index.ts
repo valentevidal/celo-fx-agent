@@ -44,6 +44,30 @@ const EMAIL_FROM = process.env.EMAIL_FROM || process.env.RESEND_FROM || 'claims@
 const fmt = (n: number) =>
   n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 2 : 0 });
 
+function cleanName(text: string): string | undefined {
+  const name = text.trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 80 || /[,/\\]/.test(name)) return undefined;
+  return name;
+}
+
+function onboardingKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('Send money', 'role_send')],
+    [Markup.button.callback('Claim money', 'role_claim')],
+    [Markup.button.callback('See supported countries', 'show_currencies')],
+  ]);
+}
+
+function senderPrompt(name?: string): string {
+  return (
+    `${name ? `Thanks, ${name}. ` : ''}Who are you sending money to?\n\n` +
+    `You can type it naturally:\n` +
+    `• Send $50 to Mum in Lagos\n` +
+    `• Send 100 dollars to my brother in Kenya\n\n` +
+    `The receiver chooses bank, airtime, card, or wallet when they claim.`
+  );
+}
+
 function escrowAddress(chain: ChainId): string {
   if (chain === 'solana') return solanaChain.escrowWallet;
   const c = getEvmChain(chain);
@@ -184,45 +208,61 @@ bot.start((ctx) => {
     const code = payload.slice('claim_'.length).toUpperCase();
     ctx.reply(
       "👋 Welcome to Settley Send!\n\n" +
-      "It looks like someone wants to send you money. You can choose to receive it as a local bank transfer, phone airtime, a virtual card, or crypto — no app needed on your end.\n\n" +
-      "To get started, tap the button below to claim your funds:",
+      "Someone sent you money. You choose where it lands: bank, airtime, card, or wallet.\n\n" +
+      "Tap below to check the claim and choose your payout.",
       Markup.inlineKeyboard([
-        [Markup.button.callback('🎫 Claim my money', `claim_btn_${code}`)],
+        [Markup.button.callback('Claim my money', `claim_btn_${code}`)],
       ])
+    );
+    return;
+  }
+
+  if (payload === 'send') {
+    const s = getSession(ctx.chat.id);
+    s.stage = 'awaiting_sender_name';
+    ctx.reply(
+      "👋 Welcome to Settley Send.\n\n" +
+      "Let's set up your transfer. What name should the receiver see?\n\n" +
+      "Example: Temisan Gerrard"
     );
     return;
   }
 
   // Default onboarding (first-time or no payload)
   ctx.reply(
-    "👋 Welcome to Settley Send!\n\n" +
-    "Are you here to **SEND** money or **RECEIVE** money?",
-    Markup.inlineKeyboard([
-      [Markup.button.callback('💸 I want to send money', 'role_send')],
-      [Markup.button.callback('🎫 I want to receive money', 'role_claim')],
-    ])
+    "👋 Welcome to Settley Send.\n\n" +
+    "Send money without needing the receiver's account number upfront. They choose where it lands when they claim.\n\n" +
+    "What would you like to do?",
+    onboardingKeyboard()
   );
 });
 
 bot.command('cancel', (ctx) => {
   deleteSession(ctx.chat.id);
-  ctx.reply("All cleared. Whenever you're ready, just tell me how much you'd like to send.");
+  ctx.reply("All cleared. When you're ready, choose what you want to do.", onboardingKeyboard());
 });
 
 bot.command('currencies', (ctx) => ctx.reply(`I can send dollars to:\n\n${supportedCurrencyList()}.`));
+
+bot.command('help', (ctx) => {
+  ctx.reply(
+    "I can help you send money to a person, then let them choose bank, airtime, card, or wallet.\n\n" +
+    "To send: tap Send money, add your name, then tell me the amount and country.\n" +
+    "To claim: tap Claim money and paste your claim code.",
+    onboardingKeyboard()
+  );
+});
 
 // ---- Role selection --------------------------------------------------------
 
 bot.action('role_send', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession((ctx as any).chat.id);
-  s.stage = 'idle';
+  s.stage = 'awaiting_sender_name';
   ctx.reply(
-    "Great! Let's get your money to them. 💸\n\n" +
-    "Just tell me how much you'd like to send and where it's going. For example:\n" +
-    '• "Send $50 to Mum in Lagos"\n' +
-    '• "100 dollars to my brother in Kenya"\n\n' +
-    `I currently support: ${supportedCurrencyList()}.`
+    "Let's set up your transfer.\n\n" +
+    "What name should the receiver see?\n\n" +
+    "Example: Temisan Gerrard"
   );
 });
 
@@ -236,6 +276,11 @@ bot.action('role_claim', async (ctx) => {
     "`/claim STL-XXXX`\n\n" +
     "(The code looks like STL- followed by 4 letters/numbers, e.g., STL-8F29)"
   );
+});
+
+bot.action('show_currencies', async (ctx) => {
+  await ctx.answerCbQuery();
+  ctx.reply(`I can send dollars to:\n\n${supportedCurrencyList()}.`);
 });
 
 // ---- Claim processing (reusable for both command and deep-link button) -----
@@ -270,12 +315,14 @@ async function processClaim(ctx: any, code: string) {
 
   const estimatedLocal = claim.expectedLocalAmount ?? claim.amountUsd;
   const rateLine = claim.rate ? `Rate: 1 USD = ${claim.rate.toFixed(claim.rate < 10 ? 4 : 2)} ${claim.currency}\n` : '';
+  const senderLine = claim.senderName ? `From: ${claim.senderName}\n` : '';
 
   ctx.reply(
     `🎉 **$${claim.amountUsd}** waiting for you in **${claim.country}** (${claim.currency}).\n\n` +
+      senderLine +
       `You get: ~${fmt(estimatedLocal)} ${claim.currency}\n` +
       rateLine +
-      `Status: Funds locked onchain\n\n` +
+      `Status: Ready to claim\n\n` +
       `How would you like to receive your funds?`,
     Markup.inlineKeyboard([
       [
@@ -337,6 +384,23 @@ bot.on('text', async (ctx) => {
   if (!text || text.startsWith('/')) return;
   const s = getSession(ctx.chat.id);
 
+  // --- Sender onboarding input ---
+  if (s.stage === 'awaiting_sender_name') {
+    const senderName = cleanName(text);
+    if (!senderName) {
+      ctx.reply(
+        "Please send the name the receiver should recognize.\n\n" +
+        "Example: Temisan Gerrard"
+      );
+      return;
+    }
+
+    s.senderName = senderName;
+    s.stage = 'idle';
+    ctx.reply(senderPrompt(senderName));
+    return;
+  }
+
   // --- Sender verification input ---
   if (s.stage === 'awaiting_verification' && s.pendingVerificationData) {
     const verification = parseSenderVerification(text);
@@ -358,12 +422,13 @@ bot.on('text', async (ctx) => {
     const data = s.pendingVerificationData;
     ctx.reply(
       `📋 **Please verify your transfer details:**\n\n` +
+      `Sender: ${data.senderName || s.senderName}\n` +
       `You send: $${data.amountUsd} USDT\n` +
       `Receiver: ${verification.recipientName} (${verification.recipientRelationship})\n` +
       `Purpose: ${verification.transferPurpose}\n` +
       `They get: ~${fmt(data.expectedOut)} ${data.toCurrency}\n` +
       `Rate: 1 USD = ${data.rate.toFixed(data.rate < 10 ? 4 : 2)} ${data.toCurrency}\n` +
-      `Fee: < $0.01 · escrow confirms in seconds\n\n` +
+      `Fee: < $0.01 · payment confirms in seconds\n\n` +
       `Does this look correct?`,
       Markup.inlineKeyboard([
         [Markup.button.callback('✅ Confirm & Pay', 'confirm_payment')],
@@ -385,10 +450,11 @@ bot.on('text', async (ctx) => {
     }
 
     const claimCode = s.pendingClaimCode;
+    const senderLine = claim?.senderName ? `${claim.senderName} sent you` : 'You have received';
     const emailPayload = {
       to: email,
-      subject: `Your SettleySend claim code: ${claimCode}`,
-      text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/${ctx.botInfo.username} and send /claim ${claimCode} to choose how you want to receive it.`,
+      subject: `${claim?.senderName || 'Someone'} sent you money with Settley Send`,
+      text: `Hello!\n\n${senderLine} $${claim?.amountUsd ?? ''} through Settley Send.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/${ctx.botInfo.username} and send /claim ${claimCode} to choose bank, airtime, card, or wallet.`,
     };
 
     ctx.reply(`Sending claim code to ${email}...`);
@@ -512,6 +578,15 @@ bot.on('text', async (ctx) => {
   }
 
   // --- Sender flow: parse intent ---
+  if (!s.senderName) {
+    s.stage = 'awaiting_sender_name';
+    ctx.reply(
+      "Before we set up the transfer, what name should the receiver see?\n\n" +
+      "Example: Temisan Gerrard"
+    );
+    return;
+  }
+
   await ctx.sendChatAction('typing');
   const intent = await extractIntent(text);
   s.language = intent.language;
@@ -569,10 +644,12 @@ async function processQuote(ctx: any, amount: number, code: string) {
       country: currency.country,
       expectedOut,
       rate: q.rate,
+      senderName: s.senderName,
     };
 
     ctx.reply(
       `I found a live estimate for ${currency.country}:\n\n` +
+      `Sender: ${s.senderName}\n` +
       `You send: $${amount} USDT\n` +
       `They get: ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\n` +
       `Rate: 1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\n\n` +
@@ -640,6 +717,7 @@ bot.action('confirm_payment', async (ctx) => {
 
   ctx.reply(
     `✅ **Estimate Confirmed**\n\n` +
+    `Sender: ${data.senderName || s.senderName}\n` +
     `Receiver: ${data.recipientName} (${data.recipientRelationship})\n` +
     `Purpose: ${data.transferPurpose}\n` +
     `Payment reference: \`${paymentReference}\`\n\n` +
@@ -672,7 +750,7 @@ bot.action('delivery_link', async (ctx) => {
   ctx.reply(
     `Here is the claim link to share:\n\n` +
     `${claimLink}\n\n` +
-    `Just copy and paste this to the receiver. Once they claim it, the funds will be released from escrow! 🎉`,
+    `Send this to the receiver. They can choose bank, airtime, card, or wallet when they claim.`,
     Markup.inlineKeyboard([
       [Markup.button.callback('✅ Done, Start New Transfer', 'restart')]
     ])
@@ -727,6 +805,7 @@ bot.action('check_payment', async (ctx) => {
     // Save to DB as funded, now that payment is confirmed
     setClaim(claimCode, {
       id: claimCode, code: claimCode, senderChatId: ctx.chat!.id,
+      senderName: data.senderName || s.senderName,
       amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '0xSIMULATED...',
       currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
       rate: data.rate, status: 'funded', paymentLink: claimLink,
@@ -738,7 +817,7 @@ bot.action('check_payment', async (ctx) => {
     s.pendingPaymentData = undefined;
 
     ctx.reply(
-      `✅ **$${data.amountUsd} Received & Secured in Escrow!**\n\n` +
+      `✅ **$${data.amountUsd} payment confirmed.**\n\n` +
       `Your secure claim code is: \`${claimCode}\`\n` +
       `Estimated payout: ~${fmt(data.expectedOut)} ${data.toCurrency}\n\n` +
       `How would you like to share this with the receiver?`,

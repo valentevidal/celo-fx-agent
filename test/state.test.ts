@@ -18,6 +18,7 @@ test('persists sender verification and pending payment data before a claim exist
   const chatId = 901001;
 
   const session = getSession(chatId);
+  session.senderName = 'Temisan Gerrard';
   session.stage = 'awaiting_verification';
   session.pendingVerificationData = {
     amountUsd: 50,
@@ -25,6 +26,7 @@ test('persists sender verification and pending payment data before a claim exist
     country: 'Nigeria',
     expectedOut: 75000,
     rate: 1500,
+    senderName: 'Temisan Gerrard',
   };
   session.stage = 'awaiting_payment';
   session.pendingPaymentData = session.pendingVerificationData;
@@ -38,7 +40,9 @@ test('persists sender verification and pending payment data before a claim exist
     country: 'Nigeria',
     expectedOut: 75000,
     rate: 1500,
+    senderName: 'Temisan Gerrard',
   });
+  assert.equal(reloaded.senderName, 'Temisan Gerrard');
   assert.equal(reloaded.pendingClaimCode, undefined);
   assert.equal(getClaim('STL-PHANTOM'), undefined);
 });
