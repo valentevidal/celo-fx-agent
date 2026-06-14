@@ -630,7 +630,7 @@ async function processQuote(ctx: any, amount: number, code: string) {
     return;
   }
 
-  await ctx.reply(`Checking the best onchain rate for ${currency.country}…`);
+  await ctx.reply(`Checking the best rate for ${currency.country}…`);
   try {
     const amountIn = parseUnits(amount.toString(), TOKENS.cUSD.decimals);
     const q = await quote(amountIn, code);
@@ -671,7 +671,7 @@ async function processQuote(ctx: any, amount: number, code: string) {
       ];
       
       ctx.reply(
-        `⚠️ On-chain liquidity is currently low for ${currency.country} (${code}).\n\n` +
+        `⚠️ We are currently updating our rates for ${currency.country} (${code}).\n\n` +
         `Would you like to try sending to one of these countries instead?`,
         Markup.inlineKeyboard([
           Markup.button.callback(`${alternatives[0].flag} ${alternatives[0].country} (${alternatives[0].code})`, `alt_currency_${alternatives[0].code}`),
@@ -683,7 +683,7 @@ async function processQuote(ctx: any, amount: number, code: string) {
       return;
     }
     
-    ctx.reply("I couldn't reach the onchain rate just now. Please try again in a moment.");
+    ctx.reply("I couldn't reach our rate provider just now. Please try again in a moment.");
   }
 }
 
@@ -723,7 +723,7 @@ bot.action('confirm_payment', async (ctx) => {
     `Payment reference: \`${paymentReference}\`\n\n` +
     `Please send exactly **$${data.amountUsd}** to complete the transfer.\n\n` +
     `💳 [Open Payment Page](${paymentLink})\n\n` +
-    `Once your payment is confirmed on-chain, I will generate your secure claim code and show you how to share it with the receiver.`,
+    `Once your payment is confirmed, I will generate your secure claim code and show you how to share it with the receiver.`,
     Markup.inlineKeyboard([
       [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
       [Markup.button.callback('❌ Cancel', 'restart')]
