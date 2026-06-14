@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Settley Send — Send stablecoins. They pick how to get paid.</title>
-  <meta name="description" content="Send USDT or USDC. Your people get local currency, airtime, a virtual card, or crypto — they pick.">
+  <title>Settley Send — Send funds. They choose how they’re paid.</title>
+  <meta name="description" content="Generate a secure claim code. Your recipient can withdraw to bank, wallet, card, or airtime without sharing sensitive details upfront.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -13,21 +13,25 @@
 
     :root {
       --color-ink: #111111;
-      --color-muted: #6b6b6b;
-      --color-paper: #ffffff;
+      --color-muted: #5f665f;
+      --color-soft: #eef5f0;
+      --color-paper: #fbfdfb;
       --color-panel: #ffffff;
-      --color-panel-strong: #f5f5f5;
+      --color-panel-strong: #f4f7f4;
       --color-line: rgba(0, 0, 0, 0.08);
       --color-accent: #0f6b4b;
       --color-accent-dark: #084b35;
+      --color-accent-wash: rgba(15, 107, 75, 0.08);
+      --color-aqua: #dff8ef;
+      --color-lime: #bff2d2;
       --color-gold: #0f6b4b;
       --color-ngn: #0f6b4b;
       --color-warn: #a64623;
       --shadow-soft: 0 18px 60px rgba(0, 0, 0, 0.08);
       --shadow-tight: 0 8px 28px rgba(0, 0, 0, 0.06);
-      --font-display: Georgia, "Times New Roman", serif;
       --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --font-display: var(--font-body);
+      --font-mono: var(--font-body);
       --ease-out: cubic-bezier(0.2, 0, 0, 1);
       --dur-short: 180ms;
       --dur-med: 380ms;
@@ -45,7 +49,10 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    body { min-height: 100vh; }
+    body {
+      min-height: 100vh;
+      background: linear-gradient(180deg, var(--color-paper), #ffffff 58%);
+    }
 
     a { color: inherit; text-decoration: none; }
 
@@ -145,33 +152,22 @@
       gap: 24px;
       padding: 22px 0;
       animation: fade-up var(--dur-med) var(--ease-out) both;
+      isolation: isolate;
     }
 
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      min-height: 44px;
+      min-height: 46px;
       font-weight: 800;
       font-size: 17px;
+      min-width: 0;
     }
 
-    .brand svg {
-      width: 36px;
-      height: 36px;
-      flex-shrink: 0;
-    }
-
-    .brand-word {
-      display: flex;
-      align-items: baseline;
-      gap: 5px;
-    }
-
-    .brand-word .send {
-      font-family: var(--font-display);
-      font-style: italic;
-      color: var(--color-accent);
+    .brand-logo {
+      width: 214px;
+      height: auto;
+      display: block;
     }
 
     .nav-right {
@@ -215,6 +211,12 @@
       font-size: 20px;
       cursor: pointer;
       -webkit-appearance: none;
+    }
+
+    .menu-toggle:focus-visible,
+    .nav-links a:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 3px;
     }
 
     /* --- Buttons --- */
@@ -291,9 +293,9 @@
       gap: 8px;
       min-height: 34px;
       padding: 0 12px;
-      border: 1px solid var(--color-line);
+      border: 1px solid rgba(15, 107, 75, 0.13);
       border-radius: 999px;
-      background: #ffffff;
+      background: rgba(255, 255, 255, 0.72);
       color: var(--color-muted);
       font-size: 13px;
       font-weight: 700;
@@ -308,11 +310,11 @@
     }
 
     h1 {
-      max-width: 840px;
+      max-width: 760px;
       margin: 24px 0 0;
       font-family: var(--font-display);
-      font-size: clamp(52px, 8vw, 112px);
-      line-height: 0.91;
+      font-size: clamp(44px, 5.4vw, 74px);
+      line-height: 1;
       letter-spacing: 0;
       text-wrap: balance;
       overflow-wrap: anywhere;
@@ -331,7 +333,35 @@
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
-      margin-top: 34px;
+      margin-top: 28px;
+    }
+
+    .receive-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+
+    .receive-chip {
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: #ffffff;
+      color: var(--color-ink);
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: inset 0 0 0 1px rgba(15, 107, 75, 0.12), 0 10px 28px rgba(15, 107, 75, 0.06);
+    }
+
+    .receive-chip svg {
+      width: 16px;
+      height: 16px;
+      color: var(--color-accent);
+      stroke-width: 2.3;
     }
 
     /* --- Transfer board (animated demo) --- */
@@ -341,10 +371,26 @@
       animation: fade-up var(--dur-med) var(--ease-out) 0.25s both;
     }
 
+    .flow-accent {
+      position: absolute;
+      inset: -54px -64px auto auto;
+      width: min(620px, 118%);
+      opacity: 0.46;
+      filter: saturate(1.05);
+      border-radius: 28px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
     .demo {
+      position: relative;
+      z-index: 1;
       padding: 22px;
       border-radius: 18px;
-      background: var(--color-panel);
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.98)),
+        linear-gradient(135deg, var(--color-aqua), var(--color-lime));
+      box-shadow: inset 0 0 0 1px var(--color-line), 0 18px 50px rgba(17, 17, 17, 0.08);
       min-height: 420px;
       display: flex;
       flex-direction: column;
@@ -971,6 +1017,62 @@
       border-top: 1px solid var(--color-line);
     }
 
+    .trust-band {
+      padding: 0 0 72px;
+    }
+
+    .trust-panel {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      overflow: hidden;
+      border: 1px solid rgba(15, 107, 75, 0.14);
+      border-radius: 18px;
+      background: rgba(15, 107, 75, 0.14);
+      box-shadow: 0 22px 70px rgba(17, 57, 43, 0.08);
+    }
+
+    .trust-item {
+      min-height: 138px;
+      padding: 22px;
+      background:
+        linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(242, 250, 246, 0.9)),
+        var(--color-panel);
+    }
+
+    .trust-icon {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+      border-radius: 12px;
+      background: var(--color-soft);
+      color: var(--color-accent);
+      box-shadow: inset 0 0 0 1px rgba(15, 107, 75, 0.12);
+    }
+
+    .trust-icon svg {
+      width: 18px;
+      height: 18px;
+      stroke-width: 2.3;
+    }
+
+    .trust-item strong {
+      display: block;
+      font-size: 15px;
+      line-height: 1.2;
+      color: var(--color-ink);
+    }
+
+    .trust-item span {
+      display: block;
+      margin-top: 8px;
+      color: var(--color-muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
     .band-rails {
       padding: 72px 0;
     }
@@ -1032,28 +1134,33 @@
       grid-column: span 2;
     }
 
-    .rail-badge {
-      display: inline-flex;
-      align-items: center;
-      min-height: 28px;
-      padding: 0 10px;
-      border-radius: 999px;
-      background: rgba(15, 107, 75, 0.1);
+    .rail-icon {
+      width: 48px;
+      height: 48px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      border-radius: 16px;
+      background: var(--color-soft);
       color: var(--color-accent);
-      font-size: 12px;
-      font-weight: 800;
-      margin-bottom: 14px;
+      box-shadow: inset 0 0 0 1px rgba(15, 107, 75, 0.12);
+    }
+
+    .rail-icon svg {
+      width: 22px;
+      height: 22px;
+      stroke-width: 2.2;
     }
 
     .rail-card h3 {
       margin: 0;
-      font-size: 21px;
+      font-size: 22px;
       line-height: 1.15;
       letter-spacing: 0;
     }
 
     .rail-card p {
-      margin: 12px 0 0;
+      margin: 8px 0 0;
       color: var(--color-muted);
       font-size: 15px;
       line-height: 1.5;
@@ -1098,18 +1205,70 @@
     /* --- Footer --- */
 
     .footer {
-      padding: 28px 0;
+      padding: 48px 0 30px;
       border-top: 1px solid rgba(255, 255, 255, 0.14);
       color: rgba(255, 255, 255, 0.58);
       background: var(--color-ink);
       font-size: 13px;
     }
 
-    .footer-inner {
+    .footer-grid {
+      display: grid;
+      grid-template-columns: minmax(240px, 1.45fr) repeat(3, minmax(140px, 0.65fr));
+      gap: 34px;
+      align-items: start;
+    }
+
+    .footer-brand {
+      display: grid;
+      gap: 14px;
+      max-width: 360px;
+    }
+
+    .footer-brand img {
+      width: 184px;
+      height: auto;
+      display: block;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.96);
+    }
+
+    .footer-brand p,
+    .footer-note {
+      margin: 0;
+      color: rgba(255, 255, 255, 0.62);
+      line-height: 1.55;
+    }
+
+    .footer-col {
+      display: grid;
+      gap: 10px;
+    }
+
+    .footer-col strong {
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 13px;
+    }
+
+    .footer-col a,
+    .footer-col span {
+      color: rgba(255, 255, 255, 0.58);
+      line-height: 1.45;
+    }
+
+    .footer-col a:hover {
+      color: #fff;
+    }
+
+    .footer-bottom {
       display: flex;
       justify-content: space-between;
       gap: 20px;
       flex-wrap: wrap;
+      margin-top: 40px;
+      padding-top: 22px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
     }
 
     /* --- Responsive --- */
@@ -1130,6 +1289,11 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
+      .trust-panel,
+      .footer-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
       .rail-card:first-child,
       .rail-card:last-child {
         grid-column: span 1;
@@ -1146,20 +1310,29 @@
       }
 
       .topbar {
-        position: relative;
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        width: 100%;
+        padding: 12px 0;
+        background: rgba(251, 253, 251, 0.94);
+        backdrop-filter: blur(12px);
       }
 
       .nav-links {
         display: none;
         position: absolute;
-        top: 76px;
-        right: 14px;
-        left: 14px;
+        top: calc(100% + 8px);
+        right: 0;
+        left: 0;
         flex-direction: column;
-        padding: 12px;
+        align-items: stretch;
+        gap: 6px;
+        padding: 10px;
         border-radius: 14px;
         background: var(--color-panel);
-        box-shadow: var(--shadow-soft);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.16);
+        border: 1px solid var(--color-line);
         z-index: 100;
       }
 
@@ -1171,6 +1344,9 @@
         min-height: 48px;
         padding: 0 12px;
         border-radius: 8px;
+        justify-content: center;
+        width: 100%;
+        background: var(--color-panel-strong);
       }
 
       .menu-toggle {
@@ -1178,16 +1354,23 @@
       }
 
       h1 {
-        font-size: clamp(46px, 16vw, 68px);
+        font-size: clamp(38px, 11.5vw, 52px);
+        line-height: 1.02;
       }
 
       .hero {
         gap: 34px;
-        padding: 28px 0 48px;
+        padding: 22px 0 48px;
       }
 
       .demo {
         min-height: 380px;
+      }
+
+      .flow-accent {
+        inset: -28px -36px auto auto;
+        width: 118%;
+        opacity: 0.34;
       }
 
       .pick-grid {
@@ -1201,6 +1384,15 @@
 
       .rails {
         grid-template-columns: 1fr;
+      }
+
+      .trust-panel,
+      .footer-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .trust-band {
+        padding-bottom: 48px;
       }
 
       .rail-card:first-child,
@@ -1226,31 +1418,40 @@
   <main class="page">
     <header class="shell topbar">
       <a class="brand" href="#">
-        <img src="./settleysend-logo.svg" alt="Settley Send" height="44" />
+        <img class="brand-logo" src="assets/settleysend-logo.svg" alt="Settley Send">
       </a>
       <div class="nav-right">
         <div class="nav-links" id="navMenu">
-          <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Where they get paid</a>
-          <a href="https://t.me/FxCeloBot" aria-label="Open Telegram">Telegram</a>
-          <a class="button secondary" href="mailto:partners@settley.example">Partner access</a>
+          <a href="#flow" onclick="document.getElementById('navMenu').classList.remove('is-open')">How it works</a>
+          <a href="#trust" onclick="document.getElementById('navMenu').classList.remove('is-open')">Trust</a>
+          <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Payouts</a>
+          <a class="button secondary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
         </div>
-        <button class="menu-toggle" aria-label="Toggle menu" onclick="document.getElementById('navMenu').classList.toggle('is-open')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+        <button class="menu-toggle" id="menuToggle" aria-label="Open menu" aria-controls="navMenu" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
       </div>
     </header>
 
-    <section class="shell hero">
+    <section class="shell hero" id="flow">
       <div class="hero-copy">
-        <h1>Send dollars. They pick how to get paid.</h1>
+        <div class="eyebrow"><span class="eyebrow-dot"></span> No account number needed upfront</div>
+        <h1>Send funds. They choose how they&rsquo;re paid.</h1>
         <p class="lead">
-          Send USDT or USDC. No app needed on their end.
+          Generate a secure code. Your recipient claims to a bank account, wallet, card, or airtime when they are ready.
         </p>
+        <div class="receive-strip" aria-label="Receiver payout options">
+          <span class="receive-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><path d="M4 10v11"/><path d="M9 10v11"/><path d="M15 10v11"/><path d="M20 10v11"/></svg>Bank</span>
+          <span class="receive-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/><path d="M12 6v6"/><path d="M9.5 9.5h5"/></svg>Airtime</span>
+          <span class="receive-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M7 15h4"/></svg>Card</span>
+          <span class="receive-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1"/><path d="M16 12h6v4h-6a2 2 0 0 1 0-4Z"/><path d="M18 14h.01"/></svg>Wallet</span>
+        </div>
         <div class="hero-actions">
-          <a class="button primary" href="https://t.me/FxCeloBot">Start a transfer in Telegram</a>
-          <a class="button secondary" href="#rails">Where they get paid</a>
+          <a class="button primary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
+          <a class="button secondary" href="#rails">How they receive</a>
         </div>
       </div>
 
       <aside class="transfer-board" aria-label="Animated demo">
+        <img class="flow-accent" src="assets/settley-flow-accent.webp" alt="">
         <div class="demo">
           <div class="demo-header">
             <div class="demo-role sender" id="demoRole">
@@ -1274,7 +1475,7 @@
               <div class="send-form">
                 <div class="tg-msg incoming">
                   <span class="tg-sender">SettleySend</span>
-                  <span class="tg-text">Hi! I turn your dollars into local money for family abroad. Just tell me what you want.</span>
+                  <span class="tg-text">Amount and destination?</span>
                 </div>
                 <div class="tg-msg outgoing">
                   <span class="tg-text" id="sendAmount">Send $50 to Mum in Lagos</span>
@@ -1282,7 +1483,7 @@
                 <div class="tg-msg incoming" id="sendQuote">
                   <span class="tg-sender">SettleySend</span>
                   <span class="tg-text">
-                    Checking the best onchain rate for Nigeria&hellip;<br><br>
+                    Nigeria estimate:<br><br>
                     <strong>You send:</strong> $50 USDT<br>
                     <strong>They get:</strong> <span id="quoteAmount"></span><br>
                     <strong>Rate:</strong> 1 USD = 1,570 NGN<br>
@@ -1298,18 +1499,18 @@
                 <div class="tg-msg incoming">
                   <span class="tg-sender">SettleySend</span>
                   <span class="tg-text">
-                    Here&rsquo;s your transfer to Nigeria:<br><br>
+                    Ready to pay:<br><br>
                     <strong>You send:</strong> $50 USDT<br>
                     <strong>They get:</strong> ~78,500 NGN<br>
                     <strong>Fee:</strong> &lt; $0.01 &middot; ~2s<br><br>
-                    Tap below to pay. Link expires in 5 minutes.
+                    Pay, then share the claim link.
                   </span>
                 </div>
                 <div class="pay-link-btn" id="payLinkBtn">
                   <span class="pay-link-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></span>
                   <div>
                     <span class="pay-link-label">Open payment page</span>
-                    <span class="pay-link-url">pay.settleysend.com/STL-8F29</span>
+                    <span class="pay-link-url">pay.settleysend.com/PAY-91A4C7E2</span>
                   </div>
                 </div>
                 <div class="pay-page" id="payPage">
@@ -1381,7 +1582,7 @@
               <div class="send-form">
                 <div class="tg-msg incoming">
                   <span class="tg-sender">SettleySend</span>
-                  <span class="tg-text">Welcome! I handle money transfers. What do you need?</span>
+                  <span class="tg-text">Send or claim?</span>
                 </div>
                 <div class="receiver-entry">
                   <div class="entry-opt" id="entrySend">I want to send money</div>
@@ -1396,7 +1597,7 @@
                     <strong>$50</strong> waiting for you in <strong>Nigeria</strong> (NGN).<br><br>
                     <strong>You get:</strong> ~78,500 NGN<br>
                     <strong>Rate:</strong> 1 USD = 1,570 NGN<br>
-                    <strong>Status:</strong> Funds locked onchain<br><br>
+                    <strong>Status:</strong> Ready to claim<br><br>
                     How would you like to receive your funds?
                   </span>
                 </div>
@@ -1441,7 +1642,7 @@
                 <div class="paid-title">Paid!</div>
                 <div class="paid-amount">$50 &rarr; ~78,500 NGN</div>
                 <div class="paid-detail">GTBank &middot; Adaeze Okafor &middot; ****6789</div>
-                <div class="paid-detail" style="margin-top: 4px;">Settled onchain in ~2 seconds</div>
+                <div class="paid-detail" style="margin-top: 4px;">Payment confirmed</div>
               </div>
             </div>
           </div>
@@ -1451,30 +1652,56 @@
       </aside>
     </section>
 
+    <section class="shell trust-band" id="trust" aria-label="Trust and safety">
+      <div class="trust-panel">
+        <article class="trust-item">
+          <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7H14a3.5 3.5 0 0 1 0 7H6"/></svg></span>
+          <strong>Fees shown upfront</strong>
+          <span>Sender sees the amount, route, and fee before paying.</span>
+        </article>
+        <article class="trust-item">
+          <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+          <strong>Recipient controls details</strong>
+          <span>They enter their own payout information when claiming.</span>
+        </article>
+        <article class="trust-item">
+          <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V5l8-3 8 3v8Z"/><path d="m9 12 2 2 4-5"/></svg></span>
+          <strong>Code after payment</strong>
+          <span>Claim codes are created only after funds are confirmed.</span>
+        </article>
+        <article class="trust-item">
+          <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H7l-4 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg></span>
+          <strong>Support if payout fails</strong>
+          <span>Claims are traceable so the sender and recipient can get help.</span>
+        </article>
+      </div>
+    </section>
+
     <section class="band band-rails" id="rails">
       <div class="shell">
         <div class="rails-head">
-          <h2>They pick how to get paid.</h2>
+          <h2>They choose where it lands.</h2>
+          <p>Bank, airtime, card, or wallet.</p>
         </div>
         <div class="rails">
           <article class="rail-card">
-            <span class="rail-badge">Most popular</span>
-            <h3>Local currency to any bank</h3>
-            <p>Money lands in their bank as local currency.</p>
+            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><path d="M4 10v11"/><path d="M9 10v11"/><path d="M15 10v11"/><path d="M20 10v11"/></svg></span>
+            <h3>Bank transfer</h3>
+            <p>Local currency to their account.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Instant</span>
+            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/><path d="M12 6v6"/><path d="M9.5 9.5h5"/></svg></span>
             <h3>Airtime and data</h3>
-            <p>Phone top-up and data bundles.</p>
+            <p>Top up a phone.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Online spend</span>
-            <h3>Virtual Visa card</h3>
-            <p>Funded card for online shopping and bills.</p>
+            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M7 15h4"/></svg></span>
+            <h3>Virtual card</h3>
+            <p>Spend online.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Crypto-native</span>
-            <h3>Send to a wallet</h3>
+            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1"/><path d="M16 12h6v4h-6a2 2 0 0 1 0-4Z"/><path d="M18 14h.01"/></svg></span>
+            <h3>Wallet</h3>
             <p>USDT, USDC, cNGN, or Celo assets.</p>
           </article>
         </div>
@@ -1484,22 +1711,81 @@
     <section class="cta-band">
       <div class="shell cta-panel">
         <div>
-          <h2>Send dollars home today.</h2>
-          <p>No signup fee. $10 or $1,000.</p>
+          <h2>Send without the back-and-forth.</h2>
+          <p>Enter the amount and recipient. They choose the payout route.</p>
         </div>
-        <a class="button primary" href="https://t.me/FxCeloBot">Open Telegram bot</a>
+        <a class="button primary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <div class="shell footer-inner">
-      <span>Settley Send &mdash; send dollars, they pick how to receive</span>
-      <span>Bank &middot; airtime &middot; card &middot; wallet &mdash; they pick.</span>
+    <div class="shell">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="assets/settleysend-logo.svg" alt="Settley Send">
+          <p>Send funds to a person. They choose where the money lands.</p>
+        </div>
+        <div class="footer-col">
+          <strong>Product</strong>
+          <a href="#flow">How it works</a>
+          <a href="#rails">Payouts</a>
+          <a href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
+        </div>
+        <div class="footer-col">
+          <strong>Trust</strong>
+          <a href="#trust">Safety basics</a>
+          <span>Fees before payment</span>
+          <span>Recipient-entered details</span>
+        </div>
+        <div class="footer-col">
+          <strong>Support</strong>
+          <a href="mailto:claims@settley.co">claims@settley.co</a>
+          <span>Terms</span>
+          <span>Privacy</span>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Settley Send by Settley</span>
+        <span>Send · claim · payout</span>
+      </div>
     </div>
   </footer>
 
   <script>
+    const navMenu = document.getElementById('navMenu');
+    const menuToggle = document.getElementById('menuToggle');
+
+    function setMenu(open) {
+      navMenu.classList.toggle('is-open', open);
+      menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menuToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    }
+
+    menuToggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setMenu(!navMenu.classList.contains('is-open'));
+    });
+
+    navMenu.addEventListener('click', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('a')) setMenu(false);
+    });
+
+    document.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (!navMenu.contains(target) && !menuToggle.contains(target)) setMenu(false);
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') setMenu(false);
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 680) setMenu(false);
+    });
+
     // Demo orchestrator — 6 scenes
     const roles = ['sender', 'sender', 'sender', 'receiver', 'receiver', 'receiver'];
     const roleLabels = ['Sender', 'Sender', 'Sender', 'Receiver', 'Receiver', 'Receiver'];
@@ -1731,7 +2017,7 @@
       });
     }, { threshold: 0.15 });
 
-    document.querySelectorAll('.band, .cta-band').forEach(el => {
+    document.querySelectorAll('.band, .trust-band, .cta-band').forEach(el => {
       el.style.opacity = '0';
       el.style.transform = 'translateY(24px)';
       el.style.transition = 'opacity 0.6s cubic-bezier(0.2, 0, 0, 1), transform 0.6s cubic-bezier(0.2, 0, 0, 1)';
@@ -1760,4 +2046,3 @@
     const railsGrid = document.querySelector('.rails');
     if (railsGrid) railObserver.observe(railsGrid);
   </script>
-

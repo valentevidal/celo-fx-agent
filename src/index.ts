@@ -382,6 +382,31 @@ bot.action('payout_wallet', payoutHandler('wallet', 'Please paste your wallet ad
 bot.on('text', async (ctx) => {
   const text = (ctx.message as any).text as string;
   if (!text || text.startsWith('/')) return;
+
+  const normalizedText = text.trim().toLowerCase();
+  if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText)) {
+    deleteSession(ctx.chat.id);
+    const next = getSession(ctx.chat.id);
+    next.stage = 'awaiting_sender_name';
+    ctx.reply(
+      "Let's set up your transfer.\n\n" +
+      "What name should the receiver see?\n\n" +
+      "Example: Temisan Gerrard"
+    );
+    return;
+  }
+
+  if (/^(claim|claim money|receive|receive money)$/i.test(normalizedText)) {
+    deleteSession(ctx.chat.id);
+    const next = getSession(ctx.chat.id);
+    next.stage = 'idle';
+    ctx.reply(
+      "Paste your claim code and I'll help you choose where the money lands.\n\n" +
+      "Example: STL-8F29"
+    );
+    return;
+  }
+
   const s = getSession(ctx.chat.id);
 
   // --- Sender onboarding input ---
