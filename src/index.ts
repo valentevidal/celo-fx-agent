@@ -283,10 +283,13 @@ function payoutHandler(method: PayoutMethod, prompt: string) {
   return async (ctx: any) => {
     await ctx.answerCbQuery();
     const s = getSession(ctx.chat!.id);
-    if (s.stage !== 'awaiting_recipient_claim' || !s.pendingClaimCode) {
+    
+    // Only require pendingClaimCode, allow switching methods even if already in awaiting_payout_details
+    if (!s.pendingClaimCode) {
       ctx.reply('Please start a claim with /claim <CODE> first.');
       return;
     }
+    
     s.payoutMethod = method;
     s.stage = 'awaiting_payout_details';
     ctx.reply(prompt);
