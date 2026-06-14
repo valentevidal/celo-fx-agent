@@ -605,41 +605,50 @@ bot.action('restart', async (ctx) => {
 // ---------------------------------------------------------------------------
 
 setInterval(async () => {
-  const pendingClaims = getPendingClaims();
-  for (const claim of pendingClaims) {
-    // Only expire unfunded payment links. Funded claims should not expire 
-    // here, as the recipient still needs time to claim them.
-    if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
-      updateClaimStatus(claim.code, 'expired');
-      try {
-        await bot.telegram.sendMessage(claim.senderChatId, `⏰ Your payment link for $${claim.amountUsd} has expired. Please start a new transfer.`);
-      } catch (e) { /* ignore if user blocked bot */ }
-      continue;
-    }
-
-    if (claim.status === 'pending') {
-      const result = await scanAllChains(claim.amountUsd, undefined, claim.sourceToken);
-      if (result.found) {
-        updateClaimStatus(claim.code, 'funded', {
-          sourceChain: result.chain!,
-          sourceToken: result.token || 'USDT',
-          sourceTxHash: result.txHash || '',
-        });
+  try {
+    const pendingClaims = getPendingClaims();
+    for (const claim of pendingClaims) {
+      // Only expire unfunded payment links. Funded claims should not expire 
+      // here, as the recipient still needs time to claim them.
+      if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
+        updateClaimStatus(claim.code, 'expired');
         try {
-          await bot.telegram.sendMessage(
-            claim.senderChatId,
-            `✅ **$${claim.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
-            `Your claim code is: **${claim.code}**\n\n` +
-            `How would you like to deliver it to the recipient?`,
-            Markup.inlineKeyboard([
-              [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
-              [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
-              [Markup.button.callback('📋 Copy code', 'deliver_copy')],
-            ])
-          );
+          await bot.telegram.sendMessage(claim.senderChatId, `⏰ Your payment link for $${claim.amountUsd} has expired. Please start a new transfer.`);
         } catch (e) { /* ignore if user blocked bot */ }
+        continue;
+      }
+
+      if (claim.status === 'pending') {
+        const result = await scanAllChains(claim.amountUsd, undefined, claim.sourceToken);
+        if (result.found && result.txHash) {
+          // Idempotency check: ensure we haven't already processed this exact txHash
+          const freshClaim = getClaim(claim.code);
+          if (freshClaim?.status !== 'pending') continue;
+          if (freshClaim?.sourceTxHash === result.txHash) continue;
+
+          updateClaimStatus(claim.code, 'funded', {
+            sourceChain: result.chain!,
+            sourceToken: result.token || 'USDT',
+            sourceTxHash: result.txHash,
+          });
+          try {
+            await bot.telegram.sendMessage(
+              claim.senderChatId,
+              `✅ **$${claim.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
+              `Your claim code is: **${claim.code}**\n\n` +
+              `How would you like to deliver it to the recipient?`,
+              Markup.inlineKeyboard([
+                [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
+                [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
+                [Markup.button.callback('📋 Copy code', 'deliver_copy')],
+              ])
+            );
+          } catch (e) { /* ignore if user blocked bot */ }
+        }
       }
     }
+  } catch (error) {
+    console.error('Background payment watcher error:', error);
   }
 }, 10000); // Check every 10 seconds
 
