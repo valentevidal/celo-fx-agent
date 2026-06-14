@@ -562,30 +562,30 @@ bot.action('confirm_payment', async (ctx) => {
 
   const data = s.pendingVerificationData;
   const claimCode = generateClaimCode();
-  const paymentLink = paymentUrl(claimCode, data.amountUsd);
+  const claimLink = `https://settley.app/claim/${claimCode}`; // Simplified claim link
 
+  // Save to DB as pending, awaiting receiver action
   setClaim(claimCode, {
     id: claimCode, code: claimCode, senderChatId: ctx.chat.id,
     amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '',
     currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
-    rate: data.rate, status: 'pending', paymentLink,
-    createdAt: Date.now(), expiresAt: Date.now() + 5 * 60 * 1000,
+    rate: data.rate, status: 'pending', paymentLink: claimLink,
+    createdAt: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24h expiry for claim
   });
 
-  s.stage = 'awaiting_payment';
+  s.stage = 'awaiting_delivery_choice';
   s.pendingClaimCode = claimCode;
-  s.pendingVerificationData = undefined; // Clear verification data
+  s.pendingVerificationData = undefined;
 
   ctx.reply(
-    `Here's your transfer to ${data.country}:\n\n` +
-    `You send: $${data.amountUsd} USDT\n` +
-    `They get: ~${fmt(data.expectedOut)} ${data.toCurrency}\n` +
-    `Fee: < $0.01 · escrow confirms in seconds\n\n` +
-    `Tap below to pay. Link expires in 5 minutes.`,
+    `✅ **Transfer Setup Complete!**\n\n` +
+    `Your claim code is: \`${claimCode}\`\n` +
+    `Estimated payout: ~${fmt(data.expectedOut)} ${data.toCurrency}\n\n` +
+    `The funds will be held securely in escrow until the receiver is ready to cash out.\n\n` +
+    `How would you like to share this with them?`,
     Markup.inlineKeyboard([
-      [Markup.button.url('💳 Open payment page', paymentLink)],
-      [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
-      [Markup.button.callback('↩️ Start over', 'restart')],
+      [Markup.button.callback('🔗 Copy Claim Link', 'delivery_link')],
+      [Markup.button.callback('📧 Send via Email', 'delivery_email')],
     ])
   );
 });
@@ -596,6 +596,34 @@ bot.action('change_details', async (ctx) => {
   s.stage = 'idle';
   s.pendingVerificationData = undefined;
   ctx.reply("No problem! How much would you like to send, and to which country?");
+});
+
+bot.action('delivery_link', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  if (s.stage !== 'awaiting_delivery_choice' || !s.pendingClaimCode) return;
+  
+  const claim = getClaim(s.pendingClaimCode);
+  const claimLink = claim?.paymentLink || `https://settley.app/claim/${s.pendingClaimCode}`;
+  
+  ctx.reply(
+    `Here is the claim link to share:\n\n` +
+    `${claimLink}\n\n` +
+    `Just copy and paste this to the receiver. Once they claim it, the funds will be released from escrow! 🎉`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('✅ Done, Start New Transfer', 'restart')]
+    ])
+  );
+  s.stage = 'idle'; // Sender flow is complete
+});
+
+bot.action('delivery_email', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  if (s.stage !== 'awaiting_delivery_choice' || !s.pendingClaimCode) return;
+  
+  s.stage = 'awaiting_email_input';
+  ctx.reply("Great! Please enter the receiver's email address:");
 });
 
 bot.action(/^alt_currency_(.+)/, async (ctx) => {
