@@ -13,6 +13,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS claims (
     code TEXT PRIMARY KEY,
     sender_chat_id INTEGER NOT NULL,
+    sender_name TEXT,
     amount_usd REAL NOT NULL,
     source_chain TEXT,
     source_token TEXT,
@@ -43,6 +44,7 @@ db.exec(`
     token_out TEXT,
     exchange_provider TEXT,
     exchange_id TEXT,
+    sender_name TEXT,
     selected_chain TEXT,
     pending_claim_code TEXT,
     payout_method TEXT,
@@ -60,6 +62,8 @@ function ensureColumn(table: string, column: string, definition: string): void {
 
 ensureColumn('sessions', 'pending_verification_data', 'TEXT');
 ensureColumn('sessions', 'pending_payment_data', 'TEXT');
+ensureColumn('sessions', 'sender_name', 'TEXT');
+ensureColumn('claims', 'sender_name', 'TEXT');
 
 // ---------------------------------------------------------------------------
 // Claim
@@ -81,6 +85,7 @@ export interface Claim {
   id: string;
   code: string;
   senderChatId: number;
+  senderName?: string;
   amountUsd: number;
   sourceChain: ChainId;
   sourceToken: string;
@@ -104,6 +109,7 @@ export function getClaim(code: string): Claim | undefined {
     id: row.code,
     code: row.code,
     senderChatId: row.sender_chat_id,
+    senderName: row.sender_name || undefined,
     amountUsd: row.amount_usd,
     sourceChain: row.source_chain,
     sourceToken: row.source_token,
@@ -124,13 +130,14 @@ export function getClaim(code: string): Claim | undefined {
 export function setClaim(code: string, claim: Claim): void {
   db.prepare(`
     INSERT OR REPLACE INTO claims (
-      code, sender_chat_id, amount_usd, source_chain, source_token,
+      code, sender_chat_id, sender_name, amount_usd, source_chain, source_token,
       source_tx_hash, currency, country, expected_local_amount, rate,
       status, payment_link, created_at, expires_at, payout_method, payout_details
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     claim.code,
     claim.senderChatId,
+    claim.senderName || null,
     claim.amountUsd,
     claim.sourceChain,
     claim.sourceToken,
@@ -162,6 +169,7 @@ export function getPendingClaims(): Claim[] {
     id: row.code,
     code: row.code,
     senderChatId: row.sender_chat_id,
+    senderName: row.sender_name || undefined,
     amountUsd: row.amount_usd,
     sourceChain: row.source_chain,
     sourceToken: row.source_token,
@@ -185,6 +193,7 @@ export function getPendingClaims(): Claim[] {
 
 export type Stage =
   | 'idle'
+  | 'awaiting_sender_name'
   | 'awaiting_verification'
   | 'awaiting_payment'
   | 'awaiting_email_input'
@@ -205,6 +214,7 @@ export interface Session {
   tokenOut?: string;
   exchangeProvider?: string;
   exchangeId?: string;
+  senderName?: string;
   selectedChain?: ChainId;
   pendingClaimCode?: string;
   payoutMethod?: PayoutMethod;
@@ -214,6 +224,7 @@ export interface Session {
     country: string;
     expectedOut: number;
     rate: number;
+    senderName?: string;
     recipientName?: string;
     recipientRelationship?: string;
     transferPurpose?: string;
@@ -224,6 +235,7 @@ export interface Session {
     country: string;
     expectedOut: number;
     rate: number;
+    senderName?: string;
     recipientName?: string;
     recipientRelationship?: string;
     transferPurpose?: string;
@@ -246,6 +258,7 @@ export function getSession(chatId: number): Session {
     tokenOut: row.token_out || undefined,
     exchangeProvider: row.exchange_provider || undefined,
     exchangeId: row.exchange_id || undefined,
+    senderName: row.sender_name || undefined,
     selectedChain: row.selected_chain || undefined,
     pendingClaimCode: row.pending_claim_code || undefined,
     payoutMethod: row.payout_method || undefined,
@@ -272,8 +285,8 @@ function saveSession(chatId: number, s: Session): void {
     INSERT OR REPLACE INTO sessions (
       chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
       currency_code, c_token, country, token_out, exchange_provider, exchange_id,
-      selected_chain, pending_claim_code, payout_method, pending_verification_data, pending_payment_data
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sender_name, selected_chain, pending_claim_code, payout_method, pending_verification_data, pending_payment_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     chatId,
     s.stage,
@@ -288,6 +301,7 @@ function saveSession(chatId: number, s: Session): void {
     s.tokenOut || null,
     s.exchangeProvider || null,
     s.exchangeId || null,
+    s.senderName || null,
     s.selectedChain || null,
     s.pendingClaimCode || null,
     s.payoutMethod || null,
