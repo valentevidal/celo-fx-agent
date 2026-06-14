@@ -45,9 +45,21 @@ db.exec(`
     exchange_id TEXT,
     selected_chain TEXT,
     pending_claim_code TEXT,
-    payout_method TEXT
+    payout_method TEXT,
+    pending_verification_data TEXT,
+    pending_payment_data TEXT
   );
 `);
+
+function ensureColumn(table: string, column: string, definition: string): void {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!rows.some((row) => row.name === column)) {
+    db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+  }
+}
+
+ensureColumn('sessions', 'pending_verification_data', 'TEXT');
+ensureColumn('sessions', 'pending_payment_data', 'TEXT');
 
 // ---------------------------------------------------------------------------
 // Claim
@@ -173,7 +185,7 @@ export function getPendingClaims(): Claim[] {
 
 export type Stage =
   | 'idle'
-  | 'awaiting_confirm_send'
+  | 'awaiting_verification'
   | 'awaiting_payment'
   | 'awaiting_email_input'
   | 'awaiting_delivery_choice'
@@ -196,6 +208,27 @@ export interface Session {
   selectedChain?: ChainId;
   pendingClaimCode?: string;
   payoutMethod?: PayoutMethod;
+  pendingVerificationData?: {
+    amountUsd: number;
+    toCurrency: string;
+    country: string;
+    expectedOut: number;
+    rate: number;
+    recipientName?: string;
+    recipientRelationship?: string;
+    transferPurpose?: string;
+  };
+  pendingPaymentData?: {
+    amountUsd: number;
+    toCurrency: string;
+    country: string;
+    expectedOut: number;
+    rate: number;
+    recipientName?: string;
+    recipientRelationship?: string;
+    transferPurpose?: string;
+    paymentReference?: string;
+  };
 }
 
 export function getSession(chatId: number): Session {
@@ -216,6 +249,8 @@ export function getSession(chatId: number): Session {
     selectedChain: row.selected_chain || undefined,
     pendingClaimCode: row.pending_claim_code || undefined,
     payoutMethod: row.payout_method || undefined,
+    pendingVerificationData: row.pending_verification_data ? JSON.parse(row.pending_verification_data) : undefined,
+    pendingPaymentData: row.pending_payment_data ? JSON.parse(row.pending_payment_data) : undefined,
   } : { stage: 'idle' };
 
   if (!row) {
@@ -237,8 +272,8 @@ function saveSession(chatId: number, s: Session): void {
     INSERT OR REPLACE INTO sessions (
       chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
       currency_code, c_token, country, token_out, exchange_provider, exchange_id,
-      selected_chain, pending_claim_code, payout_method
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      selected_chain, pending_claim_code, payout_method, pending_verification_data, pending_payment_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     chatId,
     s.stage,
@@ -255,7 +290,9 @@ function saveSession(chatId: number, s: Session): void {
     s.exchangeId || null,
     s.selectedChain || null,
     s.pendingClaimCode || null,
-    s.payoutMethod || null
+    s.payoutMethod || null,
+    s.pendingVerificationData ? JSON.stringify(s.pendingVerificationData) : null,
+    s.pendingPaymentData ? JSON.stringify(s.pendingPaymentData) : null
   );
 }
 
