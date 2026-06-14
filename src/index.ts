@@ -164,14 +164,13 @@ bot.start((ctx) => {
     return;
   }
 
-  // Sender onboarding (default)
+  // Default onboarding (first-time or no payload)
   ctx.reply(
     "👋 Welcome to Settley Send!\n\n" +
-    "I help you send dollars to family and friends abroad safely and quickly. They get to choose how they receive it: local cash, airtime, a virtual card, or crypto.\n\n" +
-    "To make things easy, please tap one of the options below to get started:",
+    "Are you here to **SEND** money or **RECEIVE** money?",
     Markup.inlineKeyboard([
       [Markup.button.callback('💸 I want to send money', 'role_send')],
-      [Markup.button.callback('🎫 I have a claim code', 'role_claim')],
+      [Markup.button.callback('🎫 I want to receive money', 'role_claim')],
     ])
   );
 });
@@ -359,13 +358,61 @@ bot.on('text', async (ctx) => {
     }
 
     const method = s.payoutMethod;
-    
-    // TODO: Integrate real payout provider here (e.g., Flutterwave for bank/airtime, or viem signer for crypto)
+    const input = text.trim();
+    let isValid = false;
+    let parsedDetails: any = { raw: input };
+
+    // --- PAYOUT VALIDATION ---
+    if (method === 'wallet') {
+      // Simple EVM address validation
+      if (/^0x[a-fA-F0-9]{40}$/.test(input)) {
+        isValid = true;
+        parsedDetails = { address: input, chain: 'evm' };
+      } else {
+        ctx.reply("⚠️ That doesn't look like a valid EVM wallet address. Please ensure it starts with 0x and is 42 characters long.\n\nExample: `0x742d35Cc6634C0532925a3b844Bc454e4438f44e`");
+        return; // Stay in awaiting_payout_details stage
+      }
+    } else if (method === 'bank') {
+      // Check for bank name and at least 8-10 digits for account number
+      const hasDigits = /\d{8,}/.test(input);
+      if (hasDigits && input.length > 10) {
+        isValid = true;
+        // Try to parse "Bank, 1234567890, Name"
+        const parts = input.split(',').map((p) => p.trim()).filter(Boolean);
+        parsedDetails = { 
+          bank: parts[0] || 'Unknown',
+          accountNumber: parts[1] || 'Unknown',
+          accountName: parts.slice(2).join(' ') || 'Unknown'
+        };
+      } else {
+        ctx.reply("⚠️ Please provide your bank details in this format:\n`Bank Name, Account Number, Account Name`\n\nExample: `GTBank, 0123456789, Adaeze Okafor`");
+        return;
+      }
+    } else if (method === 'airtime') {
+      // Basic phone number validation (10-15 digits, optional +)
+      if (/^\+?\d{10,15}$/.test(input.replace(/\s/g, ''))) {
+        isValid = true;
+        parsedDetails = { phoneNumber: input.replace(/\s/g, '') };
+      } else {
+        ctx.reply("⚠️ That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+2348123456789`");
+        return;
+      }
+    } else if (method === 'card') {
+      isValid = true;
+      parsedDetails = { confirmed: true };
+    }
+
+    if (!isValid) return;
+
+    // --- PAYOUT EXECUTION HOOK ---
+    // TODO: Call real payout provider API here.
+    // - For 'wallet': Trigger smart contract claimFunds() or EOA transfer from escrow.
+    // - For 'bank'/'airtime': Call Flutterwave/Paystack/Chipper Cash API to disburse funds.
     // For now, we simulate successful payout execution.
     
     updateClaimStatus(s.pendingClaimCode, 'settled', {
       payoutMethod: method,
-      payoutDetails: { input: text.trim() }
+      payoutDetails: parsedDetails
     });
     
     s.stage = 'idle';
