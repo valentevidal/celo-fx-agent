@@ -4,8 +4,10 @@ import * as dotenv from 'dotenv';
 import { quote, applySlippage, TOKENS, CURRENCIES, supportedCurrencyList } from './mento';
 import { type ChainId, getEvmChain, solanaChain, chainLabel } from './chains';
 import { scanAllChains } from './watcher';
-import { getSession, deleteSession, setClaim, getClaim, generateClaimCode, type PayoutMethod } from './state';
-import { exec } from 'child_process';
+import { 
+  getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
+  updateClaimStatus, getPendingClaims, type PayoutMethod, type ClaimStatus 
+} from './state';
 import { createServer } from 'http';
 
 dotenv.config();
@@ -29,6 +31,11 @@ const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
 const SUPPORTED_CODES = Object.keys(CURRENCIES);
 
+// Email config (Resend)
+const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
+const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
+const EMAIL_FROM = process.env.EMAIL_FROM || process.env.RESEND_FROM || 'claims@settley.co';
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -44,6 +51,28 @@ function escrowAddress(chain: ChainId): string {
 
 function paymentUrl(code: string, amount: number): string {
   return `${DAPP_URL}/pay.html?code=${code}&amount=${amount}`;
+}
+
+async function sendEmail(to: string, subject: string, text: string): Promise<boolean> {
+  if (!EMAIL_API_KEY) {
+    console.warn('EMAIL_API_KEY not set. Email delivery skipped.');
+    return false;
+  }
+  try {
+    const res = await fetch(EMAIL_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${EMAIL_API_KEY}`,
+      },
+      body: JSON.stringify({ from: EMAIL_FROM, to, subject, text }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return true;
+  } catch (error) {
+    console.error('Email send error:', error);
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -127,23 +156,21 @@ bot.start((ctx) => {
     ctx.reply(
       "👋 Welcome to Settley Send!\n\n" +
       "It looks like someone wants to send you money. You can choose to receive it as a local bank transfer, phone airtime, a virtual card, or crypto — no app needed on your end.\n\n" +
-      "To get started, tap the button below or type:\n" +
-      `/claim ${code}`,
+      "To get started, tap the button below to claim your funds:",
       Markup.inlineKeyboard([
-        [Markup.button.callback('🎫 Claim my money', 'role_claim')],
+        [Markup.button.callback('🎫 Claim my money', `claim_btn_${code}`)],
       ])
     );
     return;
   }
 
-  // Sender onboarding (default)
+  // Default onboarding (first-time or no payload)
   ctx.reply(
     "👋 Welcome to Settley Send!\n\n" +
-    "I help you send dollars to family and friends abroad safely and quickly. They get to choose how they receive it: local cash, airtime, a virtual card, or crypto.\n\n" +
-    "To make things easy, please tap one of the options below to get started:",
+    "Are you here to **SEND** money or **RECEIVE** money?",
     Markup.inlineKeyboard([
       [Markup.button.callback('💸 I want to send money', 'role_send')],
-      [Markup.button.callback('🎫 I have a claim code', 'role_claim')],
+      [Markup.button.callback('🎫 I want to receive money', 'role_claim')],
     ])
   );
 });
@@ -182,12 +209,9 @@ bot.action('role_claim', async (ctx) => {
   );
 });
 
-// ---- Claim command ---------------------------------------------------------
+// ---- Claim processing (reusable for both command and deep-link button) -----
 
-bot.command('claim', async (ctx) => {
-  const args = (ctx.message as any).text.split(' ');
-  const code = args[1]?.toUpperCase();
-
+async function processClaim(ctx: any, code: string) {
   if (!code || !code.startsWith('STL-')) {
     ctx.reply('Please provide a valid claim code. Example: /claim STL-8F29');
     return;
@@ -198,12 +222,20 @@ bot.command('claim', async (ctx) => {
     ctx.reply("❌ Invalid code. Please check with the sender and try again.");
     return;
   }
+  
+  // Expiration check
+  if (claim.expiresAt < Date.now()) {
+    updateClaimStatus(code, 'expired');
+    ctx.reply("❌ This claim code has expired. Please ask the sender to generate a new one.");
+    return;
+  }
+
   if (claim.status === 'claimed' || claim.status === 'settled') {
     ctx.reply("❌ This code has already been claimed.");
     return;
   }
 
-  const s = getSession(ctx.chat.id);
+  const s = getSession((ctx as any).chat.id);
   s.stage = 'awaiting_recipient_claim';
   s.pendingClaimCode = code;
 
@@ -227,6 +259,22 @@ bot.command('claim', async (ctx) => {
       ],
     ])
   );
+}
+
+// ---- Claim command ---------------------------------------------------------
+
+bot.command('claim', async (ctx) => {
+  const args = (ctx.message as any).text.split(' ');
+  const code = args[1]?.toUpperCase();
+  await processClaim(ctx, code);
+});
+
+// ---- Deep-link claim button handler ----------------------------------------
+
+bot.action(/^claim_btn_(.+)/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1].toUpperCase();
+  await processClaim(ctx, code);
 });
 
 // ---- Payout selection handlers ---------------------------------------------
@@ -272,29 +320,20 @@ bot.on('text', async (ctx) => {
     const emailPayload = {
       to: email,
       subject: `Your SettleySend claim code: ${claimCode}`,
-      text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/FxCeloBot and send /claim ${claimCode} to choose how you want to receive it.`,
+      text: `Hello!\n\nYou have received $${claim?.amountUsd ?? ''} through SettleySend.\n\nClaim code: ${claimCode}\n\nOpen https://t.me/${ctx.botInfo.username} and send /claim ${claimCode} to choose how you want to receive it.`,
     };
 
     ctx.reply(`Sending claim code to ${email}...`);
 
-    try {
-      const res = await fetch('https://stableemail.dev/api/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(emailPayload),
-      });
-      
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      await ctx.reply(`Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
-    } catch (error) {
-      console.error('Email send error:', error);
-      await ctx.reply(`Email failed. Copy this code manually: \`${claimCode}\``);
+    const success = await sendEmail(emailPayload.to, emailPayload.subject, emailPayload.text);
+    
+    if (success) {
+      await ctx.reply(`✅ Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+    } else {
+      await ctx.reply(`⚠️ Email delivery failed. Please copy this code manually and send it to your recipient: \`${claimCode}\``);
     }
 
-    if (claim) claim.status = 'delivering';
+    if (claim) updateClaimStatus(claimCode, 'delivering');
     s.stage = 'idle';
     s.pendingClaimCode = undefined;
     return;
@@ -309,10 +348,73 @@ bot.on('text', async (ctx) => {
       return;
     }
 
+    // Expiration check
+    if (claim.expiresAt < Date.now()) {
+      updateClaimStatus(s.pendingClaimCode, 'expired');
+      ctx.reply("❌ This claim has expired. Please ask the sender to generate a new one.");
+      s.stage = 'idle';
+      s.pendingClaimCode = undefined;
+      return;
+    }
+
     const method = s.payoutMethod;
-    claim.status = 'settled';
-    claim.payoutMethod = method;
-    claim.payoutDetails = { input: text.trim() };
+    const input = text.trim();
+    let isValid = false;
+    let parsedDetails: any = { raw: input };
+
+    // --- PAYOUT VALIDATION ---
+    if (method === 'wallet') {
+      // Simple EVM address validation
+      if (/^0x[a-fA-F0-9]{40}$/.test(input)) {
+        isValid = true;
+        parsedDetails = { address: input, chain: 'evm' };
+      } else {
+        ctx.reply("⚠️ That doesn't look like a valid EVM wallet address. Please ensure it starts with 0x and is 42 characters long.\n\nExample: `0x742d35Cc6634C0532925a3b844Bc454e4438f44e`");
+        return; // Stay in awaiting_payout_details stage
+      }
+    } else if (method === 'bank') {
+      // Check for bank name and at least 8-10 digits for account number
+      const hasDigits = /\d{8,}/.test(input);
+      if (hasDigits && input.length > 10) {
+        isValid = true;
+        // Try to parse "Bank, 1234567890, Name"
+        const parts = input.split(',').map((p) => p.trim()).filter(Boolean);
+        parsedDetails = { 
+          bank: parts[0] || 'Unknown',
+          accountNumber: parts[1] || 'Unknown',
+          accountName: parts.slice(2).join(' ') || 'Unknown'
+        };
+      } else {
+        ctx.reply("⚠️ Please provide your bank details in this format:\n`Bank Name, Account Number, Account Name`\n\nExample: `GTBank, 0123456789, Adaeze Okafor`");
+        return;
+      }
+    } else if (method === 'airtime') {
+      // Basic phone number validation (10-15 digits, optional +)
+      if (/^\+?\d{10,15}$/.test(input.replace(/\s/g, ''))) {
+        isValid = true;
+        parsedDetails = { phoneNumber: input.replace(/\s/g, '') };
+      } else {
+        ctx.reply("⚠️ That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+2348123456789`");
+        return;
+      }
+    } else if (method === 'card') {
+      isValid = true;
+      parsedDetails = { confirmed: true };
+    }
+
+    if (!isValid) return;
+
+    // --- PAYOUT EXECUTION HOOK ---
+    // TODO: Call real payout provider API here.
+    // - For 'wallet': Trigger smart contract claimFunds() or EOA transfer from escrow.
+    // - For 'bank'/'airtime': Call Flutterwave/Paystack/Chipper Cash API to disburse funds.
+    // For now, we simulate successful payout execution.
+    
+    updateClaimStatus(s.pendingClaimCode, 'settled', {
+      payoutMethod: method,
+      payoutDetails: parsedDetails
+    });
+    
     s.stage = 'idle';
     s.pendingClaimCode = undefined;
     s.payoutMethod = undefined;
@@ -443,6 +545,15 @@ bot.action('check_payment', async (ctx) => {
     return;
   }
 
+  const claim = getClaim(s.pendingClaimCode);
+  if (claim && claim.expiresAt < Date.now()) {
+    updateClaimStatus(s.pendingClaimCode, 'expired');
+    ctx.reply("❌ This payment link has expired. Please start a new transfer.");
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
+    return;
+  }
+
   await ctx.reply('🔍 Scanning all chains for your payment…');
   await ctx.sendChatAction('typing');
 
@@ -461,12 +572,12 @@ bot.action('check_payment', async (ctx) => {
   }
 
   // Payment found — update claim and offer delivery
-  const claim = getClaim(s.pendingClaimCode);
   if (claim) {
-    claim.status = 'funded';
-    claim.sourceChain = result.chain!;
-    claim.sourceToken = result.token || 'USDT';
-    claim.sourceTxHash = result.txHash || '';
+    updateClaimStatus(s.pendingClaimCode, 'funded', {
+      sourceChain: result.chain!,
+      sourceToken: result.token || 'USDT',
+      sourceTxHash: result.txHash || '',
+    });
   }
 
   ctx.reply(
@@ -503,10 +614,11 @@ bot.action('deliver_telegram', async (ctx) => {
 
   ctx.reply(
     `✈️ Share this link with your recipient:\n\n${deepLink}\n\n` +
-      `Or tell them to open this bot and type: /claim ${s.pendingClaimCode}`
+      `Or tell them to open this bot and type: /claim ${s.pendingClaimCode}`,
+    { disable_notification: true }
   );
 
-  if (claim) claim.status = 'delivering';
+  if (claim) updateClaimStatus(s.pendingClaimCode, 'delivering');
   s.stage = 'idle';
   s.pendingClaimCode = undefined;
 });
@@ -522,7 +634,7 @@ bot.action('deliver_copy', async (ctx) => {
   );
 
   const claim = getClaim(s.pendingClaimCode);
-  if (claim) claim.status = 'delivering';
+  if (claim) updateClaimStatus(s.pendingClaimCode, 'delivering');
   s.stage = 'idle';
   s.pendingClaimCode = undefined;
 });
@@ -536,7 +648,59 @@ bot.action('restart', async (ctx) => {
 });
 
 // ---------------------------------------------------------------------------
-// HTTP server (Fly.io webhook)
+// Background Payment Watcher
+// ---------------------------------------------------------------------------
+
+setInterval(async () => {
+  try {
+    const pendingClaims = getPendingClaims();
+    for (const claim of pendingClaims) {
+      // Only expire unfunded payment links. Funded claims should not expire 
+      // here, as the recipient still needs time to claim them.
+      if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
+        updateClaimStatus(claim.code, 'expired');
+        try {
+          await bot.telegram.sendMessage(claim.senderChatId, `⏰ Your payment link for $${claim.amountUsd} has expired. Please start a new transfer.`);
+        } catch (e) { /* ignore if user blocked bot */ }
+        continue;
+      }
+
+      if (claim.status === 'pending') {
+        const result = await scanAllChains(claim.amountUsd, undefined, claim.sourceToken);
+        if (result.found && result.txHash) {
+          // Idempotency check: ensure we haven't already processed this exact txHash
+          const freshClaim = getClaim(claim.code);
+          if (freshClaim?.status !== 'pending') continue;
+          if (freshClaim?.sourceTxHash === result.txHash) continue;
+
+          updateClaimStatus(claim.code, 'funded', {
+            sourceChain: result.chain!,
+            sourceToken: result.token || 'USDT',
+            sourceTxHash: result.txHash,
+          });
+          try {
+            await bot.telegram.sendMessage(
+              claim.senderChatId,
+              `✅ **$${claim.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
+              `Your claim code is: **${claim.code}**\n\n` +
+              `How would you like to deliver it to the recipient?`,
+              Markup.inlineKeyboard([
+                [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
+                [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
+                [Markup.button.callback('📋 Copy code', 'deliver_copy')],
+              ])
+            );
+          } catch (e) { /* ignore if user blocked bot */ }
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Background payment watcher error:', error);
+  }
+}, 10000); // Check every 10 seconds
+
+// ---------------------------------------------------------------------------
+// HTTP server (Fly.io webhook + API)
 // ---------------------------------------------------------------------------
 
 const PORT = Number(process.env.PORT || 3000);
@@ -548,13 +712,39 @@ const webhookHandler = bot.webhookCallback(HOOK_PATH);
 
 const server = createServer(async (req, res) => {
   const path = req.url?.split('?')[0] || '/';
+  const url = new URL(req.url || '', `http://${req.headers.host}`);
 
+  // Health check
   if (req.method === 'GET' && (path === '/' || path === '/healthz')) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, service: 'settley-send' }));
     return;
   }
 
+  // API endpoint for frontend payment page polling
+  if (req.method === 'GET' && path === '/api/status') {
+    const code = url.searchParams.get('code');
+    if (!code) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Missing code parameter' }));
+      return;
+    }
+    const claim = getClaim(code);
+    if (!claim) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Claim not found' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ 
+      status: claim.status, 
+      sourceChain: claim.sourceChain,
+      sourceTxHash: claim.sourceTxHash 
+    }));
+    return;
+  }
+
+  // Telegram webhook
   if (req.method === 'POST' && path === HOOK_PATH) {
     await webhookHandler(req, res);
     return;

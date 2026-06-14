@@ -1,5 +1,53 @@
 import { randomBytes } from 'crypto';
+import Database from 'better-sqlite3';
 import { type ChainId } from './chains';
+
+// ---------------------------------------------------------------------------
+// SQLite Persistence
+// ---------------------------------------------------------------------------
+
+const db = new Database('settley.db');
+
+// Initialize tables
+db.exec(`
+  CREATE TABLE IF NOT EXISTS claims (
+    code TEXT PRIMARY KEY,
+    sender_chat_id INTEGER NOT NULL,
+    amount_usd REAL NOT NULL,
+    source_chain TEXT,
+    source_token TEXT,
+    source_tx_hash TEXT,
+    currency TEXT NOT NULL,
+    country TEXT NOT NULL,
+    expected_local_amount REAL,
+    rate REAL,
+    status TEXT NOT NULL,
+    payment_link TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    payout_method TEXT,
+    payout_details TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    chat_id INTEGER PRIMARY KEY,
+    stage TEXT NOT NULL,
+    language TEXT,
+    amount_usd REAL,
+    amount_in TEXT,
+    min_out TEXT,
+    expected_out REAL,
+    currency_code TEXT,
+    c_token TEXT,
+    country TEXT,
+    token_out TEXT,
+    exchange_provider TEXT,
+    exchange_id TEXT,
+    selected_chain TEXT,
+    pending_claim_code TEXT,
+    payout_method TEXT
+  );
+`);
 
 // ---------------------------------------------------------------------------
 // Claim
@@ -37,6 +85,88 @@ export interface Claim {
   payoutDetails?: Record<string, string>;
 }
 
+export function getClaim(code: string): Claim | undefined {
+  const row = db.prepare('SELECT * FROM claims WHERE code = ?').get(code) as any;
+  if (!row) return undefined;
+  return {
+    id: row.code,
+    code: row.code,
+    senderChatId: row.sender_chat_id,
+    amountUsd: row.amount_usd,
+    sourceChain: row.source_chain,
+    sourceToken: row.source_token,
+    sourceTxHash: row.source_tx_hash,
+    currency: row.currency,
+    country: row.country,
+    expectedLocalAmount: row.expected_local_amount,
+    rate: row.rate,
+    status: row.status,
+    paymentLink: row.payment_link,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    payoutMethod: row.payout_method || undefined,
+    payoutDetails: row.payout_details ? JSON.parse(row.payout_details) : undefined,
+  };
+}
+
+export function setClaim(code: string, claim: Claim): void {
+  db.prepare(`
+    INSERT OR REPLACE INTO claims (
+      code, sender_chat_id, amount_usd, source_chain, source_token,
+      source_tx_hash, currency, country, expected_local_amount, rate,
+      status, payment_link, created_at, expires_at, payout_method, payout_details
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    claim.code,
+    claim.senderChatId,
+    claim.amountUsd,
+    claim.sourceChain,
+    claim.sourceToken,
+    claim.sourceTxHash,
+    claim.currency,
+    claim.country,
+    claim.expectedLocalAmount,
+    claim.rate,
+    claim.status,
+    claim.paymentLink,
+    claim.createdAt,
+    claim.expiresAt,
+    claim.payoutMethod || null,
+    claim.payoutDetails ? JSON.stringify(claim.payoutDetails) : null
+  );
+}
+
+export function updateClaimStatus(code: string, status: ClaimStatus, updates: Partial<Claim> = {}): void {
+  const existing = getClaim(code);
+  if (!existing) return;
+  
+  const updated = { ...existing, status, ...updates };
+  setClaim(code, updated);
+}
+
+export function getPendingClaims(): Claim[] {
+  const rows = db.prepare('SELECT * FROM claims WHERE status IN (?, ?)').all('pending', 'funded') as any[];
+  return rows.map(row => ({
+    id: row.code,
+    code: row.code,
+    senderChatId: row.sender_chat_id,
+    amountUsd: row.amount_usd,
+    sourceChain: row.source_chain,
+    sourceToken: row.source_token,
+    sourceTxHash: row.source_tx_hash,
+    currency: row.currency,
+    country: row.country,
+    expectedLocalAmount: row.expected_local_amount,
+    rate: row.rate,
+    status: row.status,
+    paymentLink: row.payment_link,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    payoutMethod: row.payout_method || undefined,
+    payoutDetails: row.payout_details ? JSON.parse(row.payout_details) : undefined,
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
@@ -68,38 +198,75 @@ export interface Session {
   payoutMethod?: PayoutMethod;
 }
 
-// ---------------------------------------------------------------------------
-// In-memory stores
-// ---------------------------------------------------------------------------
-
-const claims = new Map<string, Claim>();
-const sessions = new Map<number, Session>();
-
-export function getClaim(code: string): Claim | undefined {
-  return claims.get(code);
-}
-
-export function setClaim(code: string, claim: Claim): void {
-  claims.set(code, claim);
-}
-
 export function getSession(chatId: number): Session {
-  let s = sessions.get(chatId);
-  if (!s) {
-    s = { stage: 'idle' };
-    sessions.set(chatId, s);
+  const row = db.prepare('SELECT * FROM sessions WHERE chat_id = ?').get(chatId) as any;
+  const base: Session = row ? {
+    stage: row.stage,
+    language: row.language || undefined,
+    amountUsd: row.amount_usd || undefined,
+    amountIn: row.amount_in ? BigInt(row.amount_in) : undefined,
+    minOut: row.min_out ? BigInt(row.min_out) : undefined,
+    expectedOut: row.expected_out || undefined,
+    currencyCode: row.currency_code || undefined,
+    cToken: row.c_token || undefined,
+    country: row.country || undefined,
+    tokenOut: row.token_out || undefined,
+    exchangeProvider: row.exchange_provider || undefined,
+    exchangeId: row.exchange_id || undefined,
+    selectedChain: row.selected_chain || undefined,
+    pendingClaimCode: row.pending_claim_code || undefined,
+    payoutMethod: row.payout_method || undefined,
+  } : { stage: 'idle' };
+
+  if (!row) {
+    saveSession(chatId, base);
   }
-  return s;
+
+  // Return a Proxy that automatically persists mutations to SQLite
+  return new Proxy(base, {
+    set(target, prop, value) {
+      (target as any)[prop] = value;
+      saveSession(chatId, target);
+      return true;
+    }
+  }) as Session;
+}
+
+function saveSession(chatId: number, s: Session): void {
+  db.prepare(`
+    INSERT OR REPLACE INTO sessions (
+      chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
+      currency_code, c_token, country, token_out, exchange_provider, exchange_id,
+      selected_chain, pending_claim_code, payout_method
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    chatId,
+    s.stage,
+    s.language || null,
+    s.amountUsd || null,
+    s.amountIn ? s.amountIn.toString() : null,
+    s.minOut ? s.minOut.toString() : null,
+    s.expectedOut || null,
+    s.currencyCode || null,
+    s.cToken || null,
+    s.country || null,
+    s.tokenOut || null,
+    s.exchangeProvider || null,
+    s.exchangeId || null,
+    s.selectedChain || null,
+    s.pendingClaimCode || null,
+    s.payoutMethod || null
+  );
 }
 
 export function deleteSession(chatId: number): void {
-  sessions.delete(chatId);
+  db.prepare('DELETE FROM sessions WHERE chat_id = ?').run(chatId);
 }
 
 export function generateClaimCode(): string {
   let code: string;
   do {
     code = 'STL-' + randomBytes(6).toString('hex').toUpperCase();
-  } while (claims.has(code));
+  } while (getClaim(code));
   return code;
 }
