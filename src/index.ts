@@ -283,10 +283,13 @@ function payoutHandler(method: PayoutMethod, prompt: string) {
   return async (ctx: any) => {
     await ctx.answerCbQuery();
     const s = getSession(ctx.chat!.id);
-    if (s.stage !== 'awaiting_recipient_claim' || !s.pendingClaimCode) {
+    
+    // Only require pendingClaimCode, allow switching methods even if already in awaiting_payout_details
+    if (!s.pendingClaimCode) {
       ctx.reply('Please start a claim with /claim <CODE> first.');
       return;
     }
+    
     s.payoutMethod = method;
     s.stage = 'awaiting_payout_details';
     ctx.reply(prompt);
@@ -529,10 +532,88 @@ bot.on('text', async (ctx) => {
       createdAt: Date.now(),
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Quote error:', error);
+    const isLiquidityError = error.message?.includes('no valid median') || error.message?.includes('reverted');
+    
+    if (isLiquidityError) {
+      // Fallback to a demo mock rate so the user isn't stuck in a loop
+      const mockRates: Record<string, number> = { NGN: 1500, KES: 130, GHS: 12, ZAR: 18, XOF: 600, COP: 4000, BRL: 5, EUR: 0.92, AUD: 1.5, CAD: 1.35, PHP: 56 };
+      const mockRate = mockRates[code] || 1.0;
+      const expectedOut = intent.amount * mockRate;
+      
+      ctx.reply(
+        `⚠️ **On-chain liquidity is currently low for this route.**\\n\\n` +
+        `For demo purposes, I'll use an estimated rate: 1 USD = ~${mockRate} ${code}\\n` +
+        `You send: $${intent.amount}\\n` +
+        `They get: ~${expectedOut.toFixed(2)} ${code}\\n\\n` +
+        `Tap below to proceed to the payment page.`,
+        Markup.inlineKeyboard([
+          [Markup.button.callback('💳 Proceed with estimate', `proceed_mock_${code}`)],
+          [Markup.button.callback('↩️ Try a different country', 'restart')],
+        ])
+      );
+      
+      s.amountUsd = intent.amount;
+      s.expectedOut = expectedOut;
+      s.currencyCode = code;
+      s.country = currency.country;
+      s.stage = 'awaiting_mock_confirm';
+      return;
+    }
+    
     ctx.reply("I couldn't reach the onchain rate just now. Please try again in a moment.");
   }
+});
+
+// ---- Mock quote confirmation ------------------------------------------------
+
+bot.action(/^proceed_mock_(.+)/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  const code = ctx.match[1];
+  
+  if (s.stage !== 'awaiting_mock_confirm' || s.currencyCode !== code) {
+    ctx.reply('Session expired or mismatched. Please start a new transfer.');
+    return;
+  }
+
+  const claimCode = generateClaimCode();
+  const paymentLink = paymentUrl(claimCode, s.amountUsd!);
+
+  ctx.reply(
+    `Here's your transfer to ${s.country}:\\n\\n` +
+      `You send: $${s.amountUsd} USDT\\n` +
+      `They get: ~${s.expectedOut?.toFixed(2)} ${code} (Estimated)\\n` +
+      `Fee: < $0.01 · escrow confirms in seconds\\n\\n` +
+      `Tap below to pay. Link expires in 5 minutes.`,
+    Markup.inlineKeyboard([
+      [Markup.button.url('💳 Open payment page', paymentLink)],
+      [Markup.button.callback('🔄 Check Payment Status', 'check_payment')],
+      [Markup.button.callback('↩️ Start over', 'restart')],
+    ])
+  );
+
+  s.stage = 'awaiting_payment';
+  s.pendingClaimCode = claimCode;
+
+  setClaim(claimCode, {
+    id: claimCode,
+    code: claimCode,
+    senderChatId: ctx.chat.id,
+    amountUsd: s.amountUsd!,
+    sourceChain: 'celo',
+    sourceToken: 'USDT',
+    sourceTxHash: '',
+    currency: code,
+    country: s.country!,
+    expectedLocalAmount: s.expectedOut,
+    rate: s.expectedOut! / s.amountUsd!,
+    status: 'pending',
+    paymentLink,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 5 * 60 * 1000,
+  });
 });
 
 // ---- Check payment ---------------------------------------------------------
