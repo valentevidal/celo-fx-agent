@@ -226,8 +226,6 @@ export interface Session {
     rate: number;
     senderName?: string;
     recipientName?: string;
-    recipientRelationship?: string;
-    transferPurpose?: string;
   };
   pendingPaymentData?: {
     amountUsd: number;
@@ -237,8 +235,6 @@ export interface Session {
     rate: number;
     senderName?: string;
     recipientName?: string;
-    recipientRelationship?: string;
-    transferPurpose?: string;
     paymentReference?: string;
   };
 }

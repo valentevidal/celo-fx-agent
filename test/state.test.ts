@@ -27,6 +27,7 @@ test('persists sender verification and pending payment data before a claim exist
     expectedOut: 75000,
     rate: 1500,
     senderName: 'Temisan Gerrard',
+    recipientName: 'Ada Okafor',
   };
   session.stage = 'awaiting_payment';
   session.pendingPaymentData = session.pendingVerificationData;
@@ -41,6 +42,7 @@ test('persists sender verification and pending payment data before a claim exist
     expectedOut: 75000,
     rate: 1500,
     senderName: 'Temisan Gerrard',
+    recipientName: 'Ada Okafor',
   });
   assert.equal(reloaded.senderName, 'Temisan Gerrard');
   assert.equal(reloaded.pendingClaimCode, undefined);
