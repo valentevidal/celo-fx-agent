@@ -79,6 +79,10 @@ Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and
 | `SLIPPAGE_BPS` | slippage guard, basis points (default 100 = 1%) |
 | `MAX_USD` | per-transfer safety cap |
 | `DAPP_URL` | public URL of the wallet execution page |
+| `FX_API_URL` | optional no-key FX quote endpoint override; defaults to ExchangeRate-API open access |
+| `SWITCH_SERVICE_KEY` | Switch service key for NGN bank payout initiation; store as a secret, never commit it |
+| `SWITCH_API_URL` | Switch API base URL; defaults to `https://api.onswitch.xyz` |
+| `SWITCH_ASSET` | stablecoin asset sent to Switch deposit addresses; defaults to `base:usdc` |
 
 ### Live-testing the swap
 Open the generated `DAPP_URL?...` link inside **MiniPay** (or any Celo wallet browser) on an account holding cUSD. Quoting and the full bot flow work today without funds; only the final on-chain swap needs a funded wallet.

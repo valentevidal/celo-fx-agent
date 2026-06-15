@@ -27,6 +27,7 @@ test('persists sender verification and pending payment data before a claim exist
     expectedOut: 75000,
     rate: 1500,
     senderName: 'Temisan Gerrard',
+    recipientName: 'Ada Okafor',
   };
   session.stage = 'awaiting_payment';
   session.pendingPaymentData = session.pendingVerificationData;
@@ -41,8 +42,29 @@ test('persists sender verification and pending payment data before a claim exist
     expectedOut: 75000,
     rate: 1500,
     senderName: 'Temisan Gerrard',
+    recipientName: 'Ada Okafor',
   });
   assert.equal(reloaded.senderName, 'Temisan Gerrard');
   assert.equal(reloaded.pendingClaimCode, undefined);
   assert.equal(getClaim('STL-PHANTOM'), undefined);
+});
+
+test('persists partial sender intent while waiting for recipient name', async () => {
+  const { getSession } = await import('../src/state');
+  const chatId = 901002;
+
+  const session = getSession(chatId);
+  session.senderName = 'Temisan Gerrard';
+  session.stage = 'awaiting_recipient_name';
+  session.amountUsd = 50;
+  session.currencyCode = 'NGN';
+  session.country = 'Nigeria';
+
+  const reloaded = getSession(chatId);
+
+  assert.equal(reloaded.senderName, 'Temisan Gerrard');
+  assert.equal(reloaded.stage, 'awaiting_recipient_name');
+  assert.equal(reloaded.amountUsd, 50);
+  assert.equal(reloaded.currencyCode, 'NGN');
+  assert.equal(reloaded.country, 'Nigeria');
 });

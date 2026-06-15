@@ -194,6 +194,7 @@ export function getPendingClaims(): Claim[] {
 export type Stage =
   | 'idle'
   | 'awaiting_sender_name'
+  | 'awaiting_recipient_name'
   | 'awaiting_verification'
   | 'awaiting_payment'
   | 'awaiting_email_input'
@@ -226,8 +227,6 @@ export interface Session {
     rate: number;
     senderName?: string;
     recipientName?: string;
-    recipientRelationship?: string;
-    transferPurpose?: string;
   };
   pendingPaymentData?: {
     amountUsd: number;
@@ -237,8 +236,6 @@ export interface Session {
     rate: number;
     senderName?: string;
     recipientName?: string;
-    recipientRelationship?: string;
-    transferPurpose?: string;
     paymentReference?: string;
   };
 }
