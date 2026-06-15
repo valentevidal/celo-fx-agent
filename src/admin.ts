@@ -19,6 +19,29 @@ export interface AdminUserSummary {
   statusCounts: Record<ClaimStatus, number>;
 }
 
+export interface AdminEscrowBalance {
+  chainId: string;
+  chainName: string;
+  token: string;
+  balanceUsd: number;
+  balanceUnits: string;
+  status: 'ok' | 'unavailable';
+  error?: string;
+}
+
+export interface AdminReconciliationData {
+  generatedClaimCodes: number;
+  missingGeneratedClaimCodes: string[];
+  openReceiverClaimsUsd: number;
+  refundablePaymentsUsd: number;
+  openObligationsUsd: number;
+  escrowBalanceUsd: number;
+  unmatchedEscrowUsd: number;
+  receiverClaimCodes: string[];
+  refundablePaymentCodes: string[];
+  balances: AdminEscrowBalance[];
+}
+
 export interface AdminDashboardData {
   generatedAt: number;
   totalClaims: number;
@@ -29,6 +52,7 @@ export interface AdminDashboardData {
     activeUsers7d: number;
     newUsersToday: number;
   };
+  reconciliation: AdminReconciliationData;
   users: AdminUserSummary[];
 }
 
@@ -126,7 +150,53 @@ function applyClaim(summary: AdminUserSummary, claim: Claim): void {
   pushUniqueMethod(summary.payoutMethods, claim.payoutMethod);
 }
 
-export function buildAdminDashboard(claims: Claim[], now = Date.now()): AdminDashboardData {
+function isOpenReceiverClaim(claim: Claim): boolean {
+  return claim.code.startsWith('STL-') && ['funded', 'delivering', 'paying'].includes(claim.status);
+}
+
+function isRefundablePayment(claim: Claim): boolean {
+  return claim.code.startsWith('PAY-')
+    && ['funded', 'refund_pending', 'refunding'].includes(claim.status)
+    && !claim.payoutDetails?.generatedClaimCode;
+}
+
+export function buildAdminReconciliation(
+  claims: Claim[],
+  balances: AdminEscrowBalance[] = [],
+): AdminReconciliationData {
+  const receiverClaims = claims.filter(isOpenReceiverClaim);
+  const refundablePayments = claims.filter(isRefundablePayment);
+  const claimCodes = new Set(claims.map((claim) => claim.code));
+  const missingGeneratedClaimCodes = claims
+    .map((claim) => claim.payoutDetails?.generatedClaimCode || '')
+    .filter((code) => code.startsWith('STL-') && !claimCodes.has(code))
+    .sort();
+  const openReceiverClaimsUsd = receiverClaims.reduce((sum, claim) => sum + claim.amountUsd, 0);
+  const refundablePaymentsUsd = refundablePayments.reduce((sum, claim) => sum + claim.amountUsd, 0);
+  const escrowBalanceUsd = balances
+    .filter((balance) => balance.status === 'ok')
+    .reduce((sum, balance) => sum + balance.balanceUsd, 0);
+  const openObligationsUsd = openReceiverClaimsUsd + refundablePaymentsUsd;
+
+  return {
+    generatedClaimCodes: receiverClaims.length,
+    missingGeneratedClaimCodes,
+    openReceiverClaimsUsd: Number(openReceiverClaimsUsd.toFixed(2)),
+    refundablePaymentsUsd: Number(refundablePaymentsUsd.toFixed(2)),
+    openObligationsUsd: Number(openObligationsUsd.toFixed(2)),
+    escrowBalanceUsd: Number(escrowBalanceUsd.toFixed(2)),
+    unmatchedEscrowUsd: Number(Math.max(0, escrowBalanceUsd - openObligationsUsd).toFixed(2)),
+    receiverClaimCodes: receiverClaims.map((claim) => claim.code).sort(),
+    refundablePaymentCodes: refundablePayments.map((claim) => claim.code).sort(),
+    balances,
+  };
+}
+
+export function buildAdminDashboard(
+  claims: Claim[],
+  now = Date.now(),
+  balances: AdminEscrowBalance[] = [],
+): AdminDashboardData {
   const users = new Map<string, AdminUserSummary>();
 
   for (const claim of claims) {
@@ -204,6 +274,7 @@ export function buildAdminDashboard(claims: Claim[], now = Date.now()): AdminDas
       activeUsers7d,
       newUsersToday,
     },
+    reconciliation: buildAdminReconciliation(claims, balances),
     users: userList,
   };
 }

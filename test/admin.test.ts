@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildAdminDashboard } from '../src/admin';
+import { buildAdminDashboard, buildAdminReconciliation } from '../src/admin';
 import { type Claim } from '../src/state';
 
 function claim(overrides: Partial<Claim>): Claim {
@@ -97,4 +97,54 @@ test('buildAdminDashboard aggregates sender and receiver profiles', () => {
   assert.equal(walletReceiver?.totalTransfers, 2);
   assert.equal(walletReceiver?.totalVolumeUsd, 200);
   assert.equal(walletReceiver?.countries.includes('Kenya'), true);
+});
+
+test('buildAdminReconciliation separates claim-backed escrow from unmatched balance', () => {
+  const reconciliation = buildAdminReconciliation([
+    claim({
+      id: 'STL-A',
+      code: 'STL-A',
+      amountUsd: 1,
+      status: 'delivering',
+      payoutDetails: { generatedFromPaymentCode: 'PAY-A' },
+    }),
+    claim({
+      id: 'PAY-A',
+      code: 'PAY-A',
+      amountUsd: 1,
+      status: 'claimed',
+      payoutDetails: { generatedClaimCode: 'STL-A' },
+    }),
+    claim({
+      id: 'PAY-B',
+      code: 'PAY-B',
+      amountUsd: 1,
+      status: 'claimed',
+      payoutDetails: { generatedClaimCode: 'STL-MISSING' },
+    }),
+  ], [
+    {
+      chainId: 'celo',
+      chainName: 'Celo',
+      token: 'USDC',
+      balanceUsd: 1,
+      balanceUnits: '1000000',
+      status: 'ok',
+    },
+    {
+      chainId: 'celo',
+      chainName: 'Celo',
+      token: 'USDT',
+      balanceUsd: 1,
+      balanceUnits: '1000000',
+      status: 'ok',
+    },
+  ]);
+
+  assert.equal(reconciliation.generatedClaimCodes, 1);
+  assert.equal(reconciliation.openReceiverClaimsUsd, 1);
+  assert.equal(reconciliation.escrowBalanceUsd, 2);
+  assert.equal(reconciliation.unmatchedEscrowUsd, 1);
+  assert.deepEqual(reconciliation.receiverClaimCodes, ['STL-A']);
+  assert.deepEqual(reconciliation.missingGeneratedClaimCodes, ['STL-MISSING']);
 });
