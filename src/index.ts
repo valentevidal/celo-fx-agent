@@ -88,10 +88,8 @@ function payoutMethodKeyboard() {
 
 function senderPrompt(name?: string): string {
   return (
-    `${name ? `Thanks, ${name}. ` : ''}Who are you sending money to?\n\n` +
-    `You can type it naturally:\n` +
-    `• Send $50 to Mum in Lagos\n` +
-    `• Send 100 dollars to my brother in Kenya\n\n` +
+    `${name ? `Thanks, ${name}. ` : ''}Tell me the transfer in your own words.\n\n` +
+    `Include who should receive it, how much you want to send, and where they are. ` +
     `The receiver chooses bank, airtime, card, or wallet when they claim.`
   );
 }
@@ -101,7 +99,7 @@ function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botU
   if (opts.apiBase) params.set('api', opts.apiBase);
   if (opts.botUsername) params.set('bot', opts.botUsername);
   const baseUrl = DAPP_URL.endsWith('/') ? DAPP_URL.slice(0, -1) : DAPP_URL;
-  return `${baseUrl}/pay.html?${params.toString()}`;
+  return `${baseUrl}/pay?${params.toString()}`;
 }
 
 function createPaymentReference(): string {
@@ -281,6 +279,7 @@ If a value is missing in the latest user message but present in context, carry i
 3. CRITICAL: If the amount, country, OR recipient is missing, set needsHelp: true and provide a warm, 1-2 sentence greeting asking only for the missing info. Do not guess.
 4. If all three are present, set needsHelp: false.
 5. Do not ask the sender for relationship, purpose, source of funds, or a rigid comma-separated format. If extra checks are needed, they happen when the receiver claims.
+6. Do not constrain the sender to a sample phrase. Interpret direct commands, sentence fragments, corrections, follow-up answers, names, nicknames, family labels, city names, country names, currency names, and ISO currency codes.
 
 Return ONLY a valid JSON object with this exact schema:
 {
@@ -290,13 +289,7 @@ Return ONLY a valid JSON object with this exact schema:
   "needsHelp": boolean,
   "language": string,
   "greeting": string
-}
-
-Examples:
-"send 50 dollars to my mom in Kenya" -> {"amount": 50, "toCurrency": "KES", "recipientName": "my mom", "needsHelp": false, "language": "en", "greeting": "Got it — $50 for your mom in Kenya. I'll show you an estimate before you pay."}
-"enviar 100 dólares a Ada en Nigeria" -> {"amount": 100, "toCurrency": "NGN", "recipientName": "Ada", "needsHelp": false, "language": "es", "greeting": "Perfecto — $100 para Ada en Nigeria. Te mostraré una estimación antes de pagar."}
-"how does this work?" -> {"amount": null, "toCurrency": null, "recipientName": null, "needsHelp": true, "language": "en", "greeting": "Tell me who you want to send to, how much, and the country. For example: Send $50 to Ada in Nigeria."}
-"50 to Nigeria" -> {"amount": 50, "toCurrency": "NGN", "recipientName": null, "needsHelp": true, "language": "en", "greeting": "Who should receive the $50 in Nigeria?"}`,
+}`,
           },
           { role: 'user', content: userMessage },
         ],
@@ -549,6 +542,31 @@ bot.on('text', async (ctx) => {
     }
 
     s.senderName = senderName;
+    const draft = s.pendingIntentData;
+    if (draft?.amountUsd && draft.amountUsd > 0 && draft.amountUsd <= MAX_USD) {
+      const code = (draft.toCurrency || '').toUpperCase();
+      const currency = CURRENCIES[code];
+      if (currency && draft.recipientName) {
+        s.stage = 'idle';
+        s.amountUsd = undefined;
+        s.currencyCode = undefined;
+        s.country = undefined;
+        s.pendingIntentData = undefined;
+        await ctx.reply(`Thanks, ${senderName}.`);
+        await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
+        return;
+      }
+      if (currency) {
+        s.stage = 'awaiting_recipient_name';
+        s.amountUsd = draft.amountUsd;
+        s.currencyCode = code;
+        s.country = currency.country;
+        s.pendingIntentData = { ...draft, toCurrency: code, recipientName: undefined };
+        ctx.reply(`Thanks, ${senderName}. Who should receive the money in ${currency.country}?`);
+        return;
+      }
+    }
+
     s.stage = 'idle';
     ctx.reply(senderPrompt(senderName));
     return;
@@ -560,7 +578,7 @@ bot.on('text', async (ctx) => {
     if (!recipientName) {
       ctx.reply(
         "Who should receive it?\n\n" +
-        "You can say a name or simple label, like Ada, my mum, or my brother in Lagos."
+        "You can use any name or simple label the receiver will recognize."
       );
       return;
     }
@@ -808,6 +826,12 @@ bot.on('text', async (ctx) => {
 
   // --- Sender flow: parse intent ---
   if (!s.senderName) {
+    const preSenderIntent = await extractIntent(text, s.pendingIntentData || {});
+    s.language = preSenderIntent.language;
+    const preSenderDraft = mergeIntentDraft(s.pendingIntentData, preSenderIntent);
+    if (preSenderDraft.amountUsd || preSenderDraft.toCurrency || preSenderDraft.recipientName) {
+      s.pendingIntentData = preSenderDraft;
+    }
     s.stage = 'awaiting_sender_name';
     ctx.reply(
       "Before we set up the transfer, what name should the receiver see?\n\n" +
@@ -960,7 +984,7 @@ bot.action('confirm_payment', async (ctx) => {
   if (!verified.recipientName) {
     ctx.reply(
       "I need the receiver's name before payment.\n\n" +
-      "Type the transfer again, for example: `Send $50 to Ada in Nigeria`"
+      "Type the transfer again in your own words with the receiver, amount, and country."
     );
     return;
   }
@@ -1068,7 +1092,7 @@ bot.action(/^alt_currency_(.+)/, async (ctx) => {
   }
   if (!recipientName) {
     s.stage = 'idle';
-    ctx.reply("Who should receive the money? For example: Send $50 to Ada in Nigeria.");
+    ctx.reply("Who should receive the money? Tell me the receiver, amount, and country in your own words.");
     return;
   }
 
