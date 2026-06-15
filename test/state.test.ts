@@ -145,6 +145,26 @@ test('persists partial sender intent while waiting for recipient name', async ()
   assert.equal(reloaded.country, 'Nigeria');
 });
 
+test('persists conversational sender intent draft between messages', async () => {
+  const { getSession } = await import('../src/state');
+  const chatId = 901003;
+
+  const session = getSession(chatId);
+  session.stage = 'idle';
+  session.pendingIntentData = {
+    amountUsd: 50,
+    recipientName: 'mum',
+  };
+
+  const reloaded = getSession(chatId);
+
+  assert.equal(reloaded.stage, 'idle');
+  assert.deepEqual(reloaded.pendingIntentData, {
+    amountUsd: 50,
+    recipientName: 'mum',
+  });
+});
+
 test('generates high-entropy claim codes in STL-<12 hex> format', async () => {
   const { generateClaimCode } = await import('../src/state');
   const code = generateClaimCode();

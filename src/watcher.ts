@@ -160,11 +160,14 @@ export async function scanAllChains(
   }
 
   // Fall back to scanning all chains
-  const evmChecks = [scanEvmPayments('celo', expectedAmountUsd, tokenSymbol), scanEvmPayments('arbitrum', expectedAmountUsd, tokenSymbol), scanEvmPayments('base', expectedAmountUsd, tokenSymbol)];
+  const evmChecks = [
+    scanEvmPayments('celo', expectedAmountUsd, tokenSymbol),
+    scanEvmPayments('arbitrum', expectedAmountUsd, tokenSymbol),
+    scanEvmPayments('base', expectedAmountUsd, tokenSymbol),
+  ];
   const evmResults = await Promise.all(evmChecks);
   const evmHit = evmResults.find((r) => r.found);
   if (evmHit) return evmHit;
-
   const solResult = await scanSolanaPayments(expectedAmountUsd, tokenSymbol);
   if (solResult.found) return solResult;
 

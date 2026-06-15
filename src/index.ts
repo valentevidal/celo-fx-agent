@@ -43,6 +43,7 @@ const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
 const FX_API_URL = process.env.FX_API_URL || 'https://open.er-api.com/v6/latest/USD';
 const FX_CACHE_MS = Number(process.env.FX_CACHE_MS || 30 * 60 * 1000);
 const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
+const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim();
 const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 const ADMIN_AUTH_CONFIGURED = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
@@ -222,9 +223,41 @@ interface Intent {
   language: string;
   greeting: string;
 }
+interface SendIntentDraft {
+  amountUsd?: number;
+  toCurrency?: string;
+  recipientName?: string;
+}
 
-async function extractIntent(userMessage: string): Promise<Intent> {
+function normalizeRecipientName(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  return cleanName(value);
+}
+
+function mergeIntentDraft(current: SendIntentDraft | undefined, intent: Intent): SendIntentDraft {
+  const amountUsd = intent.amount ?? current?.amountUsd;
+  const toCurrency = (intent.toCurrency || current?.toCurrency || '').toUpperCase() || undefined;
+  const recipientName = normalizeRecipientName(intent.recipientName) || normalizeRecipientName(current?.recipientName);
+  return { amountUsd, toCurrency, recipientName };
+}
+
+function composeMissingDetailsPrompt(draft: SendIntentDraft): string {
+  const missing: string[] = [];
+  if (!draft.amountUsd) missing.push('amount in USD');
+  if (!draft.toCurrency) missing.push('country');
+  if (!draft.recipientName) missing.push('recipient name');
+  if (!missing.length) return '';
+  if (missing.length === 1) return `Quick one: what ${missing[0]} should I use?`;
+  return `Quick one: I still need ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}.`;
+}
+
+async function extractIntent(userMessage: string, context: SendIntentDraft = {}): Promise<Intent> {
   try {
+    const contextJson = JSON.stringify({
+      amountUsd: context.amountUsd ?? null,
+      toCurrency: context.toCurrency ?? null,
+      recipientName: context.recipientName ?? null,
+    });
     const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -236,8 +269,12 @@ async function extractIntent(userMessage: string): Promise<Intent> {
         messages: [
           {
             role: 'system',
-            content: `You are a warm, patient, and highly accessible remittance assistant for SettleySend. 
-Your users may not be tech-savvy, so avoid jargon. Speak like a helpful, friendly human.
+            content: `You are the live SettleySend bot persona: warm, calm, concise, and human.
+Your users may not be tech-savvy, so avoid jargon and robotic phrasing.
+Keep the conversation natural and short while collecting transfer details.
+
+Current known transfer context (may be partial): ${contextJson}
+If a value is missing in the latest user message but present in context, carry it forward in your extraction.
 
 1. Detect the user's language (e.g., "en", "es", "fr", "sw", "zh", "pt", "ar").
 2. Extract the amount in USD, target currency/country, and the recipient/person label if present.
@@ -273,12 +310,12 @@ Examples:
   } catch (error) {
     console.error('LLM intent error:', error);
     return {
-      amount: null,
-      toCurrency: null,
-      recipientName: null,
+      amount: context.amountUsd ?? null,
+      toCurrency: context.toCurrency ?? null,
+      recipientName: context.recipientName ?? null,
       needsHelp: true,
       language: 'en',
-      greeting: "I'm here to help. Tell me who you're sending to, how much, and the country.",
+      greeting: composeMissingDetailsPrompt(context) || "I'm here to help. Tell me who you're sending to, how much, and the country.",
     };
   }
 }
@@ -534,6 +571,7 @@ bot.on('text', async (ctx) => {
     s.amountUsd = undefined;
     s.currencyCode = undefined;
     s.country = undefined;
+    s.pendingIntentData = undefined;
 
     await processQuote(ctx, amount, code, recipientName);
     return;
@@ -620,16 +658,14 @@ bot.on('text', async (ctx) => {
         return; // Stay in awaiting_payout_details stage
       }
     } else if (method === 'bank') {
-      // Check for bank name and at least 8-10 digits for account number
-      const hasDigits = /\d{8,}/.test(input);
-      if (hasDigits && input.length > 10) {
+      const parts = input.split(',').map((p) => p.trim()).filter(Boolean);
+      const accountNumber = (parts[1] || '').replace(/\D/g, '');
+      if (parts.length >= 3 && accountNumber.length >= 8) {
         isValid = true;
-        // Try to parse "Bank, 1234567890, Name"
-        const parts = input.split(',').map((p) => p.trim()).filter(Boolean);
-        parsedDetails = { 
-          bank: parts[0] || 'Unknown',
-          accountNumber: parts[1] || 'Unknown',
-          accountName: parts.slice(2).join(' ') || 'Unknown'
+        parsedDetails = {
+          bank: parts[0],
+          accountNumber,
+          accountName: parts.slice(2).join(' '),
         } satisfies ParsedBankDetails;
       } else {
         ctx.reply("⚠️ Please provide your bank details in this format:\n`Bank Name, Account Number, Account Name`\n\nExample: `GTBank, 0123456789, Adaeze Okafor`");
@@ -652,9 +688,9 @@ bot.on('text', async (ctx) => {
     if (!isValid) return;
 
     if (method === 'bank') {
-      if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== 'NGN') {
+      if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== SWITCH_PAYOUT_CURRENCY) {
         ctx.reply(
-          `Bank payout is currently available only for NGN with a configured Switch integration.\n\n` +
+          `Bank payout is currently available only for ${SWITCH_PAYOUT_CURRENCY} with a configured Switch integration.\n\n` +
             `Please choose another payout method.`,
           payoutMethodKeyboard()
         );
@@ -689,8 +725,10 @@ bot.on('text', async (ctx) => {
         return;
       } catch (error) {
         console.error('Switch payout initiation failed:', error);
+        const providerMessage = error instanceof Error ? error.message : 'Unknown Switch payout error';
         ctx.reply(
           `I could not create the bank payout yet.\n\n` +
+            `${providerMessage}\n\n` +
             `Please check the bank name/account details and try again, or type /cancel to stop.`
         );
         return;
@@ -779,47 +817,54 @@ bot.on('text', async (ctx) => {
   }
 
   await ctx.sendChatAction('typing');
-  const intent = await extractIntent(text);
+  const intent = await extractIntent(text, s.pendingIntentData || {});
   s.language = intent.language;
+  const draft = mergeIntentDraft(s.pendingIntentData, intent);
+  s.pendingIntentData = draft;
 
-  if (!intent.amount) {
-    ctx.reply(intent.greeting + `\n\nI support: ${supportedCurrencyList()}.`);
+  if (!draft.amountUsd) {
+    ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
     return;
   }
-
-  if (intent.amount <= 0 || intent.amount > MAX_USD) {
+  if (draft.amountUsd <= 0 || draft.amountUsd > MAX_USD) {
     ctx.reply(`I can help with amounts between $1 and $${fmt(MAX_USD)}. How much would you like to send?`);
     return;
   }
-
-  const code = (intent.toCurrency || '').toUpperCase();
+  const code = (draft.toCurrency || '').toUpperCase();
   const currency = CURRENCIES[code];
   if (!currency) {
     if (code) {
+      s.pendingIntentData = { ...draft, toCurrency: undefined };
       ctx.reply(
         `I can't send to ${code} just yet. Right now I support:\n\n${supportedCurrencyList()}.\n\n` +
           'Want to send to one of those instead?'
       );
     } else {
-      ctx.reply('Which country is the money going to? For example, "Send 50 dollars to Ghana".');
+      ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
     }
     return;
   }
 
-  if (!intent.recipientName) {
+  if (!draft.recipientName) {
     s.stage = 'awaiting_recipient_name';
-    s.amountUsd = intent.amount;
+    s.amountUsd = draft.amountUsd;
     s.currencyCode = code;
     s.country = currency.country;
-    ctx.reply(
-      intent.greeting ||
-        `Who should receive the $${intent.amount} in ${currency.country}? You can say a name or simple label.`
-    );
+    s.pendingIntentData = { ...draft, toCurrency: code, recipientName: undefined };
+    ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
     return;
   }
 
   // --- Estimate and payment confirmation flow ---
-  await processQuote(ctx, intent.amount, code, intent.recipientName);
+  s.pendingIntentData = undefined;
+  s.stage = 'idle';
+  s.amountUsd = undefined;
+  s.currencyCode = undefined;
+  s.country = undefined;
+  if (intent.greeting && !intent.needsHelp) {
+    await ctx.reply(intent.greeting);
+  }
+  await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
 });
 
 // ---- Reusable Quote & Verification Logic ------------------------------------
@@ -842,6 +887,8 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
   s.amountUsd = undefined;
   s.currencyCode = undefined;
   s.country = undefined;
+  s.pendingIntentData = undefined;
+  s.pendingPaymentData = undefined;
   s.pendingVerificationData = {
     amountUsd: amount,
     toCurrency: code,
@@ -873,8 +920,7 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
 bot.action('confirm_payment', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-
-  const existingReference = s.pendingPaymentData?.paymentReference;
+  const existingReference = s.stage === 'awaiting_payment' ? s.pendingPaymentData?.paymentReference : undefined;
   if (existingReference) {
     let existingPaymentClaim = getClaim(existingReference);
     if (existingPaymentClaim?.status === 'pending' && existingPaymentClaim.expiresAt < Date.now()) {
@@ -973,7 +1019,9 @@ bot.action('change_details', async (ctx) => {
   s.amountUsd = undefined;
   s.currencyCode = undefined;
   s.country = undefined;
+  s.pendingIntentData = undefined;
   s.pendingVerificationData = undefined;
+  s.pendingPaymentData = undefined;
   ctx.reply("No problem. Tell me who you want to send to, how much, and the country.");
 });
 
@@ -1106,6 +1154,7 @@ bot.action('check_payment', async (ctx) => {
 
   const claimCode = generateClaimCode();
   const claimLink = `https://t.me/${ctx.botInfo.username}?start=claim_${claimCode}`;
+  const expectedLocalAmount = data.expectedOut;
   setClaim(claimCode, {
     id: claimCode,
     code: claimCode,
@@ -1117,7 +1166,7 @@ bot.action('check_payment', async (ctx) => {
     sourceTxHash: detectedTxHash,
     currency: data.toCurrency,
     country: data.country,
-    expectedLocalAmount: data.expectedOut,
+    expectedLocalAmount,
     rate: data.rate,
     status: 'funded',
     paymentLink: claimLink,

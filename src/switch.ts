@@ -3,13 +3,16 @@ import { type Claim } from './state';
 const SWITCH_API_URL = process.env.SWITCH_API_URL || 'https://api.onswitch.xyz';
 const SWITCH_SERVICE_KEY = process.env.SWITCH_SERVICE_KEY || '';
 const SWITCH_ASSET = process.env.SWITCH_ASSET || 'base:usdc';
+const SWITCH_COUNTRY = process.env.SWITCH_COUNTRY || 'NG';
+const SWITCH_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
+const SWITCH_CHANNEL = process.env.SWITCH_CHANNEL || 'BANK';
 
 export interface RequirementField {
   path: string;
   regex?: string;
   hint?: string;
   example?: string;
-  option?: Array<{ name: string; code: string }>;
+  option?: Array<{ name: string; code?: string; value?: string }>;
 }
 
 export interface SwitchBeneficiary {
@@ -30,7 +33,7 @@ export interface SwitchOfframpResponse {
       address?: string;
       amount?: number | string;
       asset?: string;
-      note?: string;
+      note?: string | string[];
       expires_at?: string;
     };
     [key: string]: unknown;
@@ -52,6 +55,26 @@ export interface SwitchPayoutOrder {
   depositAmount?: string;
   depositAsset?: string;
   raw: SwitchOfframpResponse;
+}
+
+export interface SwitchInstitution {
+  code: string;
+  name: string;
+  country: string;
+}
+
+interface SwitchInstitutionLookupResponse {
+  data?: {
+    bank_code?: string;
+    account_number?: string;
+    account_name?: string;
+    [key: string]: unknown;
+  };
+}
+
+interface SwitchAsset {
+  id: string;
+  offramp_supported?: boolean;
 }
 
 function requireServiceKey(): string {
@@ -81,15 +104,41 @@ async function switchFetch<T>(path: string, init: RequestInit): Promise<T> {
 
 export async function fetchSwitchRequirements(): Promise<RequirementField[]> {
   const params = new URLSearchParams({
-    country: 'NG',
-    currency: 'NGN',
+    country: SWITCH_COUNTRY,
+    currency: SWITCH_CURRENCY,
     direction: 'OFFRAMP',
-    channel: 'BANK',
+    channel: SWITCH_CHANNEL,
   });
-  const payload = await switchFetch<{ data?: RequirementField[] }>(`/requirement?${params.toString()}`, {
+  const payload = await switchFetch<{ data?: RequirementField[] }>(`/beneficiary/requirement?${params.toString()}`, {
     method: 'GET',
   });
   return payload.data || [];
+}
+
+export async function fetchSwitchInstitutions(): Promise<SwitchInstitution[]> {
+  const params = new URLSearchParams({
+    country: SWITCH_COUNTRY,
+    currency: SWITCH_CURRENCY,
+    channel: SWITCH_CHANNEL,
+  });
+  const payload = await switchFetch<{ data?: SwitchInstitution[] }>(`/institution?${params.toString()}`, {
+    method: 'GET',
+  });
+  return payload.data || [];
+}
+
+export async function ensureSwitchAssetSupported(asset = SWITCH_ASSET): Promise<string> {
+  const payload = await switchFetch<{ data?: SwitchAsset[] }>('/asset', { method: 'GET' });
+  const assets = payload.data || [];
+  const selected = assets.find((item) => item.id?.toLowerCase() === asset.toLowerCase());
+
+  if (!selected) {
+    throw new Error(`SWITCH_ASSET "${asset}" is not available on this Switch account`);
+  }
+  if (!selected.offramp_supported) {
+    throw new Error(`SWITCH_ASSET "${asset}" does not support offramp payouts`);
+  }
+  return selected.id;
 }
 
 function normalizeBankName(name: string): string {
@@ -125,46 +174,106 @@ function bankAliasCode(bank: string): string | undefined {
   return aliases[normalized];
 }
 
-export function resolveBankCode(bank: string, requirements: RequirementField[]): string | undefined {
-  const alias = bankAliasCode(bank);
-  if (alias) return alias;
+function normalizeBankCode(code: string): string {
+  return code.trim().replace(/\s+/g, '');
+}
 
-  const normalized = normalizeBankName(bank);
-  const bankField = requirements.find((field) => field.path === 'bank_code');
+export function resolveBankCode(
+  bank: string,
+  requirements: RequirementField[],
+  institutions: SwitchInstitution[] = [],
+): string | undefined {
+  const trimmed = bank.trim();
+  if (/^\d{3,}$/.test(trimmed)) {
+    return normalizeBankCode(trimmed);
+  }
+
+  const normalized = normalizeBankName(trimmed);
+  const institution = institutions.find((candidate) => {
+    const candidateName = normalizeBankName(candidate.name);
+    return candidateName === normalized || candidateName.includes(normalized) || normalized.includes(candidateName);
+  });
+  if (institution?.code) {
+    return normalizeBankCode(institution.code);
+  }
+
+  const alias = bankAliasCode(trimmed);
+  if (alias) return normalizeBankCode(alias);
+
+  const bankField = requirements.find((field) => field.path === 'bank_code' || field.path.endsWith('.bank_code'));
   const option = bankField?.option?.find((candidate) => {
     const candidateName = normalizeBankName(candidate.name);
     return candidateName === normalized || candidateName.includes(normalized) || normalized.includes(candidateName);
   });
-  return option?.code;
+  const optionCode = option?.code || option?.value;
+  if (optionCode) {
+    return normalizeBankCode(optionCode);
+  }
+  return undefined;
+}
+
+async function lookupSwitchInstitutionAccount(beneficiary: SwitchBeneficiary): Promise<SwitchInstitutionLookupResponse['data']> {
+  const payload = await switchFetch<SwitchInstitutionLookupResponse>('/institution/lookup', {
+    method: 'POST',
+    body: JSON.stringify({
+      country: SWITCH_COUNTRY,
+      beneficiary: {
+        account_number: beneficiary.account_number,
+        bank_code: beneficiary.bank_code,
+      },
+    }),
+  });
+  return payload.data;
 }
 
 export async function initiateSwitchBankPayout(claim: Claim, bankDetails: ParsedBankDetails): Promise<SwitchPayoutOrder> {
-  if (claim.currency !== 'NGN') {
-    throw new Error('Switch bank payouts are currently configured for NGN only');
+  if (claim.currency !== SWITCH_CURRENCY) {
+    throw new Error(`Switch bank payouts are currently configured for ${SWITCH_CURRENCY} only`);
   }
 
-  const requirements = await fetchSwitchRequirements();
-  const bankCode = resolveBankCode(bankDetails.bank, requirements);
+  const accountNumber = bankDetails.accountNumber.replace(/\D/g, '');
+  if (accountNumber.length < 8) {
+    throw new Error('Invalid bank account number format');
+  }
+
+  const [asset, requirements, institutions] = await Promise.all([
+    ensureSwitchAssetSupported(),
+    fetchSwitchRequirements(),
+    fetchSwitchInstitutions(),
+  ]);
+
+  const bankCode = resolveBankCode(bankDetails.bank, requirements, institutions);
   if (!bankCode) {
-    throw new Error(`Unsupported or unknown Nigerian bank: ${bankDetails.bank}`);
+    throw new Error(`Unsupported or unknown bank: ${bankDetails.bank}`);
   }
 
   const beneficiary: SwitchBeneficiary = {
     bank_code: bankCode,
-    account_number: bankDetails.accountNumber,
-    holder_name: bankDetails.accountName,
+    account_number: accountNumber,
+    holder_name: bankDetails.accountName || 'Recipient',
     holder_type: 'INDIVIDUAL',
   };
+
+  const lookup = await lookupSwitchInstitutionAccount(beneficiary).catch(() => undefined);
+  if (lookup?.bank_code) {
+    beneficiary.bank_code = String(lookup.bank_code);
+  }
+  if (lookup?.account_number && String(lookup.account_number) !== accountNumber) {
+    throw new Error('Account lookup mismatch: account number verification failed');
+  }
+  if (lookup?.account_name) {
+    beneficiary.holder_name = String(lookup.account_name);
+  }
 
   const raw = await switchFetch<SwitchOfframpResponse>('/offramp/initiate', {
     method: 'POST',
     body: JSON.stringify({
-      country: 'NG',
-      currency: 'NGN',
+      country: SWITCH_COUNTRY,
+      currency: SWITCH_CURRENCY,
       amount: claim.amountUsd,
-      asset: SWITCH_ASSET,
+      asset,
       narration: `Settley Send payout ${claim.code}`,
-      channel: 'BANK',
+      channel: SWITCH_CHANNEL,
       beneficiary,
     }),
   });
