@@ -194,6 +194,7 @@ export function getPendingClaims(): Claim[] {
 export type Stage =
   | 'idle'
   | 'awaiting_sender_name'
+  | 'awaiting_recipient_name'
   | 'awaiting_verification'
   | 'awaiting_payment'
   | 'awaiting_email_input'

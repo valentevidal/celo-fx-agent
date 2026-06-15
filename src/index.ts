@@ -29,6 +29,8 @@ const LLM_MODEL = process.env.OPENAI_MODEL || 'glm-5.1';
 const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
 const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
+const FX_API_URL = process.env.FX_API_URL || 'https://open.er-api.com/v6/latest/USD';
+const FX_CACHE_MS = Number(process.env.FX_CACHE_MS || 30 * 60 * 1000);
 // Email config (Resend)
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
 const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
@@ -71,6 +73,63 @@ function paymentUrl(code: string, amount: number): string {
 
 function createPaymentReference(): string {
   return `PAY-${randomBytes(8).toString('hex').toUpperCase()}`;
+}
+
+const staticFallbackRates: Record<string, number> = {
+  AUD: 1.42,
+  BRL: 5.08,
+  CAD: 1.4,
+  COP: 3500,
+  EUR: 0.86,
+  GHS: 11.1,
+  KES: 129,
+  MWK: 1735,
+  NAD: 18,
+  NGN: 1360,
+  PHP: 60.8,
+  RWF: 1445,
+  SZL: 18,
+  TZS: 2600,
+  UGX: 3600,
+  XOF: 566,
+  ZAR: 16.2,
+  ZMW: 22.6,
+};
+
+let fxCache: { fetchedAt: number; rates: Record<string, number> } | undefined;
+
+async function getUsdRate(code: string): Promise<{ rate: number; source: string }> {
+  const now = Date.now();
+  if (!fxCache || now - fxCache.fetchedAt > FX_CACHE_MS) {
+    const response = await fetch(FX_API_URL);
+    if (!response.ok) throw new Error(`FX API HTTP ${response.status}`);
+
+    const payload = await response.json() as {
+      result?: string;
+      conversion_rates?: Record<string, number>;
+      rates?: Record<string, number>;
+    };
+    const rates = payload.conversion_rates || payload.rates;
+    if (payload.result && payload.result !== 'success') throw new Error(`FX API result ${payload.result}`);
+    if (!rates || typeof rates !== 'object') throw new Error('FX API response missing rates');
+
+    fxCache = { fetchedAt: now, rates };
+  }
+
+  const rate = fxCache.rates[code];
+  if (!Number.isFinite(rate) || rate <= 0) throw new Error(`FX API missing ${code}`);
+  return { rate, source: 'ExchangeRate-API (https://www.exchangerate-api.com)' };
+}
+
+async function estimateUsdToCurrency(code: string): Promise<{ rate: number; source: string }> {
+  try {
+    return await getUsdRate(code);
+  } catch (error) {
+    console.warn('FX API quote failed, using static fallback:', error);
+    const rate = staticFallbackRates[code];
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error(`No fallback FX rate for ${code}`);
+    return { rate, source: 'fallback estimate' };
+  }
 }
 
 async function sendEmail(to: string, subject: string, text: string): Promise<boolean> {
@@ -398,6 +457,28 @@ bot.on('text', async (ctx) => {
     return;
   }
 
+  // --- Missing recipient continuation ---
+  if (s.stage === 'awaiting_recipient_name' && s.amountUsd && s.currencyCode) {
+    const recipientName = cleanName(text);
+    if (!recipientName) {
+      ctx.reply(
+        "Please send the receiver's name or label.\n\n" +
+        "Example: Ada Okafor"
+      );
+      return;
+    }
+
+    const amount = s.amountUsd;
+    const code = s.currencyCode;
+    s.stage = 'idle';
+    s.amountUsd = undefined;
+    s.currencyCode = undefined;
+    s.country = undefined;
+
+    await processQuote(ctx, amount, code, recipientName);
+    return;
+  }
+
   // --- Estimate confirmation stage ---
   if (s.stage === 'awaiting_verification' && s.pendingVerificationData) {
     ctx.reply(
@@ -563,7 +644,7 @@ bot.on('text', async (ctx) => {
   const intent = await extractIntent(text);
   s.language = intent.language;
 
-  if (intent.needsHelp || !intent.amount || !intent.recipientName) {
+  if (!intent.amount) {
     ctx.reply(intent.greeting + `\n\nI support: ${supportedCurrencyList()}.`);
     return;
   }
@@ -587,6 +668,18 @@ bot.on('text', async (ctx) => {
     return;
   }
 
+  if (!intent.recipientName) {
+    s.stage = 'awaiting_recipient_name';
+    s.amountUsd = intent.amount;
+    s.currencyCode = code;
+    s.country = currency.country;
+    ctx.reply(
+      intent.greeting ||
+        `Who should receive the $${intent.amount} in ${currency.country}?`
+    );
+    return;
+  }
+
   // --- Estimate and payment confirmation flow ---
   await processQuote(ctx, intent.amount, code, intent.recipientName);
 });
@@ -604,26 +697,13 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
 
   await ctx.sendChatAction('typing');
 
-  const fallbackRates: Record<string, number> = {
-    NGN: 1500,
-    GHS: 15,
-    KES: 150,
-    ZAR: 19,
-    XOF: 600,
-    RWF: 1300,
-    UGX: 3800,
-    TZS: 2500,
-    ZMW: 26,
-    BWP: 13.5,
-    MWK: 1700,
-    LSL: 19,
-    SZL: 19,
-    NAD: 19,
-  };
-  const rate = fallbackRates[code] || 100;
+  const { rate, source } = await estimateUsdToCurrency(code);
   const expectedOut = amount * rate;
 
   s.stage = 'awaiting_verification';
+  s.amountUsd = undefined;
+  s.currencyCode = undefined;
+  s.country = undefined;
   s.pendingVerificationData = {
     amountUsd: amount,
     toCurrency: code,
@@ -641,6 +721,7 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
       `You send: $${amount} USDT\n` +
       `They get: ~${fmt(expectedOut)} ${currency.code}\n` +
       `Rate: 1 USD ≈ ${rate.toFixed(rate < 10 ? 4 : 2)} ${currency.code}\n\n` +
+      `Rate source: ${source}. Final payout can move slightly before payment settles.\n\n` +
       `No account number is needed from you. ${recipientName} chooses where the money lands after payment is confirmed.`,
     Markup.inlineKeyboard([
       [Markup.button.callback('Confirm estimate', 'confirm_payment')],
@@ -696,6 +777,9 @@ bot.action('change_details', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
   s.stage = 'idle';
+  s.amountUsd = undefined;
+  s.currencyCode = undefined;
+  s.country = undefined;
   s.pendingVerificationData = undefined;
   ctx.reply("No problem. Tell me who you want to send to, how much, and the country.");
 });
