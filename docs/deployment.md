@@ -50,8 +50,23 @@ Set these on Fly secrets so `/api/admin/users` is protected by HTTP basic auth:
 ADMIN_USERNAME
 ADMIN_PASSWORD
 ```
-Current requested defaults:
-- username: `temisan`
-- password: `settleysend`
+Set your own strong values for both secrets in Fly; do not commit real credentials.
 
 Runtime secrets such as `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`, and `WEBHOOK_SECRET` stay in Fly secrets, not in committed files.
+
+## Switch payout partner secrets (backend)
+To enable live bank payout creation through Onswitch, set these Fly secrets:
+```text
+SWITCH_SERVICE_KEY
+SWITCH_API_URL
+SWITCH_ASSET
+SWITCH_COUNTRY
+SWITCH_CURRENCY
+SWITCH_CHANNEL
+```
+Typical production values are:
+- `SWITCH_API_URL=https://api.onswitch.xyz`
+- `SWITCH_ASSET=base:usdc`
+- `SWITCH_COUNTRY=NG`
+- `SWITCH_CURRENCY=NGN`
+- `SWITCH_CHANNEL=BANK`

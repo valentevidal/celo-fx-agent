@@ -7,150 +7,189 @@
   <link rel="icon" href="data:,">
   <style>
     :root {
-      --ink: #111111;
-      --muted: #6b6b6b;
+      --ink: #0f172a;
+      --muted: #475569;
       --paper: #ffffff;
-      --line: rgba(0,0,0,0.08);
-      --accent: #0f6b4b;
-      --accent-dark: #084b35;
+      --line: #d9e2ec;
+      --accent: #1d4ed8;
+      --accent-dark: #1e40af;
+      --accent-soft: #eff6ff;
+      --warn-bg: #fff7ed;
+      --warn-ink: #9a3412;
       --mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
     }
-
     * { box-sizing: border-box; margin: 0; }
-
     html, body {
       min-height: 100vh;
-      background: var(--paper);
+      background: radial-gradient(120% 120% at 50% -10%, #dbeafe 0%, #f8fbff 40%, #f1f5f9 100%);
       color: var(--ink);
-      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-
     body {
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 40px 20px;
+      padding: 30px 16px;
     }
-
     .card {
-      width: min(460px, 100%);
-      border-radius: 18px;
-      border: 1px solid var(--line);
+      width: min(540px, 100%);
+      border-radius: 20px;
+      border: 1px solid #d8e3f0;
       background: var(--paper);
-      padding: 32px;
+      box-shadow: 0 18px 50px rgba(15, 23, 42, 0.1);
+      padding: 26px;
     }
-
-    h1 {
-      font-size: 18px;
-      font-weight: 800;
-      margin-bottom: 4px;
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
     }
-
+    .logo {
+      font-weight: 850;
+      font-size: 13px;
+      color: var(--accent);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
     .timer {
       font-family: var(--mono);
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 800;
       color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 6px 10px;
     }
-
+    h1 {
+      font-size: 24px;
+      font-weight: 860;
+      margin-bottom: 7px;
+      letter-spacing: -0.01em;
+      line-height: 1.22;
+    }
+    .subhead {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 8px;
+      line-height: 1.45;
+    }
     .amount {
       font-family: var(--mono);
-      font-size: 36px;
+      font-size: 42px;
       font-weight: 900;
       text-align: center;
-      padding: 24px 0;
+      padding: 16px 0 14px;
       color: var(--ink);
+      letter-spacing: -0.02em;
     }
-
+    .compliance-note {
+      margin-bottom: 14px;
+      border: 1px solid #dbe3ee;
+      border-radius: 12px;
+      background: #f8fafc;
+      padding: 11px 12px;
+      font-size: 12px;
+      color: #334155;
+      line-height: 1.45;
+    }
     .section-label {
       font-size: 12px;
-      font-weight: 760;
+      font-weight: 780;
       color: var(--muted);
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      margin-bottom: 10px;
+      letter-spacing: 0.09em;
+      margin-bottom: 9px;
     }
-
     .chain-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-      margin-bottom: 24px;
+      gap: 10px;
+      margin-bottom: 12px;
     }
-
     .chain-opt {
-      padding: 14px;
+      padding: 14px 10px;
       border-radius: 12px;
-      background: #f5f5f5;
+      background: #f8fafc;
       text-align: center;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.15s ease;
-      box-shadow: inset 0 0 0 1px var(--line);
-      border: none;
+      border: 1px solid var(--line);
+      color: var(--ink);
     }
-
     .chain-opt:hover {
-      box-shadow: inset 0 0 0 1.5px var(--accent);
+      border-color: #93c5fd;
+      background: #f8fbff;
     }
-
     .chain-opt.selected {
-      background: rgba(15,107,75,0.08);
-      box-shadow: inset 0 0 0 2px var(--accent);
+      background: var(--accent-soft);
+      border-color: #60a5fa;
       color: var(--accent);
     }
-
-    .chain-opt .chain-name { display: block; font-weight: 800; }
+    .chain-opt .chain-name { display: block; font-weight: 820; }
     .chain-opt .chain-tokens { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
-
+    .network-hint {
+      margin-bottom: 14px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .network-hint.warn {
+      color: var(--warn-ink);
+      background: var(--warn-bg);
+      border-color: #fed7aa;
+    }
     .method-toggle {
       display: flex;
       gap: 8px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
-
     .method-btn {
       flex: 1;
       padding: 12px;
       border-radius: 10px;
-      background: #f5f5f5;
+      background: #f8fafc;
       text-align: center;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.15s ease;
-      box-shadow: inset 0 0 0 1px var(--line);
-      border: none;
+      border: 1px solid var(--line);
+      color: var(--ink);
     }
-
     .method-btn.selected {
-      background: rgba(15,107,75,0.08);
-      box-shadow: inset 0 0 0 2px var(--accent);
+      background: var(--accent-soft);
+      border-color: #60a5fa;
       color: var(--accent);
     }
-
     .deposit-section { display: none; }
     .deposit-section.active { display: block; }
-
     .address-box {
-      padding: 16px;
+      padding: 14px 14px 14px 16px;
       border-radius: 12px;
-      background: #f5f5f5;
+      background: #f8fafc;
+      border: 1px solid var(--line);
       font-family: var(--mono);
       font-size: 13px;
       word-break: break-all;
       line-height: 1.5;
       position: relative;
       margin-bottom: 12px;
+      color: #1e293b;
     }
-
     .copy-btn {
       position: absolute;
-      top: 10px;
-      right: 10px;
-      padding: 6px 12px;
+      top: 9px;
+      right: 9px;
+      padding: 7px 12px;
       border-radius: 8px;
       background: var(--accent);
       color: white;
@@ -159,45 +198,40 @@
       font-weight: 700;
       cursor: pointer;
     }
-
     .copy-btn:hover { background: var(--accent-dark); }
-
     .connect-section { display: none; }
     .connect-section.active { display: block; }
-
     .connect-btn {
       width: 100%;
-      padding: 16px;
+      padding: 15px;
       border-radius: 12px;
       background: var(--accent);
       color: white;
       border: none;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 800;
+      letter-spacing: 0.01em;
       cursor: pointer;
       transition: background 0.15s ease;
     }
-
     .connect-btn:hover { background: var(--accent-dark); }
     .connect-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
     .status {
       text-align: center;
-      padding: 20px 0;
+      padding: 18px 0 8px;
       font-size: 14px;
       color: var(--muted);
+      line-height: 1.45;
     }
-
     .status.success {
-      color: var(--accent);
+      color: #0f766e;
       font-weight: 800;
       font-size: 16px;
     }
-
     .spinner {
       width: 16px;
       height: 16px;
-      border: 2px solid rgba(15,107,75,0.2);
+      border: 2px solid rgba(29, 78, 216, 0.2);
       border-top-color: var(--accent);
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
@@ -205,58 +239,22 @@
       vertical-align: middle;
       margin-right: 6px;
     }
-
     @keyframes spin { to { transform: rotate(360deg); } }
-
-    .header-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-
-    .logo {
-      font-weight: 800;
-      font-size: 15px;
-      color: var(--accent);
-    }
-
     .footer-note {
-      margin-top: 16px;
+      margin-top: 12px;
       text-align: center;
       font-size: 12px;
       color: var(--muted);
+      line-height: 1.55;
     }
-
-    .network-hint {
-      margin-bottom: 14px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      background: #f8f8f8;
-      border: 1px solid var(--line);
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.45;
-    }
-
-    .network-hint.warn {
-      color: #8f3f1f;
-      background: #fff6f2;
-      border-color: rgba(166, 70, 35, 0.25);
-    }
-
     .status a,
     .footer-note a {
       color: var(--accent);
       font-weight: 700;
       text-decoration: none;
     }
-
     .status a:hover,
-    .footer-note a:hover {
-      text-decoration: underline;
-    }
-
+    .footer-note a:hover { text-decoration: underline; }
     .method-btn:disabled,
     .copy-btn:disabled {
       opacity: 0.45;
@@ -271,7 +269,11 @@
       <span class="timer" id="timer">5:00</span>
     </div>
     <h1>Complete your payment</h1>
+    <p class="subhead">Use this secure payment page to fund the transfer and unlock the receiver claim code.</p>
     <div class="amount" id="amountDisplay">$50 USDT</div>
+    <div class="compliance-note">
+      Send the exact requested amount. If you send less or more than the stated amount, automatic confirmation may fail and manual support may be required.
+    </div>
 
     <div class="section-label">Select network</div>
     <div class="chain-grid" id="chainGrid">
@@ -293,32 +295,32 @@
       </button>
     </div>
     <div class="network-hint" id="networkHint">
-      Send only the exact amount and token shown on this page. Wrong network or wrong token can delay confirmation.
+      Pay on the selected network only. Send exactly the required amount in a supported stablecoin.
     </div>
 
     <div class="section-label">Payment method</div>
     <div class="method-toggle">
-      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
+      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet (optional)</button>
       <button class="method-btn selected" id="methodAddress" onclick="showMethod('address')">Send to address</button>
     </div>
 
     <div class="connect-section" id="connectSection">
-      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect Wallet</button>
+      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect EVM wallet</button>
       <div class="status" id="connectStatus"></div>
     </div>
 
     <div class="deposit-section active" id="depositSection">
-      <div class="section-label">Send to this address</div>
+      <div class="section-label">Deposit address</div>
       <div class="address-box" id="addressBox">
         <button class="copy-btn" onclick="copyAddress()">Copy</button>
         <span id="addressText">Loading…</span>
       </div>
-      <div class="status" id="depositStatus"><span class="spinner"></span> Waiting for payment…</div>
+      <div class="status" id="depositStatus"><span class="spinner"></span> Waiting for payment confirmation…</div>
     </div>
 
     <div class="footer-note">
-      Payment expires in 5 minutes.<br>
-      Only send the exact amount shown above.<br>
+      Payment link expires in 5 minutes.<br>
+      Connect wallet only verifies wallet access and network; it does not auto-send funds.<br>
       Need help? <a id="telegramHelpLink" href="https://t.me/FxCeloBot?start=send">Return to Telegram</a>
     </div>
   </div>
@@ -418,7 +420,7 @@
 
       if (supported) {
         networkHint.classList.remove('warn');
-        networkHint.textContent = `Pay on ${chain.name} only. Send exactly $${amount} in supported stablecoins to avoid delays.`;
+        networkHint.textContent = `Use ${chain.name}. Send exactly $${amount} in a supported stablecoin to this address.`;
         if (!document.getElementById('methodAddress').classList.contains('selected')) {
           showMethod('address');
         }
@@ -452,11 +454,11 @@
         return;
       }
       connectBtn.disabled = true;
-      connectStatus.textContent = 'Connecting…';
+      connectStatus.textContent = 'Connecting wallet…';
 
       try {
         if (!window.ethereum) {
-          connectStatus.textContent = 'Please install MetaMask or another EVM wallet.';
+          connectStatus.textContent = 'Install MetaMask or another EVM wallet to connect.';
           connectBtn.disabled = false;
           return;
         }
@@ -470,7 +472,7 @@
           });
         } catch (switchErr) {
           if (switchErr.code === 4902) {
-            connectStatus.textContent = 'Please add ' + chain.name + ' to your wallet.';
+            connectStatus.textContent = `Please add ${chain.name} to your wallet first.`;
             connectBtn.disabled = false;
             return;
           }
@@ -478,8 +480,7 @@
         }
 
         const accounts = await window.ethereum.request({ method: 'eth_accounts' });
-        connectStatus.textContent = 'Connected: ' + accounts[0].slice(0, 6) + '…' + accounts[0].slice(-4);
-        connectStatus.innerHTML = '<span class="spinner"></span> Waiting for payment…';
+        connectStatus.innerHTML = `Wallet connected: ${accounts[0].slice(0, 6)}…${accounts[0].slice(-4)}<br>Now send the exact amount manually to the deposit address.`;
       } catch (err) {
         connectStatus.textContent = 'Connection failed: ' + (err.message || err);
         connectBtn.disabled = false;
@@ -505,7 +506,7 @@
         if (data.status === 'funded' || data.status === 'settled') {
           clearInterval(pollInterval);
           depositStatus.className = 'status success';
-          depositStatus.innerHTML = '✅ Payment confirmed! Return to Telegram so Settley Send can generate the claim code.';
+          depositStatus.innerHTML = '✅ Payment confirmed. Return to Telegram so Settley Send can generate the claim code.';
         } else if (data.status === 'expired') {
           showExpiredState();
         }

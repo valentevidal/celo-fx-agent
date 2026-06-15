@@ -82,9 +82,12 @@ Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and
 | `PAY_API_BASE_URL` | optional absolute backend API URL embedded in pay links (recommended when frontend is on Cloudflare and backend is on Fly) |
 | `API_CORS_ORIGIN` | allowed origin for cross-origin `/api/status` requests (set to `*` or your frontend origin) |
 | `FX_API_URL` | optional no-key FX quote endpoint override; defaults to ExchangeRate-API open access |
-| `SWITCH_SERVICE_KEY` | Switch service key for NGN bank payout initiation; store as a secret, never commit it |
+| `SWITCH_SERVICE_KEY` | Switch service key for bank payout initiation; store as a secret, never commit it |
 | `SWITCH_API_URL` | Switch API base URL; defaults to `https://api.onswitch.xyz` |
-| `SWITCH_ASSET` | stablecoin asset sent to Switch deposit addresses; defaults to `base:usdc` |
+| `SWITCH_ASSET` | stablecoin asset id used for payout initiation; validated at runtime via `GET /asset` |
+| `SWITCH_COUNTRY` | payout country code for Switch bank payouts; defaults to `NG` |
+| `SWITCH_CURRENCY` | payout currency code for Switch bank payouts; defaults to `NGN` |
+| `SWITCH_CHANNEL` | settlement channel for Switch payouts (e.g. `BANK`); defaults to `BANK` |
 
 ### Live-testing the swap
 Open the generated `DAPP_URL?...` link inside **MiniPay** (or any Celo wallet browser) on an account holding cUSD. Quoting and the full bot flow work today without funds; only the final on-chain swap needs a funded wallet.
