@@ -4,6 +4,7 @@ import * as dotenv from 'dotenv';
 import { CURRENCIES, supportedCurrencyList } from './mento';
 import { chainLabel } from './chains';
 import { scanAllChains } from './watcher';
+import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';
 import { 
   getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
   updateClaimStatus, getPendingClaims, type PayoutMethod, type ClaimStatus 
@@ -570,7 +571,7 @@ bot.on('text', async (ctx) => {
           bank: parts[0] || 'Unknown',
           accountNumber: parts[1] || 'Unknown',
           accountName: parts.slice(2).join(' ') || 'Unknown'
-        };
+        } satisfies ParsedBankDetails;
       } else {
         ctx.reply("⚠️ Please provide your bank details in this format:\n`Bank Name, Account Number, Account Name`\n\nExample: `GTBank, 0123456789, Adaeze Okafor`");
         return;
@@ -591,12 +592,44 @@ bot.on('text', async (ctx) => {
 
     if (!isValid) return;
 
-    // --- PAYOUT EXECUTION HOOK ---
-    // TODO: Call real payout provider API here.
-    // - For 'wallet': Trigger wallet payout from the funded claim.
-    // - For 'bank'/'airtime': Call Flutterwave/Paystack/Chipper Cash API to disburse funds.
-    // For now, we simulate successful payout execution.
-    
+    if (method === 'bank' && claim.currency === 'NGN' && process.env.SWITCH_SERVICE_KEY) {
+      try {
+        const payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails as ParsedBankDetails);
+        updateClaimStatus(s.pendingClaimCode, 'paying', {
+          payoutMethod: method,
+          payoutDetails: {
+            ...parsedDetails,
+            provider: payoutOrder.provider,
+            providerStatus: payoutOrder.status,
+            providerReference: payoutOrder.reference || '',
+            depositAddress: payoutOrder.depositAddress || '',
+            depositAmount: payoutOrder.depositAmount || '',
+            depositAsset: payoutOrder.depositAsset || '',
+          },
+        });
+
+        s.stage = 'idle';
+        s.pendingClaimCode = undefined;
+        s.payoutMethod = undefined;
+
+        ctx.reply(
+          `✅ **Payout order created.**\n\n` +
+            `$${claim.amountUsd} → ~${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency}\n` +
+            `${parsedDetails.bank} · ${parsedDetails.accountName} · ****${parsedDetails.accountNumber.slice(-4)}\n\n` +
+            `Status: awaiting provider settlement`
+        );
+        return;
+      } catch (error) {
+        console.error('Switch payout initiation failed:', error);
+        ctx.reply(
+          `I could not create the bank payout yet.\n\n` +
+            `Please check the bank name/account details and try again, or type /cancel to stop.`
+        );
+        return;
+      }
+    }
+
+    // Demo fallback for payout methods that are not connected to a live provider.
     updateClaimStatus(s.pendingClaimCode, 'settled', {
       payoutMethod: method,
       payoutDetails: parsedDetails
@@ -616,10 +649,10 @@ bot.on('text', async (ctx) => {
             : `Wallet payout to ${text.trim().slice(0, 10)}...`;
 
     ctx.reply(
-      `✅ **Paid!**\n\n` +
+      `✅ **Demo payout recorded.**\n\n` +
         `$${claim.amountUsd} → ~${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency}\n` +
         `${payoutLine}\n` +
-        `Payout confirmed by provider`
+        `Connect a payout provider before using this in production.`
     );
     return;
   }
