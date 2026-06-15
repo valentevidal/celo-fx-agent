@@ -566,7 +566,7 @@ async function processClaim(ctx: any, code: string) {
       `You get: ~${fmt(estimatedLocal)} ${claim.currency}\n` +
       rateLine +
       `Status: Ready to claim\n\n` +
-      `If any extra verification is needed, I will ask you here before payout. Wallet payouts are sent by Settley Send, so the receiver does not need gas to receive.\n\n` +
+      `Choose where the money should land. For wallet payouts, Settley Send sends the token from its settlement wallet, so you do not need gas to receive.\n\n` +
       `How would you like to receive your funds?`,
     payoutMethodKeyboard()
   );
