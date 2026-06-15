@@ -1,8 +1,7 @@
 import { Telegraf, Markup } from 'telegraf';
 import { randomBytes } from 'crypto';
-import { parseUnits, formatUnits } from 'viem';
 import * as dotenv from 'dotenv';
-import { quote, applySlippage, TOKENS, CURRENCIES, supportedCurrencyList } from './mento';
+import { applySlippage, TOKENS, CURRENCIES, supportedCurrencyList } from './mento';
 import { type ChainId, getEvmChain, solanaChain, chainLabel } from './chains';
 import { scanAllChains } from './watcher';
 import { 
@@ -629,7 +628,7 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // --- Live Mento quote & Verification Flow ---
+  // --- LLM-driven Estimate & Verification Flow ---
   await processQuote(ctx, intent.amount, code);
 });
 
@@ -644,53 +643,80 @@ async function processQuote(ctx: any, amount: number, code: string) {
     return;
   }
 
-  await ctx.reply(`Checking the best rate for ${currency.country}…`);
-  let expectedOut = 0;
-  let rate = 0;
-  let isFallback = false;
+  await ctx.sendChatAction('typing');
+
+  // Simple, reliable local rate map for estimates (no blocking on-chain calls)
+  const fallbackRates: Record<string, number> = {
+    'NGN': 1500, 'GHS': 15, 'KES': 150, 'ZAR': 19,
+    'XOF': 600, 'RWF': 1300, 'UGX': 3800, 'TZS': 2500,
+    'ZMW': 26, 'BWP': 13.5, 'MWK': 1700, 'LSL': 19, 'SZL': 19, 'NAD': 19
+  };
+  const rate = fallbackRates[code] || 100;
+  const expectedOut = amount * rate;
 
   try {
-    const amountIn = parseUnits(amount.toString(), TOKENS.cUSD.decimals);
-    const q = await quote(amountIn, code);
-    expectedOut = Number(formatUnits(q.amountOut, currency.decimals));
-    rate = q.rate;
-  } catch (error: any) {
-    console.warn('Live quote failed, using fallback rate:', error.message);
-    isFallback = true;
-    // Fallback rates to prevent blocking the user at the collection stage
-    const fallbackRates: Record<string, number> = {
-      'NGN': 1500, 'GHS': 15, 'KES': 150, 'ZAR': 19,
-      'XOF': 600, 'RWF': 1300, 'UGX': 3800, 'TZS': 2500,
-      'ZMW': 26, 'BWP': 13.5, 'MWK': 1700, 'LSL': 19, 'SZL': 19, 'NAD': 19
+    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${LLM_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: LLM_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: `You are a warm, patient, and highly accessible remittance assistant for SettleySend. 
+Your users may not be tech-savvy, so avoid jargon. Speak like a helpful, friendly human.
+
+The user wants to send $${amount} USD to ${currency.country} (${currency.code}).
+The current estimated rate is 1 USD = ${rate} ${currency.code}.
+They will receive approximately ${fmt(expectedOut)} ${currency.code}.
+
+Your task:
+1. Confirm the estimate warmly and clearly.
+2. Naturally ask them to confirm who is receiving the money and why.
+3. Give a simple example of how to reply (e.g., "Ada Okafor, mother, family support").
+4. Keep it under 3-4 short sentences. Do not mention "on-chain", "Mento", or technical terms.
+5. Respond in the user's language if known, otherwise English.`,
+          },
+        ],
+      }),
+    });
+    const data = await response.json();
+    const conversationalReply = data.choices?.[0]?.message?.content || 
+      `Great! For $${amount}, they will receive approximately ${fmt(expectedOut)} ${currency.code} (Rate: 1 USD ≈ ${rate} ${currency.code}).\n\nBefore we proceed, who is receiving this money and what is it for?\n(Example: Ada Okafor, mother, family support)`;
+
+    // Transition to verification stage
+    s.stage = 'awaiting_verification';
+    s.pendingVerificationData = {
+      amountUsd: amount,
+      toCurrency: code,
+      country: currency.country,
+      expectedOut,
+      rate,
+      senderName: s.senderName,
     };
-    rate = fallbackRates[code] || 100; // Safe default
-    expectedOut = amount * rate;
+
+    ctx.reply(conversationalReply);
+  } catch (error: any) {
+    console.error('LLM estimate error:', error);
+    // Fallback to a simple, warm message if LLM fails
+    s.stage = 'awaiting_verification';
+    s.pendingVerificationData = {
+      amountUsd: amount,
+      toCurrency: code,
+      country: currency.country,
+      expectedOut,
+      rate,
+      senderName: s.senderName,
+    };
+    ctx.reply(
+      `Great! For $${amount}, they will receive approximately ${fmt(expectedOut)} ${currency.code} (Rate: 1 USD ≈ ${rate} ${currency.code}).\n\n` +
+      `Before we proceed, who is receiving this money and what is it for?\n` +
+      `Example: Ada Okafor, mother, family support`
+    );
   }
-
-  // Transition to verification stage REGARDLESS of whether quote succeeded or fell back
-  s.stage = 'awaiting_verification';
-  s.pendingVerificationData = {
-    amountUsd: amount,
-    toCurrency: code,
-    country: currency.country,
-    expectedOut,
-    rate,
-    senderName: s.senderName,
-  };
-
-  const rateNote = isFallback 
-    ? "\n\n*(Note: This is an estimated rate. The final amount will be confirmed at the time of payment.)*" 
-    : "";
-
-  ctx.reply(
-    `Here is the estimate for ${currency.country}:${rateNote}\n\n` +
-    `You send: $${amount} USDT\n` +
-    `They get: ~${fmt(expectedOut)} ${currency.code}\n` +
-    `Rate: 1 USD ≈ ${rate.toFixed(rate < 10 ? 4 : 2)} ${currency.code}\n\n` +
-    `Before payment, please confirm who is receiving the money and why.\n\n` +
-    `Just reply with: Recipient name, relationship, purpose\n` +
-    `Example: Ada Okafor, mother, family support`
-  );
 }
 
 // ---- Verification & Recovery Handlers ---------------------------------------
