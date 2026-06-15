@@ -283,13 +283,14 @@
 
     .hero {
       display: grid;
-      grid-template-columns: minmax(0, 1.02fr) minmax(320px, 0.78fr);
+      grid-template-columns: minmax(0, 1.24fr) minmax(360px, 0.96fr);
       align-items: center;
-      gap: 56px;
+      gap: 34px;
       padding: 48px 0 72px;
     }
 
     .hero-copy {
+      max-width: 760px;
       animation: fade-up var(--dur-med) var(--ease-out) 0.1s both;
     }
 
@@ -316,19 +317,28 @@
     }
 
     h1 {
-      max-width: 840px;
+      max-width: 760px;
       margin: 24px 0 0;
       font-family: var(--font-display);
-      font-size: clamp(52px, 8vw, 112px);
-      line-height: 0.91;
+      font-size: clamp(48px, 6.8vw, 94px);
+      line-height: 0.97;
       letter-spacing: 0;
-      text-wrap: balance;
-      overflow-wrap: anywhere;
+      text-wrap: pretty;
+      overflow-wrap: normal;
+    }
+
+    .hero-headline-main,
+    .hero-headline-sub {
+      display: block;
+    }
+
+    .hero-headline-main {
+      white-space: nowrap;
     }
 
     .lead {
-      max-width: 650px;
-      margin: 26px 0 0;
+      max-width: 690px;
+      margin: 20px 0 0;
       color: var(--color-muted);
       font-size: clamp(18px, 2vw, 22px);
       line-height: 1.52;
@@ -409,6 +419,9 @@
 
     .transfer-board {
       position: relative;
+      width: 100%;
+      max-width: 560px;
+      justify-self: end;
       animation: fade-up var(--dur-med) var(--ease-out) 0.25s both;
     }
 
@@ -1311,6 +1324,21 @@
 
       .hero {
         padding: 32px 0 56px;
+        gap: 26px;
+      }
+
+      h1 {
+        font-size: clamp(44px, 10vw, 72px);
+        line-height: 1.01;
+      }
+
+      .hero-copy {
+        max-width: none;
+      }
+
+      .transfer-board {
+        max-width: none;
+        justify-self: stretch;
       }
 
       .rails {
@@ -1371,6 +1399,11 @@
 
       h1 {
         font-size: clamp(46px, 16vw, 68px);
+        line-height: 1.04;
+      }
+
+      .hero-headline-main {
+        white-space: normal;
       }
 
       .hero {
@@ -1449,7 +1482,10 @@
 
     <section class="shell hero">
       <div class="hero-copy">
-        <h1>Send funds. They choose how they’re paid.</h1>
+        <h1>
+          <span class="hero-headline-main">Send funds.</span>
+          <span class="hero-headline-sub">They choose how they’re paid.</span>
+        </h1>
         <p class="lead">
           Send USDT or USDC in Telegram with a clear quote before payment. Recipients can claim to bank or wallet today, with airtime and card rails rolling out next.
         </p>
