@@ -9,7 +9,9 @@
     "dev": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx watch src/index.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "serve": "npx --yes serve public -l 8080"
+    "serve": "npx --yes serve public -l 8080",
+    "cf:deploy": "npx --yes wrangler@latest pages deploy public --project-name settleysend",
+    "cf:deploy:prod": "npx --yes wrangler@latest pages deploy public --project-name settleysend --branch main"
   },
   "keywords": [],
   "author": "",

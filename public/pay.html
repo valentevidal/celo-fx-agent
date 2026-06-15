@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SettleySend — Complete your payment</title>
+  <title>Settley Send — Complete your payment</title>
   <link rel="icon" href="data:,">
   <style>
     :root {
@@ -227,12 +227,47 @@
       font-size: 12px;
       color: var(--muted);
     }
+
+    .network-hint {
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #f8f8f8;
+      border: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .network-hint.warn {
+      color: #8f3f1f;
+      background: #fff6f2;
+      border-color: rgba(166, 70, 35, 0.25);
+    }
+
+    .status a,
+    .footer-note a {
+      color: var(--accent);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .status a:hover,
+    .footer-note a:hover {
+      text-decoration: underline;
+    }
+
+    .method-btn:disabled,
+    .copy-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="header-row">
-      <span class="logo">SettleySend</span>
+      <span class="logo">Settley Send</span>
       <span class="timer" id="timer">5:00</span>
     </div>
     <h1>Complete your payment</h1>
@@ -257,6 +292,9 @@
         <span class="chain-tokens">USDT · USDC</span>
       </button>
     </div>
+    <div class="network-hint" id="networkHint">
+      Send only the exact amount and token shown on this page. Wrong network or wrong token can delay confirmation.
+    </div>
 
     <div class="section-label">Payment method</div>
     <div class="method-toggle">
@@ -280,7 +318,8 @@
 
     <div class="footer-note">
       Payment expires in 5 minutes.<br>
-      Only send the exact amount shown above.
+      Only send the exact amount shown above.<br>
+      Need help? <a id="telegramHelpLink" href="https://t.me/FxCeloBot?start=send">Return to Telegram</a>
     </div>
   </div>
 
@@ -288,32 +327,66 @@
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code') || '';
     const amount = Number(params.get('amount') || '50');
+    const botUsername = params.get('bot') || 'FxCeloBot';
+    const networkHint = document.getElementById('networkHint');
+    const timerEl = document.getElementById('timer');
+    const depositStatus = document.getElementById('depositStatus');
+    const connectStatus = document.getElementById('connectStatus');
+    const connectBtn = document.getElementById('connectBtn');
+    const copyBtn = document.querySelector('.copy-btn');
+    const helpLink = document.getElementById('telegramHelpLink');
+    const amountDisplay = document.getElementById('amountDisplay');
+    const addressText = document.getElementById('addressText');
 
-    document.getElementById('amountDisplay').textContent = '$' + amount + ' USDT';
+    const telegramStartLink = `https://t.me/${botUsername}?start=send`;
+    helpLink.href = telegramStartLink;
+    amountDisplay.textContent = '$' + amount + ' USDT';
+
+    function normalizeBase(url) {
+      return url.endsWith('/') ? url.slice(0, -1) : url;
+    }
+
+    function resolveApiBase() {
+      const fromQuery = params.get('api');
+      if (fromQuery) return normalizeBase(fromQuery);
+      const host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
+      if (host.endsWith('pages.dev') || host.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
+      return window.location.origin;
+    }
+
+    const apiBase = resolveApiBase();
 
     const CHAINS = {
       celo: {
         chainId: 42220,
         name: 'Celo',
         escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
+        supported: true,
       },
       arbitrum: {
         chainId: 42161,
         name: 'Arbitrum',
         escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
+        supported: true,
       },
       base: {
         chainId: 8453,
         name: 'Base',
         escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
+        supported: true,
       },
       solana: {
         name: 'Solana',
         escrow: '',
+        supported: false,
       },
     };
 
     let selectedChain = 'celo';
+    let pollInterval;
+    let hasReportedApiError = false;
+    let expiresAt = Date.now() + 5 * 60 * 1000;
 
     document.querySelectorAll('.chain-opt').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -324,14 +397,49 @@
       });
     });
 
+    function showExpiredState() {
+      clearInterval(pollInterval);
+      timerEl.textContent = 'Expired';
+      depositStatus.className = 'status';
+      depositStatus.innerHTML = `Payment link expired. <a href="${telegramStartLink}">Request a new transfer link</a>.`;
+      connectStatus.textContent = 'This payment link has expired.';
+      connectBtn.disabled = true;
+      copyBtn.disabled = true;
+    }
+
     function updateAddress() {
       const chain = CHAINS[selectedChain];
-      document.getElementById('addressText').textContent = chain.escrow || 'Not configured';
+      const supported = Boolean(chain.supported);
+      addressText.textContent = chain.escrow || 'Not configured';
+      connectBtn.disabled = !supported;
+      copyBtn.disabled = !supported || !chain.escrow;
+      document.getElementById('methodConnect').disabled = !supported;
+      document.getElementById('methodAddress').disabled = !supported;
+
+      if (supported) {
+        networkHint.classList.remove('warn');
+        networkHint.textContent = `Pay on ${chain.name} only. Send exactly $${amount} in supported stablecoins to avoid delays.`;
+        if (!document.getElementById('methodAddress').classList.contains('selected')) {
+          showMethod('address');
+        }
+        return;
+      }
+
+      networkHint.classList.add('warn');
+      networkHint.textContent = `${chain.name} deposits are not enabled yet in this environment. Choose Celo, Arbitrum, or Base.`;
+      showMethod('address');
+      connectStatus.textContent = '';
+      depositStatus.className = 'status';
+      depositStatus.textContent = `${chain.name} payments are coming soon.`;
     }
 
     updateAddress();
 
     function showMethod(method) {
+      const chain = CHAINS[selectedChain];
+      if (!chain.supported) {
+        return;
+      }
       document.getElementById('methodConnect').classList.toggle('selected', method === 'connect');
       document.getElementById('methodAddress').classList.toggle('selected', method === 'address');
       document.getElementById('connectSection').classList.toggle('active', method === 'connect');
@@ -339,32 +447,20 @@
     }
 
     async function connectWallet() {
-      const btn = document.getElementById('connectBtn');
-      const status = document.getElementById('connectStatus');
-      btn.disabled = true;
-      status.textContent = 'Connecting…';
+      const chain = CHAINS[selectedChain];
+      if (!chain.supported) {
+        return;
+      }
+      connectBtn.disabled = true;
+      connectStatus.textContent = 'Connecting…';
 
       try {
-        if (selectedChain === 'solana') {
-          const provider = window.solana || window.phantom?.solana;
-          if (!provider) {
-            status.textContent = 'Please install Phantom or Solflare wallet.';
-            btn.disabled = false;
-            return;
-          }
-          const resp = await provider.connect();
-          status.textContent = 'Connected: ' + resp.publicKey.toString().slice(0, 8) + '…';
-          status.innerHTML = '<span class="spinner"></span> Waiting for payment…';
-          return;
-        }
-
         if (!window.ethereum) {
-          status.textContent = 'Please install MetaMask or another EVM wallet.';
-          btn.disabled = false;
+          connectStatus.textContent = 'Please install MetaMask or another EVM wallet.';
+          connectBtn.disabled = false;
           return;
         }
 
-        const chain = CHAINS[selectedChain];
         await window.ethereum.request({ method: 'eth_requestAccounts' });
 
         try {
@@ -374,55 +470,56 @@
           });
         } catch (switchErr) {
           if (switchErr.code === 4902) {
-            status.textContent = 'Please add ' + chain.name + ' to your wallet.';
-            btn.disabled = false;
+            connectStatus.textContent = 'Please add ' + chain.name + ' to your wallet.';
+            connectBtn.disabled = false;
             return;
           }
           throw switchErr;
         }
 
         const accounts = await window.ethereum.request({ method: 'eth_accounts' });
-        status.textContent = 'Connected: ' + accounts[0].slice(0, 6) + '…' + accounts[0].slice(-4);
-        status.innerHTML = '<span class="spinner"></span> Waiting for payment…';
+        connectStatus.textContent = 'Connected: ' + accounts[0].slice(0, 6) + '…' + accounts[0].slice(-4);
+        connectStatus.innerHTML = '<span class="spinner"></span> Waiting for payment…';
       } catch (err) {
-        status.textContent = 'Connection failed: ' + (err.message || err);
-        btn.disabled = false;
+        connectStatus.textContent = 'Connection failed: ' + (err.message || err);
+        connectBtn.disabled = false;
       }
     }
 
     function copyAddress() {
-      const addr = document.getElementById('addressText').textContent;
+      const addr = addressText.textContent;
+      if (!addr || addr === 'Not configured') return;
       navigator.clipboard.writeText(addr).then(() => {
-        document.querySelector('.copy-btn').textContent = 'Copied!';
-        setTimeout(() => { document.querySelector('.copy-btn').textContent = 'Copy'; }, 2000);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
       });
     }
 
-    let expiresAt = Date.now() + 5 * 60 * 1000;
-    const timerEl = document.getElementById('timer');
-    const depositStatus = document.getElementById('depositStatus');
-
-    // Poll backend for payment status
-    let pollInterval = setInterval(async () => {
+    async function pollPaymentStatus() {
       if (!code) return;
       try {
-        const res = await fetch(`/api/status?code=${encodeURIComponent(code)}`);
+        const res = await fetch(`${apiBase}/api/status?code=${encodeURIComponent(code)}`);
         if (!res.ok) return;
         const data = await res.json();
-        
+
         if (data.status === 'funded' || data.status === 'settled') {
           clearInterval(pollInterval);
           depositStatus.className = 'status success';
-          depositStatus.innerHTML = '✅ Payment confirmed! Notify the sender in Telegram.';
+          depositStatus.innerHTML = '✅ Payment confirmed! Return to Telegram so Settley Send can generate the claim code.';
         } else if (data.status === 'expired') {
-          clearInterval(pollInterval);
-          depositStatus.className = 'status';
-          depositStatus.textContent = 'Payment link expired. Please request a new one.';
+          showExpiredState();
         }
       } catch (err) {
-        // Ignore network errors during polling
+        if (!hasReportedApiError) {
+          hasReportedApiError = true;
+          depositStatus.className = 'status';
+          depositStatus.innerHTML = `Waiting for payment… If this takes too long, <a href="${telegramStartLink}">return to Telegram</a>.`;
+        }
       }
-    }, 5000); // Poll every 5 seconds
+    }
+
+    pollInterval = setInterval(pollPaymentStatus, 5000);
+    pollPaymentStatus();
 
     setInterval(() => {
       const remaining = Math.max(0, expiresAt - Date.now());
@@ -431,10 +528,7 @@
       timerEl.textContent = m + ':' + s.toString().padStart(2, '0');
 
       if (remaining <= 0) {
-        clearInterval(pollInterval);
-        timerEl.textContent = 'Expired';
-        depositStatus.className = 'status';
-        depositStatus.textContent = 'Payment link expired. Please request a new one.';
+        showExpiredState();
       }
     }, 1000);
   </script>

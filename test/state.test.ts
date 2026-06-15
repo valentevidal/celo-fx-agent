@@ -13,6 +13,82 @@ test.after(() => {
   rmSync(dbDir, { recursive: true, force: true });
 });
 
+test('prevents reusing a source transaction hash across different claims', async () => {
+  const { setClaim, markClaimFundedFromPending, getClaimBySourceTxHash } = await import('../src/state');
+  const now = Date.now();
+
+  setClaim('PAY-A', {
+    id: 'PAY-A',
+    code: 'PAY-A',
+    senderChatId: 1,
+    amountUsd: 50,
+    sourceChain: 'celo',
+    sourceToken: 'USDT',
+    sourceTxHash: '',
+    currency: 'NGN',
+    country: 'Nigeria',
+    status: 'pending',
+    paymentLink: 'https://example.com/pay-a',
+    createdAt: now,
+    expiresAt: now + 60_000,
+  });
+
+  setClaim('PAY-B', {
+    id: 'PAY-B',
+    code: 'PAY-B',
+    senderChatId: 2,
+    amountUsd: 50,
+    sourceChain: 'celo',
+    sourceToken: 'USDT',
+    sourceTxHash: '',
+    currency: 'NGN',
+    country: 'Nigeria',
+    status: 'pending',
+    paymentLink: 'https://example.com/pay-b',
+    createdAt: now,
+    expiresAt: now + 60_000,
+  });
+
+  const first = markClaimFundedFromPending('PAY-A', 'celo', 'USDT', '0xabc123');
+  const second = markClaimFundedFromPending('PAY-B', 'celo', 'USDT', '0xabc123');
+
+  assert.equal(first, true);
+  assert.equal(second, false);
+  assert.equal(getClaimBySourceTxHash('0xabc123')?.code, 'PAY-A');
+});
+
+test('locks wallet payout only once from funded status', async () => {
+  const { setClaim, lockClaimForPayout, getClaim } = await import('../src/state');
+  const now = Date.now();
+
+  setClaim('STL-LOCKCHECK01', {
+    id: 'STL-LOCKCHECK01',
+    code: 'STL-LOCKCHECK01',
+    senderChatId: 3,
+    amountUsd: 75,
+    sourceChain: 'celo',
+    sourceToken: 'USDT',
+    sourceTxHash: '0xlocktx',
+    currency: 'NGN',
+    country: 'Nigeria',
+    status: 'funded',
+    paymentLink: 'https://example.com/claim-lock',
+    createdAt: now,
+    expiresAt: now + 60_000,
+  });
+
+  const first = lockClaimForPayout('STL-LOCKCHECK01', 'wallet', {
+    address: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+  });
+  const second = lockClaimForPayout('STL-LOCKCHECK01', 'wallet', {
+    address: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+  });
+
+  assert.equal(first, true);
+  assert.equal(second, false);
+  assert.equal(getClaim('STL-LOCKCHECK01')?.status, 'paying');
+});
+
 test('persists sender verification and pending payment data before a claim exists', async () => {
   const { getSession, getClaim } = await import('../src/state');
   const chatId = 901001;
@@ -67,4 +143,10 @@ test('persists partial sender intent while waiting for recipient name', async ()
   assert.equal(reloaded.amountUsd, 50);
   assert.equal(reloaded.currencyCode, 'NGN');
   assert.equal(reloaded.country, 'Nigeria');
+});
+
+test('generates high-entropy claim codes in STL-<12 hex> format', async () => {
+  const { generateClaimCode } = await import('../src/state');
+  const code = generateClaimCode();
+  assert.match(code, /^STL-[A-F0-9]{12}$/);
 });
