@@ -389,6 +389,9 @@
         throw new Error('Invalid amount format');
       }
       const [wholePart, fractionPart = ''] = normalized.split('.');
+      if (fractionPart.length > decimals) {
+        throw new Error(`Amount supports up to ${decimals} decimal places`);
+      }
       const paddedFraction = (fractionPart + '0'.repeat(decimals)).slice(0, decimals);
       const whole = BigInt(wholePart || '0');
       const fraction = BigInt(paddedFraction || '0');

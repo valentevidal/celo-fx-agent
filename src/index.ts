@@ -846,6 +846,11 @@ bot.on('text', async (ctx) => {
   }
 
   if (!draft.recipientName) {
+    s.stage = 'awaiting_recipient_name';
+    s.amountUsd = draft.amountUsd;
+    s.currencyCode = code;
+    s.country = currency.country;
+    s.pendingIntentData = { ...draft, toCurrency: code, recipientName: undefined };
     ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
     return;
   }
