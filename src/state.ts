@@ -214,6 +214,11 @@ export function getPendingClaims(): Claim[] {
   return rows.map((row) => mapClaimRow(row));
 }
 
+export function getAllClaims(): Claim[] {
+  const rows = db.prepare('SELECT * FROM claims ORDER BY created_at DESC').all() as any[];
+  return rows.map((row) => mapClaimRow(row));
+}
+
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------

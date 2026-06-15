@@ -2,13 +2,14 @@ import { Telegraf, Markup } from 'telegraf';
 import { randomBytes } from 'crypto';
 import * as dotenv from 'dotenv';
 import { CURRENCIES, supportedCurrencyList } from './mento';
-import { chainLabel, type ChainId } from './chains';
+import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { scanAllChains } from './watcher';
 import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';
 import { executeWalletPayout } from './payout';
+import { buildAdminDashboard, isValidClaimStatus } from './admin';
 import { 
   getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
-  updateClaimStatus, getPendingClaims, getClaimBySourceTxHash, markClaimFundedFromPending, lockClaimForPayout, type PayoutMethod, type ClaimStatus 
+  updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, markClaimFundedFromPending, lockClaimForPayout, type PayoutMethod, type ClaimStatus 
 } from './state';
 import { createServer } from 'http';
 
@@ -42,6 +43,9 @@ const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
 const FX_API_URL = process.env.FX_API_URL || 'https://open.er-api.com/v6/latest/USD';
 const FX_CACHE_MS = Number(process.env.FX_CACHE_MS || 30 * 60 * 1000);
 const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim();
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
+const ADMIN_AUTH_CONFIGURED = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
 // Email config (Resend)
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
 const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
@@ -101,6 +105,30 @@ function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botU
 
 function createPaymentReference(): string {
   return `PAY-${randomBytes(8).toString('hex').toUpperCase()}`;
+}
+
+function parseBasicAuthHeader(header?: string): { username: string; password: string } | undefined {
+  if (!header || !header.startsWith('Basic ')) return undefined;
+  const encoded = header.slice('Basic '.length).trim();
+  if (!encoded) return undefined;
+  try {
+    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+    const sepIndex = decoded.indexOf(':');
+    if (sepIndex < 0) return undefined;
+    return {
+      username: decoded.slice(0, sepIndex),
+      password: decoded.slice(sepIndex + 1),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function isAuthorizedAdminRequest(authHeader?: string): boolean {
+  if (!ADMIN_AUTH_CONFIGURED) return false;
+  const parsed = parseBasicAuthHeader(authHeader);
+  if (!parsed) return false;
+  return parsed.username === ADMIN_USERNAME && parsed.password === ADMIN_PASSWORD;
 }
 
 const staticFallbackRates: Record<string, number> = {
@@ -276,6 +304,7 @@ bot.start((ctx) => {
     );
     return;
   }
+
 
   if (payload === 'send') {
     const s = getSession(ctx.chat.id);
@@ -844,8 +873,39 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
 bot.action('confirm_payment', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  
-  if (s.stage !== 'awaiting_verification' || !s.pendingVerificationData) {
+
+  const existingReference = s.pendingPaymentData?.paymentReference;
+  if (existingReference) {
+    let existingPaymentClaim = getClaim(existingReference);
+    if (existingPaymentClaim?.status === 'pending' && existingPaymentClaim.expiresAt < Date.now()) {
+      updateClaimStatus(existingReference, 'expired');
+      existingPaymentClaim = getClaim(existingReference);
+      s.stage = 'idle';
+      s.pendingPaymentData = undefined;
+      ctx.reply('❌ Your previous payment link has expired. Please confirm the estimate again to create a new payment link.');
+      return;
+    }
+    if (existingPaymentClaim?.status === 'pending') {
+      const existingLink = existingPaymentClaim.paymentLink || paymentUrl(existingReference, existingPaymentClaim.amountUsd, {
+        apiBase: PAY_API_BASE_URL,
+        botUsername: ctx.botInfo.username,
+      });
+      ctx.reply(
+        `You already have an active payment link for this transfer.\n\n` +
+          `Payment reference: \`${existingReference}\`\n` +
+          `Amount: **$${existingPaymentClaim.amountUsd}**\n\n` +
+          `Open the payment page below to continue.`,
+        Markup.inlineKeyboard([
+          [Markup.button.url('💳 Open Payment Page', existingLink)],
+          [Markup.button.callback('Check payment status', 'check_payment')],
+          [Markup.button.callback('Cancel', 'restart')],
+        ])
+      );
+      return;
+    }
+  }
+
+  if (!s.pendingVerificationData) {
     ctx.reply('Session expired. Please start a new transfer.');
     return;
   }
@@ -863,6 +923,7 @@ bot.action('confirm_payment', async (ctx) => {
   const paymentReference = createPaymentReference();
   const data = { ...verified, paymentReference };
   s.stage = 'awaiting_payment';
+  s.pendingVerificationData = undefined;
   s.pendingPaymentData = data;
 
   const paymentLink = paymentUrl(paymentReference, data.amountUsd, {
@@ -895,9 +956,10 @@ bot.action('confirm_payment', async (ctx) => {
     `Receiver: ${data.recipientName}\n` +
     `Payment reference: \`${paymentReference}\`\n\n` +
     `Please send exactly **$${data.amountUsd}** to complete the transfer.\n\n` +
-    `💳 [Open Payment Page](${paymentLink})\n\n` +
+    `Use the button below to open the payment page.\n\n` +
     `Once your payment is confirmed, I will generate the claim code and show you how to share it with the receiver.`,
     Markup.inlineKeyboard([
+      [Markup.button.url('💳 Open Payment Page', paymentLink)],
       [Markup.button.callback('Check payment status', 'check_payment')],
       [Markup.button.callback('Cancel', 'restart')]
     ])
@@ -1208,7 +1270,7 @@ const webhookHandler = bot.webhookCallback(HOOK_PATH);
 const apiCorsHeaders = {
   'access-control-allow-origin': API_CORS_ORIGIN,
   'access-control-allow-methods': 'GET,OPTIONS',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type,authorization',
 };
 
 const server = createServer(async (req, res) => {
@@ -1251,6 +1313,72 @@ const server = createServer(async (req, res) => {
       status: claim.status, 
       sourceChain: claim.sourceChain,
       sourceTxHash: claim.sourceTxHash 
+    }));
+    return;
+  }
+
+  if (req.method === 'GET' && path === '/api/admin/users') {
+    if (!ADMIN_AUTH_CONFIGURED) {
+      res.writeHead(503, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Admin route is disabled until ADMIN_USERNAME and ADMIN_PASSWORD are configured' }));
+      return;
+    }
+    if (!isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, {
+        'content-type': 'application/json',
+        'www-authenticate': 'Basic realm="Settley Send Admin", charset="UTF-8"',
+        ...apiCorsHeaders,
+      });
+      res.end(JSON.stringify({ error: 'Unauthorized admin request' }));
+      return;
+    }
+    const role = (url.searchParams.get('role') || '').toLowerCase();
+    const status = (url.searchParams.get('status') || '').toLowerCase();
+    const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const limit = Number(url.searchParams.get('limit') || 0);
+
+    let claims = getAllClaims();
+    if (status && isValidClaimStatus(status)) {
+      claims = claims.filter((claim) => claim.status === status);
+    }
+
+    const dashboard = buildAdminDashboard(claims);
+    let users = dashboard.users;
+
+    if (role === 'sender') {
+      users = users.filter((user) => user.role === 'sender' || user.role === 'both');
+    } else if (role === 'receiver') {
+      users = users.filter((user) => user.role === 'receiver' || user.role === 'both');
+    }
+
+    if (search) {
+      users = users.filter((user) =>
+        user.label.toLowerCase().includes(search)
+        || user.id.toLowerCase().includes(search)
+        || user.countries.some((country) => country.toLowerCase().includes(search))
+      );
+    }
+
+    if (Number.isFinite(limit) && limit > 0) {
+      users = users.slice(0, limit);
+    }
+
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({
+      ...dashboard,
+      escrowWallets: ALL_CHAINS.map((chain) => ({
+        id: chain.id,
+        name: chain.name,
+        address: chain.escrowWallet || '',
+      })),
+      filteredUsers: users.length,
+      users,
+      filters: {
+        role: role || null,
+        status: status || null,
+        search: search || null,
+        limit: Number.isFinite(limit) && limit > 0 ? limit : null,
+      },
     }));
     return;
   }

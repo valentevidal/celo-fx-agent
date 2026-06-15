@@ -21,6 +21,7 @@ flyctl tokens create deploy -a celo-fx-agent -x 999999h
 
 ## Frontend (Cloudflare Pages)
 - Cloudflare is the source of truth for `public/` deployments.
+- Pushes/merges to `main` auto-deploy frontend through `.github/workflows/cloudflare-pages-cd.yml`.
 - Deploy from the repo root with:
 ```bash
 npm run cf:deploy:prod
@@ -32,5 +33,25 @@ npm run cf:deploy
 - Ensure the payment page has backend API access by setting:
   - `PAY_API_BASE_URL` in backend env so generated pay links include `?api=...`
   - `API_CORS_ORIGIN` in backend env for cross-origin `/api/status` polling from Cloudflare
+- Admin entrypoint:
+  - Point `admin.settleysend.com` to the same Cloudflare Pages project.
+  - `public/_redirects` routes `admin.settleysend.com/` to `admin.html`.
+  - Admin page sign-in should use backend API base `https://celo-fx-agent.fly.dev` (or your Fly hostname).
+
+### Required GitHub secrets (Cloudflare deploy workflow)
+```text
+CLOUDFLARE_API_TOKEN
+CLOUDFLARE_ACCOUNT_ID
+```
+
+## Admin API credentials (backend)
+Set these on Fly secrets so `/api/admin/users` is protected by HTTP basic auth:
+```text
+ADMIN_USERNAME
+ADMIN_PASSWORD
+```
+Current requested defaults:
+- username: `temisan`
+- password: `settleysend`
 
 Runtime secrets such as `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`, and `WEBHOOK_SECRET` stay in Fly secrets, not in committed files.

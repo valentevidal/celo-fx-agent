@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Settley Send — Admin Users Dashboard</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f5f9;
+      --panel: #ffffff;
+      --line: #d7dee9;
+      --text: #0f172a;
+      --muted: #52607a;
+      --brand: #1849d6;
+      --brand-soft: #ebf1ff;
+      --good: #0a8a43;
+      --warn: #a16606;
+      --danger: #b42318;
+      --radius: 14px;
+      --shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: linear-gradient(180deg, #eef3ff 0%, var(--bg) 260px);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+    }
+    .shell {
+      width: min(1260px, calc(100vw - 36px));
+      margin: 24px auto 34px;
+    }
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 26px;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 7px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stamp {
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.66);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 12px;
+      backdrop-filter: blur(6px);
+    }
+    button, .btn {
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 140ms ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    button.primary, .btn.primary {
+      background: var(--brand);
+      color: #fff;
+    }
+    button.primary:hover, .btn.primary:hover { background: #123cb1; }
+    button.ghost {
+      border-color: var(--line);
+      color: var(--text);
+      background: #fff;
+    }
+    button.ghost:hover { background: #f8fbff; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px;
+    }
+    .kpi .label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 700;
+    }
+    .kpi .value {
+      font-size: 24px;
+      line-height: 1;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .kpi .hint {
+      margin-top: 7px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto;
+      gap: 10px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .tabs {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .tabs button {
+      border: 0;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      min-width: 92px;
+      font-weight: 700;
+    }
+    .tabs button:last-child { border-right: 0; }
+    .tabs button.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+    .search {
+      position: relative;
+    }
+    .search input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--text);
+      font-size: 14px;
+      padding: 10px 12px;
+      outline: none;
+    }
+    .search input:focus, select:focus {
+      border-color: #90aaf5;
+      box-shadow: 0 0 0 4px rgba(24, 73, 214, 0.08);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .list {
+      max-height: 68vh;
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+      color: var(--muted);
+      text-align: left;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    tbody td {
+      font-size: 13px;
+      padding: 12px;
+      border-bottom: 1px solid #edf2fa;
+      vertical-align: middle;
+    }
+    tbody tr {
+      cursor: pointer;
+    }
+    tbody tr:hover {
+      background: #f7faff;
+    }
+    tbody tr.active {
+      background: #edf4ff;
+    }
+    .identity {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .identity .name {
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .identity .id {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      font-size: 11px;
+      padding: 3px 9px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+    .chip.sender {
+      background: #eef6ff;
+      color: #1b4f99;
+      border-color: #cde4ff;
+    }
+    .chip.receiver {
+      background: #f3f0ff;
+      color: #5f3cbd;
+      border-color: #e1d7ff;
+    }
+    .chip.both {
+      background: #ecfdf3;
+      color: #0c6f39;
+      border-color: #c7f3d5;
+    }
+    .detail {
+      padding: 14px;
+      display: grid;
+      gap: 14px;
+    }
+    .detail h3 {
+      margin: 0;
+      font-size: 19px;
+      letter-spacing: -0.01em;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .meta .meta-chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      background: #fbfdff;
+    }
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .mini {
+      border: 1px solid var(--line);
+      background: #fcfdff;
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .mini .mini-label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 5px;
+      font-weight: 700;
+    }
+    .mini .mini-value {
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.01em;
+    }
+    .stack {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .stack span {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 9px;
+      font-size: 12px;
+      background: #fff;
+    }
+    .status-list {
+      display: grid;
+      gap: 8px;
+    }
+    .status-row {
+      display: grid;
+      grid-template-columns: 86px 1fr auto;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .status-track {
+      height: 8px;
+      border-radius: 999px;
+      background: #edf1f7;
+      overflow: hidden;
+    }
+    .status-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #7b9aff, #1849d6);
+    }
+    .empty {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .callout {
+      margin-top: 14px;
+      border: 1px solid #d8e4ff;
+      background: #f4f8ff;
+      color: #36579b;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .auth-gate {
+      border: 1px solid #cfe0ff;
+      background: linear-gradient(180deg, #f7faff 0%, #eef4ff 100%);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .auth-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .auth-copy {
+      margin: 0;
+      color: #3d5488;
+      font-size: 13px;
+    }
+    .auth-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+    .auth-grid label {
+      font-size: 12px;
+      color: var(--muted);
+      display: grid;
+      gap: 6px;
+      font-weight: 700;
+    }
+    .auth-error {
+      color: var(--danger);
+      font-size: 12px;
+      font-weight: 700;
+      min-height: 16px;
+    }
+    .escrow-panel {
+      margin-bottom: 14px;
+    }
+    .escrow-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px 14px 14px;
+    }
+    .escrow-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fbfdff;
+      padding: 10px;
+      display: grid;
+      gap: 6px;
+    }
+    .escrow-chain {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .escrow-address {
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.35;
+      word-break: break-all;
+      color: var(--text);
+    }
+    .hidden {
+      display: none !important;
+    }
+    @media (max-width: 1080px) {
+      .kpis { grid-template-columns: repeat(3, minmax(120px, 1fr)); }
+      .layout { grid-template-columns: 1fr; }
+      .auth-grid { grid-template-columns: 1fr 1fr; }
+      .escrow-list { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 760px) {
+      .shell { width: calc(100vw - 18px); margin-top: 10px; }
+      .top { flex-direction: column; align-items: flex-start; }
+      .controls {
+        grid-template-columns: 1fr;
+      }
+      .kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+      .auth-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div class="brand">
+        <h1>Settley Send — Admin Users Dashboard</h1>
+        <p>Monitor senders and receivers, payout behavior, and recent user activity from live claim data.</p>
+      </div>
+      <div class="top-actions">
+        <span class="stamp" id="lastUpdated">Last updated —</span>
+        <button class="ghost" id="clearFilters">Clear filters</button>
+        <button class="primary" id="refreshBtn">Refresh</button>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <article class="kpi">
+        <div class="label">Total users</div>
+        <div class="value" id="kpiUsers">0</div>
+        <div class="hint">Current filtered dataset</div>
+      </article>
+      <article class="kpi">
+        <div class="label">Senders</div>
+        <div class="value" id="kpiSenders">0</div>
+        <div class="hint">Active sender profiles</div>
+      </article>
+      <article class="kpi">
+        <div class="label">Receivers</div>
+        <div class="value" id="kpiReceivers">0</div>
+        <div class="hint">Inferred from payout details</div>
+      </article>
+      <article class="kpi">
+        <div class="label">Active (7d)</div>
+        <div class="value" id="kpiActive">0</div>
+        <div class="hint">Last activity within 7 days</div>
+      </article>
+      <article class="kpi">
+        <div class="label">New today</div>
+        <div class="value" id="kpiNewToday">0</div>
+        <div class="hint">First seen today</div>
+      </article>
+    </section>
+
+    <section class="panel escrow-panel">
+      <div class="panel-head">
+        <h2>Escrow wallet addresses</h2>
+        <span class="muted">Configured by chain</span>
+      </div>
+      <div class="escrow-list" id="escrowWallets">
+        <div class="escrow-card">
+          <div class="escrow-chain">Loading</div>
+          <div class="escrow-address">Fetching wallet configuration...</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="auth-gate" id="authGate">
+      <h2 class="auth-title">Admin sign-in required</h2>
+      <p class="auth-copy">Use your admin credentials to access users data from the secured API.</p>
+      <form id="authForm" class="auth-grid">
+        <label>
+          Username
+          <input id="authUsername" type="text" autocomplete="username" value="temisan" required />
+        </label>
+        <label>
+          Password
+          <input id="authPassword" type="password" autocomplete="current-password" required />
+        </label>
+        <label>
+          API base
+          <input id="apiBaseInput" type="url" placeholder="https://celo-fx-agent.fly.dev" />
+        </label>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <div class="auth-error" id="authError"></div>
+    </section>
+
+    <section class="controls">
+      <div class="tabs" id="roleTabs">
+        <button data-role="" class="active">All</button>
+        <button data-role="sender">Senders</button>
+        <button data-role="receiver">Receivers</button>
+      </div>
+      <div>
+        <select id="statusFilter" aria-label="Filter by claim status">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="funded">Funded</option>
+          <option value="claimed">Claimed</option>
+          <option value="paying">Paying</option>
+          <option value="settled">Settled</option>
+          <option value="expired">Expired</option>
+        </select>
+      </div>
+      <div class="search">
+        <input id="searchInput" type="search" placeholder="Search by name, id, or country" />
+      </div>
+      <button class="ghost" id="applyFilters">Apply</button>
+    </section>
+
+    <section class="layout">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Users</h2>
+          <span class="muted" id="rowsCount">0 rows</span>
+        </div>
+        <div class="list">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Transfers</th>
+                <th>Volume</th>
+                <th>Last activity</th>
+              </tr>
+            </thead>
+            <tbody id="usersBody">
+              <tr><td colspan="5" class="empty">Loading users…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <h2>User detail</h2>
+          <span class="muted" id="detailHint">Select a row</span>
+        </div>
+        <div class="detail" id="detailPanel">
+          <div class="empty">Choose a sender or receiver to inspect performance and payout behavior.</div>
+        </div>
+      </article>
+    </section>
+
+    <aside class="callout">
+      Receiver profiles are inferred from payout details (wallet address, bank account, phone). Receivers without payout selection may not appear as distinct entities yet.
+    </aside>
+  </div>
+
+  <script>
+    const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+
+    const state = {
+      users: [],
+      escrowWallets: [],
+      stats: null,
+      generatedAt: 0,
+      selectedId: '',
+      authHeader: sessionStorage.getItem('settley_admin_basic_auth') || '',
+      apiBase: '',
+      filters: {
+        role: '',
+        status: '',
+        search: '',
+      },
+    };
+
+    const el = {
+      lastUpdated: document.getElementById('lastUpdated'),
+      roleTabs: document.getElementById('roleTabs'),
+      statusFilter: document.getElementById('statusFilter'),
+      searchInput: document.getElementById('searchInput'),
+      applyFilters: document.getElementById('applyFilters'),
+      clearFilters: document.getElementById('clearFilters'),
+      refreshBtn: document.getElementById('refreshBtn'),
+      usersBody: document.getElementById('usersBody'),
+      rowsCount: document.getElementById('rowsCount'),
+      detailHint: document.getElementById('detailHint'),
+      detailPanel: document.getElementById('detailPanel'),
+      escrowWallets: document.getElementById('escrowWallets'),
+      kpiUsers: document.getElementById('kpiUsers'),
+      kpiSenders: document.getElementById('kpiSenders'),
+      kpiReceivers: document.getElementById('kpiReceivers'),
+      kpiActive: document.getElementById('kpiActive'),
+      kpiNewToday: document.getElementById('kpiNewToday'),
+      authGate: document.getElementById('authGate'),
+      authForm: document.getElementById('authForm'),
+      authUsername: document.getElementById('authUsername'),
+      authPassword: document.getElementById('authPassword'),
+      apiBaseInput: document.getElementById('apiBaseInput'),
+      authError: document.getElementById('authError'),
+    };
+
+    function getApiBase() {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = (params.get('api') || '').trim();
+      if (fromQuery) return fromQuery.replace(/\/+$/, '');
+      const stored = (localStorage.getItem('settley_admin_api_base') || '').trim();
+      if (stored) return stored.replace(/\/+$/, '');
+      if (window.location.hostname === 'admin.settleysend.com') {
+        return 'https://celo-fx-agent.fly.dev';
+      }
+      return window.location.origin.replace(/\/+$/, '');
+    }
+
+    function toBasicAuth(username, password) {
+      return `Basic ${btoa(`${username}:${password}`)}`;
+    }
+
+    function showAuthGate(show, message = '') {
+      el.authGate.classList.toggle('hidden', !show);
+      el.authError.textContent = message;
+    }
+
+    function roleClass(role) {
+      if (role === 'sender') return 'sender';
+      if (role === 'receiver') return 'receiver';
+      return 'both';
+    }
+
+    function relativeTime(ts) {
+      const diffMs = ts - Date.now();
+      const abs = Math.abs(diffMs);
+      const minute = 60 * 1000;
+      const hour = 60 * minute;
+      const day = 24 * hour;
+      if (abs < hour) return rtf.format(Math.round(diffMs / minute), 'minute');
+      if (abs < day) return rtf.format(Math.round(diffMs / hour), 'hour');
+      return rtf.format(Math.round(diffMs / day), 'day');
+    }
+
+    function formatStamp(ts) {
+      return new Date(ts).toLocaleString('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+    }
+
+    function renderStats(stats) {
+      if (!stats) return;
+      el.kpiUsers.textContent = String(stats.totalUsers || 0);
+      el.kpiSenders.textContent = String(stats.totalSenders || 0);
+      el.kpiReceivers.textContent = String(stats.totalReceivers || 0);
+      el.kpiActive.textContent = String(stats.activeUsers7d || 0);
+      el.kpiNewToday.textContent = String(stats.newUsersToday || 0);
+    }
+
+    function renderEscrowWallets(wallets) {
+      if (!wallets || !wallets.length) {
+        el.escrowWallets.innerHTML = `
+          <div class="escrow-card">
+            <div class="escrow-chain">Unavailable</div>
+            <div class="escrow-address">Escrow wallet config not returned by the API.</div>
+          </div>
+        `;
+        return;
+      }
+      el.escrowWallets.innerHTML = wallets.map((wallet) => `
+        <div class="escrow-card">
+          <div class="escrow-chain">${escapeHtml(wallet.name || wallet.id || 'Chain')}</div>
+          <div class="escrow-address">${escapeHtml(wallet.address || 'Not configured')}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderUsers() {
+      const users = state.users;
+      el.rowsCount.textContent = `${users.length} row${users.length === 1 ? '' : 's'}`;
+      if (!users.length) {
+        el.usersBody.innerHTML = '<tr><td colspan="5" class="empty">No users match the current filters.</td></tr>';
+        renderDetail(null);
+        return;
+      }
+
+      if (!state.selectedId || !users.some((u) => u.id === state.selectedId)) {
+        state.selectedId = users[0].id;
+      }
+
+      el.usersBody.innerHTML = users.map((user) => `
+        <tr data-user-id="${user.id}" class="${user.id === state.selectedId ? 'active' : ''}">
+          <td>
+            <div class="identity">
+              <span class="name">${escapeHtml(user.label)}</span>
+              <span class="id">${escapeHtml(user.id)}</span>
+            </div>
+          </td>
+          <td><span class="chip ${roleClass(user.role)}">${escapeHtml(user.role)}</span></td>
+          <td>${user.totalTransfers}</td>
+          <td>${money.format(user.totalVolumeUsd || 0)}</td>
+          <td>${escapeHtml(relativeTime(user.lastActivityAt))}</td>
+        </tr>
+      `).join('');
+
+      for (const row of el.usersBody.querySelectorAll('tr[data-user-id]')) {
+        row.addEventListener('click', () => {
+          state.selectedId = row.getAttribute('data-user-id') || '';
+          renderUsers();
+        });
+      }
+
+      const selected = users.find((u) => u.id === state.selectedId) || null;
+      renderDetail(selected);
+    }
+
+    function renderDetail(user) {
+      if (!user) {
+        el.detailHint.textContent = 'Select a row';
+        el.detailPanel.innerHTML = '<div class="empty">Choose a sender or receiver to inspect performance and payout behavior.</div>';
+        return;
+      }
+
+      el.detailHint.textContent = user.id;
+      const statusEntries = Object.entries(user.statusCounts || {}).filter(([, count]) => count > 0);
+      const maxStatus = statusEntries.reduce((acc, [, count]) => Math.max(acc, count), 1);
+
+      el.detailPanel.innerHTML = `
+        <div>
+          <h3>${escapeHtml(user.label)}</h3>
+          <div class="meta" style="margin-top: 8px;">
+            <span class="chip ${roleClass(user.role)}">${escapeHtml(user.role)}</span>
+            <span class="meta-chip">First seen ${escapeHtml(formatStamp(user.firstSeenAt))}</span>
+            <span class="meta-chip">Last active ${escapeHtml(formatStamp(user.lastActivityAt))}</span>
+          </div>
+        </div>
+
+        <div class="detail-grid">
+          <div class="mini">
+            <div class="mini-label">Transfers</div>
+            <div class="mini-value">${user.totalTransfers}</div>
+          </div>
+          <div class="mini">
+            <div class="mini-label">Total volume (USD)</div>
+            <div class="mini-value">${money.format(user.totalVolumeUsd || 0)}</div>
+          </div>
+          <div class="mini">
+            <div class="mini-label">Settled</div>
+            <div class="mini-value">${user.settledTransfers}</div>
+          </div>
+          <div class="mini">
+            <div class="mini-label">Open / in-flight</div>
+            <div class="mini-value">${user.pendingTransfers}</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="muted" style="margin-bottom: 6px;">Countries</div>
+          <div class="stack">
+            ${(user.countries && user.countries.length
+              ? user.countries.map((country) => `<span>${escapeHtml(country)}</span>`).join('')
+              : '<span>None yet</span>')}
+          </div>
+        </div>
+
+        <div>
+          <div class="muted" style="margin-bottom: 6px;">Payout methods</div>
+          <div class="stack">
+            ${(user.payoutMethods && user.payoutMethods.length
+              ? user.payoutMethods.map((method) => `<span>${escapeHtml(method)}</span>`).join('')
+              : '<span>None yet</span>')}
+          </div>
+        </div>
+
+        <div>
+          <div class="muted" style="margin-bottom: 8px;">Status distribution</div>
+          <div class="status-list">
+            ${(statusEntries.length
+              ? statusEntries.map(([status, count]) => `
+                <div class="status-row">
+                  <div>${escapeHtml(status)}</div>
+                  <div class="status-track"><div class="status-fill" style="width:${Math.max(8, Math.round((count / maxStatus) * 100))}%"></div></div>
+                  <div>${count}</div>
+                </div>
+              `).join('')
+              : '<div class="muted">No status events yet.</div>')}
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    async function loadDashboard() {
+      if (!state.authHeader) {
+        showAuthGate(true, 'Enter admin credentials to continue.');
+        el.usersBody.innerHTML = '<tr><td colspan="5" class="empty">Sign in required.</td></tr>';
+        return;
+      }
+      el.usersBody.innerHTML = '<tr><td colspan="5" class="empty">Loading users…</td></tr>';
+      const apiBase = state.apiBase || getApiBase();
+      const params = new URLSearchParams();
+      if (state.filters.role) params.set('role', state.filters.role);
+      if (state.filters.status) params.set('status', state.filters.status);
+      if (state.filters.search) params.set('search', state.filters.search);
+      const url = `${apiBase}/api/admin/users${params.toString() ? `?${params.toString()}` : ''}`;
+
+      try {
+        const res = await fetch(url, {
+          headers: {
+            accept: 'application/json',
+            authorization: state.authHeader,
+          },
+        });
+        if (res.status === 401) {
+          state.authHeader = '';
+          sessionStorage.removeItem('settley_admin_basic_auth');
+          showAuthGate(true, 'Invalid credentials. Please try again.');
+          el.usersBody.innerHTML = '<tr><td colspan="5" class="empty">Sign in required.</td></tr>';
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        state.users = payload.users || [];
+        state.escrowWallets = payload.escrowWallets || [];
+        state.stats = payload.stats || null;
+        state.generatedAt = payload.generatedAt || Date.now();
+        el.lastUpdated.textContent = `Last updated ${formatStamp(state.generatedAt)}`;
+        showAuthGate(false);
+        renderStats(state.stats);
+        renderEscrowWallets(state.escrowWallets);
+        renderUsers();
+      } catch (err) {
+        console.error('Admin dashboard load failed:', err);
+        state.users = [];
+        state.escrowWallets = [];
+        renderStats({
+          totalUsers: 0,
+          totalSenders: 0,
+          totalReceivers: 0,
+          activeUsers7d: 0,
+          newUsersToday: 0,
+        });
+        renderEscrowWallets([]);
+        el.usersBody.innerHTML = '<tr><td colspan="5" class="empty">Could not load admin data. Check API base and credentials.</td></tr>';
+        renderDetail(null);
+      }
+    }
+
+    function syncRoleTabs() {
+      for (const button of el.roleTabs.querySelectorAll('button')) {
+        const value = button.getAttribute('data-role') || '';
+        button.classList.toggle('active', value === state.filters.role);
+      }
+    }
+
+    function applyFilters() {
+      state.filters.status = el.statusFilter.value;
+      state.filters.search = el.searchInput.value.trim();
+      syncRoleTabs();
+      loadDashboard();
+    }
+
+    for (const button of el.roleTabs.querySelectorAll('button')) {
+      button.addEventListener('click', () => {
+        state.filters.role = button.getAttribute('data-role') || '';
+        syncRoleTabs();
+        loadDashboard();
+      });
+    }
+
+    el.applyFilters.addEventListener('click', applyFilters);
+    el.refreshBtn.addEventListener('click', loadDashboard);
+    el.searchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') applyFilters();
+    });
+    el.clearFilters.addEventListener('click', () => {
+      state.filters = { role: '', status: '', search: '' };
+      el.statusFilter.value = '';
+      el.searchInput.value = '';
+      syncRoleTabs();
+      loadDashboard();
+    });
+    el.authForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const username = String(el.authUsername.value || '').trim();
+      const password = String(el.authPassword.value || '');
+      const apiBase = String(el.apiBaseInput.value || '').trim() || getApiBase();
+      if (!username || !password) {
+        showAuthGate(true, 'Username and password are required.');
+        return;
+      }
+      state.authHeader = toBasicAuth(username, password);
+      state.apiBase = apiBase.replace(/\/+$/, '');
+      localStorage.setItem('settley_admin_api_base', state.apiBase);
+      sessionStorage.setItem('settley_admin_basic_auth', state.authHeader);
+      showAuthGate(false);
+      loadDashboard();
+    });
+
+    el.apiBaseInput.value = getApiBase();
+    syncRoleTabs();
+    loadDashboard();
+  </script>
+</body>
+</html>

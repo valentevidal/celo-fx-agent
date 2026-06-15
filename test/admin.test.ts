@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildAdminDashboard } from '../src/admin';
+import { type Claim } from '../src/state';
+
+function claim(overrides: Partial<Claim>): Claim {
+  return {
+    id: overrides.id || 'CLAIM-1',
+    code: overrides.code || 'CLAIM-1',
+    senderChatId: overrides.senderChatId || 1,
+    senderName: overrides.senderName,
+    amountUsd: overrides.amountUsd ?? 50,
+    sourceChain: overrides.sourceChain || 'celo',
+    sourceToken: overrides.sourceToken || 'USDT',
+    sourceTxHash: overrides.sourceTxHash || '0xtx',
+    currency: overrides.currency || 'NGN',
+    country: overrides.country || 'Nigeria',
+    expectedLocalAmount: overrides.expectedLocalAmount,
+    rate: overrides.rate,
+    status: overrides.status || 'funded',
+    paymentLink: overrides.paymentLink || 'https://example.com/pay',
+    createdAt: overrides.createdAt || Date.now(),
+    expiresAt: overrides.expiresAt || Date.now() + 60_000,
+    payoutMethod: overrides.payoutMethod,
+    payoutDetails: overrides.payoutDetails,
+  };
+}
+
+test('buildAdminDashboard aggregates sender and receiver profiles', () => {
+  const now = Date.UTC(2026, 5, 15, 12, 0, 0);
+  const oneHour = 60 * 60 * 1000;
+  const oneDay = 24 * oneHour;
+
+  const dashboard = buildAdminDashboard([
+    claim({
+      id: 'A',
+      code: 'A',
+      senderChatId: 1001,
+      senderName: 'Temisan',
+      amountUsd: 200,
+      status: 'settled',
+      createdAt: now - oneHour,
+      payoutMethod: 'bank',
+      payoutDetails: { accountName: 'Ada Okafor', accountNumber: '0123456789' },
+    }),
+    claim({
+      id: 'B',
+      code: 'B',
+      senderChatId: 1001,
+      senderName: 'Temisan',
+      amountUsd: 50,
+      status: 'pending',
+      createdAt: now - (2 * oneHour),
+    }),
+    claim({
+      id: 'C',
+      code: 'C',
+      senderChatId: 1002,
+      senderName: 'Wale',
+      amountUsd: 80,
+      status: 'paying',
+      country: 'Kenya',
+      createdAt: now - oneDay,
+      payoutMethod: 'wallet',
+      payoutDetails: { address: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
+    }),
+    claim({
+      id: 'D',
+      code: 'D',
+      senderChatId: 1003,
+      senderName: 'Amaka',
+      amountUsd: 120,
+      status: 'settled',
+      country: 'Kenya',
+      createdAt: now - (10 * oneDay),
+      payoutMethod: 'wallet',
+      payoutDetails: { address: '0x742D35cC6634c0532925a3B844Bc454E4438F44E' },
+    }),
+  ], now);
+
+  assert.equal(dashboard.totalClaims, 4);
+  assert.equal(dashboard.stats.totalSenders, 3);
+  assert.equal(dashboard.stats.totalReceivers, 2);
+  assert.equal(dashboard.stats.totalUsers, 5);
+  assert.equal(dashboard.stats.activeUsers7d, 4);
+  assert.equal(dashboard.stats.newUsersToday, 2);
+
+  const senderTemisan = dashboard.users.find((user) => user.id === 'sender:1001');
+  assert.ok(senderTemisan);
+  assert.equal(senderTemisan?.totalTransfers, 2);
+  assert.equal(senderTemisan?.totalVolumeUsd, 250);
+  assert.equal(senderTemisan?.settledTransfers, 1);
+  assert.equal(senderTemisan?.statusCounts.pending, 1);
+
+  const walletReceiver = dashboard.users.find((user) => user.id.startsWith('receiver:wallet:'));
+  assert.ok(walletReceiver);
+  assert.equal(walletReceiver?.totalTransfers, 2);
+  assert.equal(walletReceiver?.totalVolumeUsd, 200);
+  assert.equal(walletReceiver?.countries.includes('Kenya'), true);
+});
