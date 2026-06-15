@@ -65,10 +65,10 @@ npm install
 cp .env.example .env          # add TELEGRAM_BOT_TOKEN + OPENAI_API_KEY
 npm run typecheck             # tsc --noEmit
 npm start                     # launch the bot
-npm run serve                 # serve public/execute.html on :8080 (local testing)
+npm run serve                 # serve public/ on :8080 (local testing)
 ```
 
-Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and set `DAPP_URL` to its public URL.
+Production is split: Cloudflare Pages serves `https://settleysend.com/pay`, and the Fly backend generates Telegram payment buttons pointing there. Set `DAPP_URL=https://settleysend.com` and `PAY_API_BASE_URL=https://celo-fx-agent.fly.dev` on Fly.
 
 ### Environment
 | Var | Purpose |
@@ -78,7 +78,7 @@ Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and
 | `CELO_RPC` | Celo RPC (default `https://forno.celo.org`) |
 | `SLIPPAGE_BPS` | slippage guard, basis points (default 100 = 1%) |
 | `MAX_USD` | per-transfer safety cap |
-| `DAPP_URL` | public URL of the wallet execution page |
+| `DAPP_URL` | public Cloudflare frontend origin used for payment links, e.g. `https://settleysend.com` |
 | `PAY_API_BASE_URL` | optional absolute backend API URL embedded in pay links (recommended when frontend is on Cloudflare and backend is on Fly) |
 | `API_CORS_ORIGIN` | allowed origin for cross-origin `/api/status` requests (set to `*` or your frontend origin) |
 | `FX_API_URL` | optional no-key FX quote endpoint override; defaults to ExchangeRate-API open access |
@@ -90,7 +90,7 @@ Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and
 | `SWITCH_CHANNEL` | settlement channel for Switch payouts (e.g. `BANK`); defaults to `BANK` |
 
 ### Live-testing the swap
-Open the generated `DAPP_URL?...` link inside **MiniPay** (or any Celo wallet browser) on an account holding cUSD. Quoting and the full bot flow work today without funds; only the final on-chain swap needs a funded wallet.
+Open the generated `DAPP_URL/pay?...` link inside **MiniPay** (or any supported wallet browser). Quoting and the full bot flow work today without funds; only the final on-chain transfer needs a funded wallet.
 
 ### Production Deployment
 Production deploy is split:

@@ -5,6 +5,8 @@ primary_region = 'lhr'
 
 [env]
   PORT = '3000'
+  DAPP_URL = 'https://settleysend.com'
+  PAY_API_BASE_URL = 'https://celo-fx-agent.fly.dev'
 
 [http_service]
   internal_port = 3000

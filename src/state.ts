@@ -79,7 +79,10 @@ export type ClaimStatus =
   | 'claimed'
   | 'paying'
   | 'settled'
-  | 'expired';
+  | 'expired'
+  | 'refund_pending'
+  | 'refunding'
+  | 'refunded';
 
 export type PayoutMethod = 'bank' | 'airtime' | 'card' | 'wallet';
 
@@ -168,7 +171,15 @@ export function updateClaimStatus(code: string, status: ClaimStatus, updates: Pa
   setClaim(code, updated);
 }
 export function getClaimBySourceTxHash(txHash: string): Claim | undefined {
-  const row = db.prepare('SELECT * FROM claims WHERE source_tx_hash = ? LIMIT 1').get(txHash) as any;
+  const row = db.prepare(`
+    SELECT *
+    FROM claims
+    WHERE source_tx_hash = ?
+      OR source_tx_hash LIKE ?
+      OR source_tx_hash LIKE ?
+      OR source_tx_hash LIKE ?
+    LIMIT 1
+  `).get(txHash, `${txHash},%`, `%,${txHash}`, `%,${txHash},%`) as any;
   if (!row) return undefined;
   return mapClaimRow(row);
 }
@@ -178,21 +189,30 @@ export function markClaimFundedFromPending(
   sourceChain: ChainId,
   sourceToken: string,
   sourceTxHash: string,
+  payoutDetails: Record<string, string> = {},
 ): boolean {
+  const sourceTxHashes = sourceTxHash.split(',').map((hash) => hash.trim()).filter(Boolean);
+  for (const hash of sourceTxHashes) {
+    const existing = getClaimBySourceTxHash(hash);
+    if (existing && existing.code !== code) return false;
+  }
+
   const result = db
     .prepare(`
       UPDATE claims
-      SET status = ?, source_chain = ?, source_token = ?, source_tx_hash = ?
+      SET status = ?, source_chain = ?, source_token = ?, source_tx_hash = ?, payout_details = ?
       WHERE code = ?
         AND status = ?
-        AND NOT EXISTS (
-          SELECT 1
-          FROM claims
-          WHERE source_tx_hash = ?
-            AND code <> ?
-        )
     `)
-    .run('funded', sourceChain, sourceToken, sourceTxHash, code, 'pending', sourceTxHash, code);
+    .run(
+      'funded',
+      sourceChain,
+      sourceToken,
+      sourceTxHash,
+      Object.keys(payoutDetails).length ? JSON.stringify(payoutDetails) : null,
+      code,
+      'pending',
+    );
   return result.changes > 0;
 }
 
