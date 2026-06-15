@@ -1,12 +1,20 @@
 import { Telegraf, Markup } from 'telegraf';
 import { randomBytes } from 'crypto';
 import * as dotenv from 'dotenv';
+import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './mento';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { scanAllChains } from './watcher';
 import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';
-import { executeWalletPayout, executeWalletRefundPlan } from './payout';
-import { buildAdminDashboard, isValidClaimStatus } from './admin';
+import {
+  executeWalletPayout,
+  executeWalletPayoutPlan,
+  executeWalletRefundPlan,
+  parseCompletedRefundSourceTxHashes,
+  parseWalletTransferPlan,
+  pendingRefundTransfers,
+} from './payout';
+import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from './admin';
 import { 
   getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, markClaimFundedFromPending, lockClaimForPayout, type PayoutMethod, type ClaimStatus 
@@ -25,6 +33,57 @@ function txExplorerUrl(chain: ChainId, txHash: string): string {
   if (chain === 'arbitrum') return `https://arbiscan.io/tx/${txHash}`;
   if (chain === 'base') return `https://basescan.org/tx/${txHash}`;
   return `https://solscan.io/tx/${txHash}`;
+}
+
+async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
+  const balances: AdminEscrowBalance[] = [];
+  for (const chain of ALL_CHAINS) {
+    if (!chain.escrowWallet) continue;
+    if (chain.id === 'solana' || !('client' in chain)) {
+      for (const token of chain.tokens) {
+        balances.push({
+          chainId: chain.id,
+          chainName: chain.name,
+          token: token.symbol,
+          balanceUsd: 0,
+          balanceUnits: '0',
+          status: 'unavailable',
+          error: 'Balance reader not configured for this chain',
+        });
+      }
+      continue;
+    }
+
+    for (const token of chain.tokens) {
+      try {
+        const balance = await chain.client.readContract({
+          address: token.address,
+          abi: ERC20_BALANCE_ABI,
+          functionName: 'balanceOf',
+          args: [chain.escrowWallet],
+        });
+        balances.push({
+          chainId: chain.id,
+          chainName: chain.name,
+          token: token.symbol,
+          balanceUsd: Number(formatUnits(balance, token.decimals)),
+          balanceUnits: balance.toString(),
+          status: 'ok',
+        });
+      } catch (error) {
+        balances.push({
+          chainId: chain.id,
+          chainName: chain.name,
+          token: token.symbol,
+          balanceUsd: 0,
+          balanceUnits: '0',
+          status: 'unavailable',
+          error: error instanceof Error ? error.message : 'Unknown balance read error',
+        });
+      }
+    }
+  }
+  return balances;
 }
 
 const bot = new Telegraf(TELEGRAM_BOT_TOKEN);
@@ -51,6 +110,16 @@ const ADMIN_AUTH_CONFIGURED = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
 const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
 const EMAIL_FROM = process.env.EMAIL_FROM || process.env.RESEND_FROM || 'claims@settley.co';
+
+const ERC20_BALANCE_ABI = [
+  {
+    type: 'function',
+    name: 'balanceOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: 'balance', type: 'uint256' }],
+  },
+] as const;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -879,6 +948,7 @@ bot.on('text', async (ctx) => {
 
     if (method === 'wallet') {
       const payoutLockDetails = {
+        ...(claim.payoutDetails || {}),
         ...parsedDetails,
         lockedAt: new Date().toISOString(),
       };
@@ -896,14 +966,44 @@ bot.on('text', async (ctx) => {
         return;
       }
       try {
+        const transferPlan = parseWalletTransferPlan(claim.payoutDetails);
+        if (transferPlan.length > 1) {
+          const payouts = await executeWalletPayoutPlan(claim, parsedDetails.address, transferPlan);
+          updateClaimStatus(s.pendingClaimCode, 'settled', {
+            payoutMethod: method,
+            payoutDetails: {
+              ...(claim.payoutDetails || {}),
+              ...parsedDetails,
+              txHashes: payouts.map((payout) => payout.txHash).join(','),
+              chain: claim.sourceChain,
+              tokenSummary: payouts.map((payout) => payout.token).join('+'),
+              settledAt: new Date().toISOString(),
+            },
+          });
+
+          s.stage = 'idle';
+          s.pendingClaimCode = undefined;
+          s.payoutMethod = undefined;
+
+          ctx.reply(
+            `✅ **Paid onchain.**\n\n` +
+              `$${claim.amountUsd} sent to ${parsedDetails.address.slice(0, 10)}...\n` +
+              `Chain: ${chainLabel(claim.sourceChain)}\n` +
+              payouts.map((payout) => `${payout.token}: ${txExplorerUrl(payout.chain, payout.txHash)}`).join('\n')
+          );
+          return;
+        }
+
         const payout = await executeWalletPayout(claim, parsedDetails.address);
         updateClaimStatus(s.pendingClaimCode, 'settled', {
           payoutMethod: method,
           payoutDetails: {
+            ...(claim.payoutDetails || {}),
             ...parsedDetails,
             txHash: payout.txHash,
             chain: payout.chain,
             token: payout.token,
+            settledAt: new Date().toISOString(),
           },
         });
 
@@ -1257,6 +1357,10 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: ReturnType
     paymentLink: claimLink,
     createdAt: Date.now(),
     expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    payoutDetails: {
+      ...(paymentClaim.payoutDetails || {}),
+      generatedFromPaymentCode: paymentClaim.code,
+    },
   });
 
   updateClaimStatus(paymentClaim.code, 'claimed', {
@@ -1467,12 +1571,7 @@ bot.action(/^refund_payment_(PAY-.+)$/, async (ctx) => {
     return;
   }
 
-  let refundTransfers: Array<{ token: string; amount: string }> = [];
-  try {
-    refundTransfers = JSON.parse(paymentClaim.payoutDetails?.refundTransfers || '[]');
-  } catch {
-    refundTransfers = [];
-  }
+  const refundTransfers = parseWalletTransferPlan(paymentClaim.payoutDetails);
   if (!refundTransfers.length) {
     updateClaimStatus(paymentReference, 'refund_pending', {
       payoutDetails: {
@@ -1486,6 +1585,26 @@ bot.action(/^refund_payment_(PAY-.+)$/, async (ctx) => {
     return;
   }
 
+  const completedSourceTxHashes = parseCompletedRefundSourceTxHashes(paymentClaim.payoutDetails);
+  const pendingTransfers = pendingRefundTransfers(refundTransfers, completedSourceTxHashes);
+  const refundTxHashes = (paymentClaim.payoutDetails?.refundTxHashes || '')
+    .split(',')
+    .map((hash) => hash.trim())
+    .filter(Boolean);
+
+  if (!pendingTransfers.length) {
+    updateClaimStatus(paymentReference, 'refunded', {
+      payoutDetails: {
+        ...(paymentClaim.payoutDetails || {}),
+        refundTo: payer,
+        refundTxHashes: refundTxHashes.join(','),
+        refundedAt: paymentClaim.payoutDetails?.refundedAt || new Date().toISOString(),
+      },
+    });
+    ctx.reply(`Refund was already completed for ${payer.slice(0, 6)}...${payer.slice(-4)}.`);
+    return;
+  }
+
   updateClaimStatus(paymentReference, 'refunding', {
     payoutDetails: {
       ...(paymentClaim.payoutDetails || {}),
@@ -1495,12 +1614,25 @@ bot.action(/^refund_payment_(PAY-.+)$/, async (ctx) => {
   });
 
   try {
-    const refunds = await executeWalletRefundPlan(paymentClaim, payer as `0x${string}`, refundTransfers);
+    const refunds = await executeWalletRefundPlan(paymentClaim, payer as `0x${string}`, pendingTransfers, async (refund, transfer) => {
+      if (transfer.txHash) completedSourceTxHashes.add(transfer.txHash);
+      refundTxHashes.push(refund.txHash);
+      updateClaimStatus(paymentReference, 'refunding', {
+        payoutDetails: {
+          ...(paymentClaim.payoutDetails || {}),
+          refundTo: payer,
+          refundTxHashes: refundTxHashes.join(','),
+          refundCompletedSourceTxHashes: Array.from(completedSourceTxHashes).join(','),
+          refundUpdatedAt: new Date().toISOString(),
+        },
+      });
+    });
     updateClaimStatus(paymentReference, 'refunded', {
       payoutDetails: {
         ...(paymentClaim.payoutDetails || {}),
         refundTo: payer,
-        refundTxHashes: refunds.map((refund) => refund.txHash).join(','),
+        refundTxHashes: refundTxHashes.join(','),
+        refundCompletedSourceTxHashes: Array.from(completedSourceTxHashes).join(','),
         refundedAt: new Date().toISOString(),
       },
     });
@@ -1514,6 +1646,8 @@ bot.action(/^refund_payment_(PAY-.+)$/, async (ctx) => {
       payoutDetails: {
         ...(paymentClaim.payoutDetails || {}),
         refundTo: payer,
+        refundTxHashes: refundTxHashes.join(','),
+        refundCompletedSourceTxHashes: Array.from(completedSourceTxHashes).join(','),
         refundError: message,
         refundFailedAt: new Date().toISOString(),
       },
@@ -1680,7 +1814,8 @@ const server = createServer(async (req, res) => {
       claims = claims.filter((claim) => claim.status === status);
     }
 
-    const dashboard = buildAdminDashboard(claims);
+    const escrowBalances = await fetchAdminEscrowBalances();
+    const dashboard = buildAdminDashboard(claims, Date.now(), escrowBalances);
     let users = dashboard.users;
 
     if (role === 'sender') {

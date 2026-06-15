@@ -440,6 +440,39 @@
       word-break: break-all;
       color: var(--text);
     }
+    .recon-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px 14px;
+    }
+    .recon-item {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fbfdff;
+      padding: 10px;
+    }
+    .recon-label {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .recon-value {
+      font-size: 20px;
+      font-weight: 850;
+      letter-spacing: -0.01em;
+    }
+    .recon-value.warn { color: var(--warn); }
+    .recon-foot {
+      border-top: 1px solid var(--line);
+      padding: 10px 14px 13px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
     .hidden {
       display: none !important;
     }
@@ -448,6 +481,7 @@
       .layout { grid-template-columns: 1fr; }
       .auth-grid { grid-template-columns: 1fr 1fr; }
       .escrow-list { grid-template-columns: 1fr; }
+      .recon-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 760px) {
       .shell { width: calc(100vw - 18px); margin-top: 10px; }
@@ -457,6 +491,7 @@
       }
       .kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
       .auth-grid { grid-template-columns: 1fr; }
+      .recon-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -474,7 +509,7 @@
       </div>
     </header>
 
-    <section class="kpis">
+    <section class="kpis admin-data hidden">
       <article class="kpi">
         <div class="label">Total users</div>
         <div class="value" id="kpiUsers">0</div>
@@ -502,7 +537,7 @@
       </article>
     </section>
 
-    <section class="panel escrow-panel">
+    <section class="panel escrow-panel admin-data hidden">
       <div class="panel-head">
         <h2>Escrow wallet addresses</h2>
         <span class="muted">Configured by chain</span>
@@ -515,13 +550,39 @@
       </div>
     </section>
 
+    <section class="panel escrow-panel admin-data hidden">
+      <div class="panel-head">
+        <h2>Escrow reconciliation</h2>
+        <span class="muted">Live balances vs open claims</span>
+      </div>
+      <div class="recon-grid">
+        <div class="recon-item">
+          <div class="recon-label">Escrow balance</div>
+          <div class="recon-value" id="reconBalance">$0.00</div>
+        </div>
+        <div class="recon-item">
+          <div class="recon-label">Claim-backed</div>
+          <div class="recon-value" id="reconObligations">$0.00</div>
+        </div>
+        <div class="recon-item">
+          <div class="recon-label">Unmatched</div>
+          <div class="recon-value warn" id="reconUnmatched">$0.00</div>
+        </div>
+        <div class="recon-item">
+          <div class="recon-label">Generated codes</div>
+          <div class="recon-value" id="reconCodes">0</div>
+        </div>
+      </div>
+      <div class="recon-foot" id="reconFoot">Loading escrow reconciliation...</div>
+    </section>
+
     <section class="auth-gate" id="authGate">
       <h2 class="auth-title">Admin sign-in required</h2>
       <p class="auth-copy">Use your admin credentials to access users data from the secured API.</p>
       <form id="authForm" class="auth-grid">
         <label>
           Username
-          <input id="authUsername" type="text" autocomplete="username" value="temisan" required />
+          <input id="authUsername" type="text" autocomplete="username" required />
         </label>
         <label>
           Password
@@ -536,7 +597,7 @@
       <div class="auth-error" id="authError"></div>
     </section>
 
-    <section class="controls">
+    <section class="controls admin-data hidden">
       <div class="tabs" id="roleTabs">
         <button data-role="" class="active">All</button>
         <button data-role="sender">Senders</button>
@@ -559,7 +620,7 @@
       <button class="ghost" id="applyFilters">Apply</button>
     </section>
 
-    <section class="layout">
+    <section class="layout admin-data hidden">
       <article class="panel">
         <div class="panel-head">
           <h2>Users</h2>
@@ -594,7 +655,7 @@
       </article>
     </section>
 
-    <aside class="callout">
+    <aside class="callout admin-data hidden">
       Receiver profiles are inferred from payout details (wallet address, bank account, phone). Receivers without payout selection may not appear as distinct entities yet.
     </aside>
   </div>
@@ -606,6 +667,7 @@
     const state = {
       users: [],
       escrowWallets: [],
+      reconciliation: null,
       stats: null,
       generatedAt: 0,
       selectedId: '',
@@ -631,6 +693,12 @@
       detailHint: document.getElementById('detailHint'),
       detailPanel: document.getElementById('detailPanel'),
       escrowWallets: document.getElementById('escrowWallets'),
+      adminData: Array.from(document.querySelectorAll('.admin-data')),
+      reconBalance: document.getElementById('reconBalance'),
+      reconObligations: document.getElementById('reconObligations'),
+      reconUnmatched: document.getElementById('reconUnmatched'),
+      reconCodes: document.getElementById('reconCodes'),
+      reconFoot: document.getElementById('reconFoot'),
       kpiUsers: document.getElementById('kpiUsers'),
       kpiSenders: document.getElementById('kpiSenders'),
       kpiReceivers: document.getElementById('kpiReceivers'),
@@ -662,6 +730,7 @@
 
     function showAuthGate(show, message = '') {
       el.authGate.classList.toggle('hidden', !show);
+      for (const node of el.adminData) node.classList.toggle('hidden', show);
       el.authError.textContent = message;
     }
 
@@ -699,6 +768,7 @@
     }
 
     function renderEscrowWallets(wallets) {
+      const balances = (state.reconciliation && state.reconciliation.balances) || [];
       if (!wallets || !wallets.length) {
         el.escrowWallets.innerHTML = `
           <div class="escrow-card">
@@ -712,8 +782,34 @@
         <div class="escrow-card">
           <div class="escrow-chain">${escapeHtml(wallet.name || wallet.id || 'Chain')}</div>
           <div class="escrow-address">${escapeHtml(wallet.address || 'Not configured')}</div>
+          <div class="muted">${balances
+            .filter((balance) => balance.chainId === wallet.id)
+            .map((balance) => `${escapeHtml(balance.token)} ${balance.status === 'ok' ? money.format(balance.balanceUsd || 0) : 'unavailable'}`)
+            .join(' · ') || 'Balances unavailable'}</div>
         </div>
       `).join('');
+    }
+
+    function renderReconciliation(reconciliation) {
+      if (!reconciliation) {
+        el.reconBalance.textContent = '$0.00';
+        el.reconObligations.textContent = '$0.00';
+        el.reconUnmatched.textContent = '$0.00';
+        el.reconCodes.textContent = '0';
+        el.reconFoot.textContent = 'Escrow reconciliation not returned by the API.';
+        return;
+      }
+      el.reconBalance.textContent = money.format(reconciliation.escrowBalanceUsd || 0);
+      el.reconObligations.textContent = money.format(reconciliation.openObligationsUsd || 0);
+      el.reconUnmatched.textContent = money.format(reconciliation.unmatchedEscrowUsd || 0);
+      el.reconCodes.textContent = String(reconciliation.generatedClaimCodes || 0);
+      const claimCodes = (reconciliation.receiverClaimCodes || []).slice(0, 5).join(', ') || 'none';
+      const refundCodes = (reconciliation.refundablePaymentCodes || []).slice(0, 5).join(', ') || 'none';
+      const missingCodes = (reconciliation.missingGeneratedClaimCodes || []).slice(0, 5).join(', ') || 'none';
+      el.reconFoot.textContent =
+        `Open receiver claims: ${money.format(reconciliation.openReceiverClaimsUsd || 0)} (${claimCodes}). ` +
+        `Refundable payments without generated claim codes: ${money.format(reconciliation.refundablePaymentsUsd || 0)} (${refundCodes}). ` +
+        `Generated codes missing claim rows: ${missingCodes}.`;
     }
 
     function renderUsers() {
@@ -871,17 +967,20 @@
         const payload = await res.json();
         state.users = payload.users || [];
         state.escrowWallets = payload.escrowWallets || [];
+        state.reconciliation = payload.reconciliation || null;
         state.stats = payload.stats || null;
         state.generatedAt = payload.generatedAt || Date.now();
         el.lastUpdated.textContent = `Last updated ${formatStamp(state.generatedAt)}`;
         showAuthGate(false);
         renderStats(state.stats);
+        renderReconciliation(state.reconciliation);
         renderEscrowWallets(state.escrowWallets);
         renderUsers();
       } catch (err) {
         console.error('Admin dashboard load failed:', err);
         state.users = [];
         state.escrowWallets = [];
+        state.reconciliation = null;
         renderStats({
           totalUsers: 0,
           totalSenders: 0,
@@ -889,6 +988,7 @@
           activeUsers7d: 0,
           newUsersToday: 0,
         });
+        renderReconciliation(null);
         renderEscrowWallets([]);
         el.usersBody.innerHTML = '<tr><td colspan="5" class="empty">Could not load admin data. Check API base and credentials.</td></tr>';
         renderDetail(null);
