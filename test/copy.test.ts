@@ -28,3 +28,56 @@ test('payment confirmation and payout paths do not use simulation/demo fallbacks
     assert.equal(source.includes(copy), false, `Unexpected simulated/demo flow copy: ${copy}`);
   }
 });
+
+test('sender intake does not hardcode narrow transfer examples', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const forbiddenSenderExamples = [
+    'Send $50 to Mum in Lagos',
+    'Send 100 dollars to my brother in Kenya',
+    'Send $50 to Ada in Nigeria',
+    'send 50 dollars to my mom in Kenya',
+    'enviar 100 dólares a Ada en Nigeria',
+  ];
+
+  for (const copy of forbiddenSenderExamples) {
+    assert.equal(source.includes(copy), false, `Unexpected hardcoded sender example: ${copy}`);
+  }
+});
+
+test('payment links use the clean pay route so query params survive static hosting', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+
+  assert.equal(source.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
+  assert.equal(source.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
+});
+
+test('sender name step resumes a captured transfer instead of restarting intake', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const senderNameBlock = source.slice(
+    source.indexOf("if (s.stage === 'awaiting_sender_name')"),
+    source.indexOf('// --- Missing recipient continuation ---')
+  );
+
+  assert.match(senderNameBlock, /const draft = s\.pendingIntentData;/);
+  assert.match(senderNameBlock, /await processQuote\(ctx, draft\.amountUsd, code, draft\.recipientName\);/);
+  assert.match(senderNameBlock, /s\.pendingIntentData = undefined;/);
+});
+
+test('send entrypoints collect transfer details before sender display name', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const roleSendBlock = source.slice(
+    source.indexOf("bot.action('role_send'"),
+    source.indexOf("bot.action('role_claim'")
+  );
+  const textSendBlock = source.slice(
+    source.indexOf("if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText))"),
+    source.indexOf("if (/^(claim|claim money|receive|receive money)$/i.test(normalizedText))")
+  );
+
+  assert.match(roleSendBlock, /s\.stage = 'idle';/);
+  assert.match(roleSendBlock, /transferDetailsReply/);
+  assert.doesNotMatch(roleSendBlock, /awaiting_sender_name/);
+  assert.match(textSendBlock, /next\.stage = 'idle';/);
+  assert.match(textSendBlock, /transferDetailsReply/);
+  assert.doesNotMatch(textSendBlock, /awaiting_sender_name/);
+});

@@ -31,8 +31,13 @@ npm run cf:deploy:prod
 npm run cf:deploy
 ```
 - Ensure the payment page has backend API access by setting:
+  - `DAPP_URL=https://settleysend.com` in the Fly backend env so Telegram buttons open the Cloudflare Pages payment page
   - `PAY_API_BASE_URL` in backend env so generated pay links include `?api=...`
   - `API_CORS_ORIGIN` in backend env for cross-origin `/api/status` polling from Cloudflare
+- Production payment links should look like:
+```text
+https://settleysend.com/pay?code=PAY-...&amount=25&api=https%3A%2F%2Fcelo-fx-agent.fly.dev
+```
 - Admin entrypoint:
   - Point `admin.settleysend.com` to the same Cloudflare Pages project.
   - `public/_redirects` routes `admin.settleysend.com/` to `admin.html`.

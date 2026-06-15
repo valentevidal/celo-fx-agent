@@ -86,14 +86,6 @@ function payoutMethodKeyboard() {
   ]);
 }
 
-function senderPrompt(name?: string): string {
-  return (
-    `${name ? `Thanks, ${name}. ` : ''}Tell me the transfer in your own words.\n\n` +
-    `Include who should receive it, how much you want to send, and where they are. ` +
-    `The receiver chooses bank, airtime, card, or wallet when they claim.`
-  );
-}
-
 function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botUsername?: string } = {}): string {
   const params = new URLSearchParams({ code, amount: String(amount) });
   if (opts.apiBase) params.set('api', opts.apiBase);
@@ -245,9 +237,50 @@ function composeMissingDetailsPrompt(draft: SendIntentDraft): string {
   if (!draft.toCurrency) missing.push('country');
   if (!draft.recipientName) missing.push('recipient name');
   if (!missing.length) return '';
-  if (missing.length === 1) return `Quick one: what ${missing[0]} should I use?`;
-  return `Quick one: I still need ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}.`;
+  if (missing.length === 1) return `I still need the ${missing[0]}.`;
+  return `I still need ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}.`;
 }
+
+async function generateBotReply(task: string, context: Record<string, unknown> = {}): Promise<string> {
+  try {
+    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${LLM_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: LLM_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: `You are the live SettleySend Telegram bot persona.
+Write one short, natural message for the next step in a money transfer flow.
+Do not include examples, templates, bullet lists, rigid formats, relationship questions, purpose questions, or source-of-funds questions.
+Do not invent transfer details. If a value is unknown, ask only for that value.
+Return plain text only.`,
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({ task, context }),
+          },
+        ],
+      }),
+    });
+    const data = await response.json();
+    const message = String(data.choices?.[0]?.message?.content || '').trim();
+    if (message) return message;
+  } catch (error) {
+    console.error('LLM reply error:', error);
+  }
+  return 'I need one more detail to continue.';
+}
+
+const senderNameReply = (context: Record<string, unknown> = {}) =>
+  generateBotReply('Ask the sender what display name the receiver should see.', context);
+
+const transferDetailsReply = (context: Record<string, unknown> = {}) =>
+  generateBotReply('Ask the sender for the transfer details still needed.', context);
 
 async function extractIntent(userMessage: string, context: SendIntentDraft = {}): Promise<Intent> {
   try {
@@ -308,7 +341,7 @@ Return ONLY a valid JSON object with this exact schema:
       recipientName: context.recipientName ?? null,
       needsHelp: true,
       language: 'en',
-      greeting: composeMissingDetailsPrompt(context) || "I'm here to help. Tell me who you're sending to, how much, and the country.",
+      greeting: composeMissingDetailsPrompt(context) || 'I need the receiver, amount, and destination to continue.',
     };
   }
 }
@@ -317,7 +350,7 @@ Return ONLY a valid JSON object with this exact schema:
 // Bot handlers
 // ---------------------------------------------------------------------------
 
-bot.start((ctx) => {
+bot.start(async (ctx) => {
   deleteSession(ctx.chat.id);
   const payload = (ctx as any).startPayload;
   
@@ -338,12 +371,8 @@ bot.start((ctx) => {
 
   if (payload === 'send') {
     const s = getSession(ctx.chat.id);
-    s.stage = 'awaiting_sender_name';
-    ctx.reply(
-      "👋 Welcome to Settley Send.\n\n" +
-      "Let's set up your transfer. What name should the receiver see?\n\n" +
-      "Example: Temisan Gerrard"
-    );
+    s.stage = 'idle';
+    ctx.reply(await transferDetailsReply({ entrypoint: 'start_send' }));
     return;
   }
 
@@ -377,12 +406,8 @@ bot.command('help', (ctx) => {
 bot.action('role_send', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession((ctx as any).chat.id);
-  s.stage = 'awaiting_sender_name';
-  ctx.reply(
-    "Let's set up your transfer.\n\n" +
-    "What name should the receiver see?\n\n" +
-    "Example: Temisan Gerrard"
-  );
+  s.stage = 'idle';
+  ctx.reply(await transferDetailsReply({ entrypoint: 'send_button' }));
 });
 
 bot.action('role_claim', async (ctx) => {
@@ -508,12 +533,8 @@ bot.on('text', async (ctx) => {
   if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText)) {
     deleteSession(ctx.chat.id);
     const next = getSession(ctx.chat.id);
-    next.stage = 'awaiting_sender_name';
-    ctx.reply(
-      "Let's set up your transfer.\n\n" +
-      "What name should the receiver see?\n\n" +
-      "Example: Temisan Gerrard"
-    );
+    next.stage = 'idle';
+    ctx.reply(await transferDetailsReply({ entrypoint: 'text_command' }));
     return;
   }
 
@@ -534,10 +555,7 @@ bot.on('text', async (ctx) => {
   if (s.stage === 'awaiting_sender_name') {
     const senderName = cleanName(text);
     if (!senderName) {
-      ctx.reply(
-        "Please send the name the receiver should recognize.\n\n" +
-        "Example: Temisan Gerrard"
-      );
+      ctx.reply(await senderNameReply({ previousInputCouldNotBeUsed: true }));
       return;
     }
 
@@ -552,7 +570,6 @@ bot.on('text', async (ctx) => {
         s.currencyCode = undefined;
         s.country = undefined;
         s.pendingIntentData = undefined;
-        await ctx.reply(`Thanks, ${senderName}.`);
         await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
         return;
       }
@@ -562,13 +579,18 @@ bot.on('text', async (ctx) => {
         s.currencyCode = code;
         s.country = currency.country;
         s.pendingIntentData = { ...draft, toCurrency: code, recipientName: undefined };
-        ctx.reply(`Thanks, ${senderName}. Who should receive the money in ${currency.country}?`);
+        ctx.reply(await transferDetailsReply({
+          senderName,
+          amountUsd: draft.amountUsd,
+          country: currency.country,
+          missing: ['recipientName'],
+        }));
         return;
       }
     }
 
     s.stage = 'idle';
-    ctx.reply(senderPrompt(senderName));
+    ctx.reply(await transferDetailsReply({ senderName }));
     return;
   }
 
@@ -576,10 +598,12 @@ bot.on('text', async (ctx) => {
   if (s.stage === 'awaiting_recipient_name' && s.amountUsd && s.currencyCode) {
     const recipientName = cleanName(text);
     if (!recipientName) {
-      ctx.reply(
-        "Who should receive it?\n\n" +
-        "You can use any name or simple label the receiver will recognize."
-      );
+      ctx.reply(await transferDetailsReply({
+        amountUsd: s.amountUsd,
+        currencyCode: s.currencyCode,
+        country: s.country,
+        missing: ['recipientName'],
+      }));
       return;
     }
 
@@ -833,10 +857,7 @@ bot.on('text', async (ctx) => {
       s.pendingIntentData = preSenderDraft;
     }
     s.stage = 'awaiting_sender_name';
-    ctx.reply(
-      "Before we set up the transfer, what name should the receiver see?\n\n" +
-      "Example: Temisan Gerrard"
-    );
+    ctx.reply(await senderNameReply({ capturedTransferDraft: preSenderDraft }));
     return;
   }
 
@@ -982,10 +1003,12 @@ bot.action('confirm_payment', async (ctx) => {
 
   const verified = s.pendingVerificationData;
   if (!verified.recipientName) {
-    ctx.reply(
-      "I need the receiver's name before payment.\n\n" +
-      "Type the transfer again in your own words with the receiver, amount, and country."
-    );
+    ctx.reply(await transferDetailsReply({
+      amountUsd: verified.amountUsd,
+      currencyCode: verified.toCurrency,
+      country: verified.country,
+      missing: ['recipientName'],
+    }));
     return;
   }
   
@@ -1046,7 +1069,7 @@ bot.action('change_details', async (ctx) => {
   s.pendingIntentData = undefined;
   s.pendingVerificationData = undefined;
   s.pendingPaymentData = undefined;
-  ctx.reply("No problem. Tell me who you want to send to, how much, and the country.");
+  ctx.reply(await transferDetailsReply({ reason: 'sender_changing_transfer_details' }));
 });
 
 bot.action('delivery_link', async (ctx) => {
@@ -1087,12 +1110,12 @@ bot.action(/^alt_currency_(.+)/, async (ctx) => {
   const recipientName = s.pendingVerificationData?.recipientName;
   if (!amount) {
     s.stage = 'idle';
-    ctx.reply("Let's start fresh. How much would you like to send?");
+    ctx.reply(await transferDetailsReply({ missing: ['amountUsd'] }));
     return;
   }
   if (!recipientName) {
     s.stage = 'idle';
-    ctx.reply("Who should receive the money? Tell me the receiver, amount, and country in your own words.");
+    ctx.reply(await transferDetailsReply({ amountUsd: amount, missing: ['recipientName'] }));
     return;
   }
 
@@ -1264,7 +1287,7 @@ bot.action('deliver_copy', async (ctx) => {
 bot.action('restart', async (ctx) => {
   await ctx.answerCbQuery('No problem');
   deleteSession(ctx.chat!.id);
-  ctx.reply("No problem. Tell me who you want to send to, how much, and the country whenever you're ready.");
+  ctx.reply(await transferDetailsReply({ reason: 'sender_started_over' }));
 });
 
 // ---------------------------------------------------------------------------
