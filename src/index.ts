@@ -2,9 +2,10 @@ import { Telegraf, Markup } from 'telegraf';
 import { randomBytes } from 'crypto';
 import * as dotenv from 'dotenv';
 import { CURRENCIES, supportedCurrencyList } from './mento';
-import { chainLabel } from './chains';
+import { chainLabel, type ChainId } from './chains';
 import { scanAllChains } from './watcher';
 import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';
+import { executeWalletPayout } from './payout';
 import { 
   getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
   updateClaimStatus, getPendingClaims, type PayoutMethod, type ClaimStatus 
@@ -16,6 +17,13 @@ dotenv.config();
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TELEGRAM_BOT_TOKEN) {
   throw new Error('TELEGRAM_BOT_TOKEN is required');
+}
+
+function txExplorerUrl(chain: ChainId, txHash: string): string {
+  if (chain === 'celo') return `https://celoscan.io/tx/${txHash}`;
+  if (chain === 'arbitrum') return `https://arbiscan.io/tx/${txHash}`;
+  if (chain === 'base') return `https://basescan.org/tx/${txHash}`;
+  return `https://solscan.io/tx/${txHash}`;
 }
 
 const bot = new Telegraf(TELEGRAM_BOT_TOKEN);
@@ -30,8 +38,10 @@ const LLM_MODEL = process.env.OPENAI_MODEL || 'glm-5.1';
 const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
 const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
+const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
 const FX_API_URL = process.env.FX_API_URL || 'https://open.er-api.com/v6/latest/USD';
 const FX_CACHE_MS = Number(process.env.FX_CACHE_MS || 30 * 60 * 1000);
+const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
 // Email config (Resend)
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
 const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
@@ -58,6 +68,19 @@ function onboardingKeyboard() {
   ]);
 }
 
+function payoutMethodKeyboard() {
+  return Markup.inlineKeyboard([
+    [
+      Markup.button.callback('🏦 Bank account', 'payout_bank'),
+      Markup.button.callback('📱 Airtime & data', 'payout_airtime'),
+    ],
+    [
+      Markup.button.callback('💳 Virtual card', 'payout_card'),
+      Markup.button.callback('🪙 Crypto wallet', 'payout_wallet'),
+    ],
+  ]);
+}
+
 function senderPrompt(name?: string): string {
   return (
     `${name ? `Thanks, ${name}. ` : ''}Who are you sending money to?\n\n` +
@@ -68,8 +91,12 @@ function senderPrompt(name?: string): string {
   );
 }
 
-function paymentUrl(code: string, amount: number): string {
-  return `${DAPP_URL}/pay.html?code=${code}&amount=${amount}`;
+function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botUsername?: string } = {}): string {
+  const params = new URLSearchParams({ code, amount: String(amount) });
+  if (opts.apiBase) params.set('api', opts.apiBase);
+  if (opts.botUsername) params.set('bot', opts.botUsername);
+  const baseUrl = DAPP_URL.endsWith('/') ? DAPP_URL.slice(0, -1) : DAPP_URL;
+  return `${baseUrl}/pay.html?${params.toString()}`;
 }
 
 function createPaymentReference(): string {
@@ -342,6 +369,16 @@ async function processClaim(ctx: any, code: string) {
     return;
   }
 
+  if (claim.status === 'paying') {
+    ctx.reply('⏳ This payout is already in progress. Please wait for confirmation.');
+    return;
+  }
+
+  if (claim.status !== 'funded' && claim.status !== 'delivering') {
+    ctx.reply('This claim is not ready for payout yet. Please ask the sender to confirm payment first.');
+    return;
+  }
+
   const s = getSession((ctx as any).chat.id);
   s.stage = 'awaiting_recipient_claim';
   s.pendingClaimCode = code;
@@ -358,16 +395,7 @@ async function processClaim(ctx: any, code: string) {
       `Status: Ready to claim\n\n` +
       `If any extra verification is needed, I will ask you here before payout.\n\n` +
       `How would you like to receive your funds?`,
-    Markup.inlineKeyboard([
-      [
-        Markup.button.callback('🏦 Bank account', 'payout_bank'),
-        Markup.button.callback('📱 Airtime & data', 'payout_airtime'),
-      ],
-      [
-        Markup.button.callback('💳 Virtual card', 'payout_card'),
-        Markup.button.callback('🪙 Crypto wallet', 'payout_wallet'),
-      ],
-    ])
+    payoutMethodKeyboard()
   );
 }
 
@@ -594,7 +622,16 @@ bot.on('text', async (ctx) => {
 
     if (!isValid) return;
 
-    if (method === 'bank' && claim.currency === 'NGN' && process.env.SWITCH_SERVICE_KEY) {
+    if (method === 'bank') {
+      if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== 'NGN') {
+        ctx.reply(
+          `Bank payout is currently available only for NGN with a configured Switch integration.\n\n` +
+            `Please choose another payout method.`,
+          payoutMethodKeyboard()
+        );
+        return;
+      }
+
       try {
         const payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails as ParsedBankDetails);
         updateClaimStatus(s.pendingClaimCode, 'paying', {
@@ -631,31 +668,51 @@ bot.on('text', async (ctx) => {
       }
     }
 
-    // Demo fallback for payout methods that are not connected to a live provider.
-    updateClaimStatus(s.pendingClaimCode, 'settled', {
-      payoutMethod: method,
-      payoutDetails: parsedDetails
-    });
-    
-    s.stage = 'idle';
-    s.pendingClaimCode = undefined;
-    s.payoutMethod = undefined;
+    if (method === 'wallet') {
+      try {
+        const payout = await executeWalletPayout(claim, parsedDetails.address);
+        updateClaimStatus(s.pendingClaimCode, 'settled', {
+          payoutMethod: method,
+          payoutDetails: {
+            ...parsedDetails,
+            txHash: payout.txHash,
+            chain: payout.chain,
+            token: payout.token,
+          },
+        });
 
-    const payoutLine =
-      method === 'bank'
-        ? text.split(',').map((part) => part.trim()).filter(Boolean).join(' · ')
-        : method === 'airtime'
-          ? `Airtime/data to ${text.trim()}`
-          : method === 'card'
-            ? 'Virtual card requested'
-            : `Wallet payout to ${text.trim().slice(0, 10)}...`;
+        s.stage = 'idle';
+        s.pendingClaimCode = undefined;
+        s.payoutMethod = undefined;
 
-    ctx.reply(
-      `✅ **Demo payout recorded.**\n\n` +
-        `$${claim.amountUsd} → ~${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency}\n` +
-        `${payoutLine}\n` +
-        `Connect a payout provider before using this in production.`
-    );
+        const txUrl = txExplorerUrl(payout.chain, payout.txHash);
+        ctx.reply(
+          `✅ **Paid onchain.**\n\n` +
+            `$${claim.amountUsd} ${payout.token} sent to ${parsedDetails.address.slice(0, 10)}...\n` +
+            `Chain: ${chainLabel(payout.chain)}\n` +
+            `Tx: ${txUrl}`
+        );
+        return;
+      } catch (error) {
+        console.error('Wallet payout failed:', error);
+        ctx.reply(
+          `I couldn't complete the wallet payout yet.\n\n` +
+            `Please verify the payout wallet and escrow configuration, then try again.`
+        );
+        return;
+      }
+    }
+
+    if (method === 'airtime' || method === 'card') {
+      ctx.reply(
+        `${method === 'airtime' ? 'Airtime' : 'Virtual card'} payouts are not configured in this deployment yet.\n\n` +
+          `Please choose bank (NGN) or crypto wallet for a live payout.`,
+        payoutMethodKeyboard()
+      );
+      return;
+    }
+
+    ctx.reply('Unsupported payout method. Please choose a payout option again.', payoutMethodKeyboard());
     return;
   }
 
@@ -791,7 +848,29 @@ bot.action('confirm_payment', async (ctx) => {
   s.stage = 'awaiting_payment';
   s.pendingPaymentData = data;
 
-  const paymentLink = paymentUrl(paymentReference, data.amountUsd);
+  const paymentLink = paymentUrl(paymentReference, data.amountUsd, {
+    apiBase: PAY_API_BASE_URL,
+    botUsername: ctx.botInfo.username,
+  });
+  const now = Date.now();
+  setClaim(paymentReference, {
+    id: paymentReference,
+    code: paymentReference,
+    senderChatId: ctx.chat!.id,
+    senderName: data.senderName || s.senderName,
+    amountUsd: data.amountUsd,
+    sourceChain: 'celo',
+    sourceToken: 'STABLE',
+    sourceTxHash: '',
+    currency: data.toCurrency,
+    country: data.country,
+    expectedLocalAmount: data.expectedOut,
+    rate: data.rate,
+    status: 'pending',
+    paymentLink,
+    createdAt: now,
+    expiresAt: now + 5 * 60 * 1000,
+  });
 
   ctx.reply(
     `✅ **Estimate Confirmed**\n\n` +
@@ -874,72 +953,56 @@ bot.action(/^alt_currency_(.+)/, async (ctx) => {
 bot.action('check_payment', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  
-  // Handle the new flow: waiting for payment to generate code
-  if (s.stage === 'awaiting_payment' && s.pendingPaymentData) {
-    await ctx.reply('Checking whether your payment has arrived...');
-    await ctx.sendChatAction('typing');
 
-    // For demo purposes, simulate a successful payment detection after a brief delay
-    // In production, the watcher.ts would detect this and update the session automatically.
-    await new Promise(resolve => setTimeout(resolve, 1500));
-
-    const data = s.pendingPaymentData;
-    const claimCode = generateClaimCode();
-    const claimLink = `https://t.me/${ctx.botInfo.username}?start=claim_${claimCode}`;
-
-    // Save to DB as funded, now that payment is confirmed
-    setClaim(claimCode, {
-      id: claimCode, code: claimCode, senderChatId: ctx.chat!.id,
-      senderName: data.senderName || s.senderName,
-      amountUsd: data.amountUsd, sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '0xSIMULATED...',
-      currency: data.toCurrency, country: data.country, expectedLocalAmount: data.expectedOut,
-      rate: data.rate, status: 'funded', paymentLink: claimLink,
-      createdAt: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-    });
-
-    s.stage = 'awaiting_delivery_choice';
-    s.pendingClaimCode = claimCode;
-    s.pendingPaymentData = undefined;
-
-    ctx.reply(
-      `✅ **$${data.amountUsd} payment confirmed.**\n\n` +
-      `Your secure claim code is: \`${claimCode}\`\n` +
-      `Estimated payout: ~${fmt(data.expectedOut)} ${data.toCurrency}\n\n` +
-      `How would you like to share this with the receiver?`,
-      Markup.inlineKeyboard([
-        [Markup.button.callback('Copy claim link', 'delivery_link')],
-        [Markup.button.callback('Send by email', 'delivery_email')],
-        [Markup.button.callback('Done', 'restart')]
-      ])
-    );
-    return;
-  }
-
-  // Legacy flow fallback (if pendingClaimCode already exists)
-  if (!s.amountUsd || !s.pendingClaimCode) {
-    ctx.reply("Let's start fresh — how much would you like to send?");
-    return;
-  }
-
-  const claim = getClaim(s.pendingClaimCode);
-  if (claim && claim.expiresAt < Date.now()) {
-    updateClaimStatus(s.pendingClaimCode, 'expired');
-    ctx.reply("❌ This payment link has expired. Please start a new transfer.");
-    s.stage = 'idle';
-    s.pendingClaimCode = undefined;
+  if (s.stage !== 'awaiting_payment' || !s.pendingPaymentData) {
+    ctx.reply('Session expired. Please start a new transfer.');
     return;
   }
 
   await ctx.reply('Checking whether your payment has arrived...');
   await ctx.sendChatAction('typing');
+  const data = s.pendingPaymentData;
+  const paymentReference = data.paymentReference;
+  let pendingPaymentClaim = paymentReference ? getClaim(paymentReference) : undefined;
+  if (paymentReference) {
+    if (pendingPaymentClaim && pendingPaymentClaim.status === 'pending' && pendingPaymentClaim.expiresAt < Date.now()) {
+      updateClaimStatus(paymentReference, 'expired');
+      s.stage = 'idle';
+      s.pendingPaymentData = undefined;
+      ctx.reply('❌ This payment link has expired. Please start a new transfer.');
+      return;
+    }
+  }
 
-  const result = await scanAllChains(s.amountUsd, s.selectedChain);
+  let detectedChain: ChainId | undefined;
+  let detectedToken: string | undefined;
+  let detectedTxHash: string | undefined;
 
-  if (!result.found) {
+  if (pendingPaymentClaim?.status === 'funded' && pendingPaymentClaim.sourceTxHash) {
+    detectedChain = pendingPaymentClaim.sourceChain;
+    detectedToken = pendingPaymentClaim.sourceToken;
+    detectedTxHash = pendingPaymentClaim.sourceTxHash;
+  } else {
+    const result = await scanAllChains(data.amountUsd, s.selectedChain);
+    if (result.found && result.chain && result.txHash) {
+      detectedChain = result.chain;
+      detectedToken = result.token || 'USDT';
+      detectedTxHash = result.txHash;
+      if (paymentReference) {
+        updateClaimStatus(paymentReference, 'funded', {
+          sourceChain: detectedChain,
+          sourceToken: detectedToken,
+          sourceTxHash: detectedTxHash,
+        });
+        pendingPaymentClaim = getClaim(paymentReference);
+      }
+    }
+  }
+
+  if (!detectedChain || !detectedTxHash) {
     ctx.reply(
       '⏳ **Payment not found yet.**\n\n' +
-        'No matching payment detected yet. If you just sent it, wait ~10 seconds and try again.',
+        'No matching onchain payment detected yet. If you just sent it, wait ~10 seconds and try again.',
       Markup.inlineKeyboard([
         [Markup.button.callback('🔄 Check Again', 'check_payment')],
         [Markup.button.callback('↩️ Cancel', 'restart')],
@@ -948,27 +1011,41 @@ bot.action('check_payment', async (ctx) => {
     return;
   }
 
-  // Payment found — update claim and offer delivery
-  if (claim) {
-    updateClaimStatus(s.pendingClaimCode, 'funded', {
-      sourceChain: result.chain!,
-      sourceToken: result.token || 'USDT',
-      sourceTxHash: result.txHash || '',
-    });
-  }
+  const claimCode = generateClaimCode();
+  const claimLink = `https://t.me/${ctx.botInfo.username}?start=claim_${claimCode}`;
+  setClaim(claimCode, {
+    id: claimCode,
+    code: claimCode,
+    senderChatId: ctx.chat!.id,
+    senderName: data.senderName || s.senderName,
+    amountUsd: data.amountUsd,
+    sourceChain: detectedChain,
+    sourceToken: detectedToken || 'USDT',
+    sourceTxHash: detectedTxHash,
+    currency: data.toCurrency,
+    country: data.country,
+    expectedLocalAmount: data.expectedOut,
+    rate: data.rate,
+    status: 'funded',
+    paymentLink: claimLink,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+  });
 
   ctx.reply(
-    `✅ **$${s.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
-      `Your claim code is: **${s.pendingClaimCode}**\n\n` +
+    `✅ **$${data.amountUsd} ${detectedToken || 'USDT'} received!** on ${chainLabel(detectedChain)}\\n\\n` +
+      `Your claim code is: **${claimCode}**\n\n` +
       'How would you like to deliver it to the recipient?',
     Markup.inlineKeyboard([
-      [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
-      [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
-      [Markup.button.callback('📋 Copy code', 'deliver_copy')],
+      [Markup.button.callback('Copy claim link', 'delivery_link')],
+      [Markup.button.callback('Send by email', 'delivery_email')],
+      [Markup.button.callback('Done', 'restart')]
     ])
   );
 
   s.stage = 'awaiting_delivery_choice';
+  s.pendingClaimCode = claimCode;
+  s.pendingPaymentData = undefined;
 });
 
 // ---- Delivery method handlers -----------------------------------------------
@@ -1032,8 +1109,9 @@ setInterval(async () => {
   try {
     const pendingClaims = getPendingClaims();
     for (const claim of pendingClaims) {
-      // Only expire unfunded payment links. Funded claims should not expire 
-      // here, as the recipient still needs time to claim them.
+      if (!claim.code.startsWith('PAY-')) {
+        continue;
+      }
       if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
         updateClaimStatus(claim.code, 'expired');
         try {
@@ -1041,35 +1119,41 @@ setInterval(async () => {
         } catch (e) { /* ignore if user blocked bot */ }
         continue;
       }
-
-      if (claim.status === 'pending') {
-        const result = await scanAllChains(claim.amountUsd, undefined, claim.sourceToken);
-        if (result.found && result.txHash) {
-          // Idempotency check: ensure we haven't already processed this exact txHash
-          const freshClaim = getClaim(claim.code);
-          if (freshClaim?.status !== 'pending') continue;
-          if (freshClaim?.sourceTxHash === result.txHash) continue;
-
-          updateClaimStatus(claim.code, 'funded', {
-            sourceChain: result.chain!,
-            sourceToken: result.token || 'USDT',
-            sourceTxHash: result.txHash,
-          });
-          try {
-            await bot.telegram.sendMessage(
-              claim.senderChatId,
-              `✅ **$${claim.amountUsd} ${result.token || 'USDT'} received!** on ${chainLabel(result.chain!)}\n\n` +
-              `Your claim code is: **${claim.code}**\n\n` +
-              `How would you like to deliver it to the recipient?`,
-              Markup.inlineKeyboard([
-                [Markup.button.callback('📧 Email to recipient', 'deliver_email')],
-                [Markup.button.callback('✈️ Send Telegram link', 'deliver_telegram')],
-                [Markup.button.callback('📋 Copy code', 'deliver_copy')],
-              ])
-            );
-          } catch (e) { /* ignore if user blocked bot */ }
-        }
+      if (claim.status !== 'pending') {
+        continue;
       }
+
+      const result = await scanAllChains(claim.amountUsd);
+      if (!result.found || !result.txHash || !result.chain) {
+        continue;
+      }
+
+      const freshClaim = getClaim(claim.code);
+      if (freshClaim?.status !== 'pending') {
+        continue;
+      }
+      if (freshClaim?.sourceTxHash === result.txHash) {
+        continue;
+      }
+
+      updateClaimStatus(claim.code, 'funded', {
+        sourceChain: result.chain,
+        sourceToken: result.token || 'USDT',
+        sourceTxHash: result.txHash,
+      });
+
+      try {
+        await bot.telegram.sendMessage(
+          claim.senderChatId,
+          `✅ Payment detected for ${claim.code}.\\n\\n` +
+          `Amount: $${claim.amountUsd} ${result.token || 'USDT'} on ${chainLabel(result.chain)}.\\n\\n` +
+          `Tap below to finalize and generate the receiver claim code.`,
+          Markup.inlineKeyboard([
+            [Markup.button.callback('Generate claim code', 'check_payment')],
+            [Markup.button.callback('Cancel transfer', 'restart')],
+          ])
+        );
+      } catch (e) { /* ignore if user blocked bot */ }
     }
   } catch (error) {
     console.error('Background payment watcher error:', error);
@@ -1086,10 +1170,21 @@ const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || `bot${TELEGRAM_BOT_TOKEN}`;
 const HOOK_PATH = `/${WEBHOOK_SECRET}`;
 const WEBHOOK_URL = `https://${DOMAIN}${HOOK_PATH}`;
 const webhookHandler = bot.webhookCallback(HOOK_PATH);
+const apiCorsHeaders = {
+  'access-control-allow-origin': API_CORS_ORIGIN,
+  'access-control-allow-methods': 'GET,OPTIONS',
+  'access-control-allow-headers': 'content-type',
+};
 
 const server = createServer(async (req, res) => {
   const path = req.url?.split('?')[0] || '/';
   const url = new URL(req.url || '', `http://${req.headers.host}`);
+
+  if (req.method === 'OPTIONS' && path.startsWith('/api/')) {
+    res.writeHead(204, apiCorsHeaders);
+    res.end();
+    return;
+  }
 
   // Health check
   if (req.method === 'GET' && (path === '/' || path === '/healthz')) {
@@ -1102,17 +1197,21 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && path === '/api/status') {
     const code = url.searchParams.get('code');
     if (!code) {
-      res.writeHead(400, { 'content-type': 'application/json' });
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Missing code parameter' }));
       return;
     }
-    const claim = getClaim(code);
+    let claim = getClaim(code);
     if (!claim) {
-      res.writeHead(404, { 'content-type': 'application/json' });
+      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Claim not found' }));
       return;
     }
-    res.writeHead(200, { 'content-type': 'application/json' });
+    if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
+      updateClaimStatus(code, 'expired');
+      claim = getClaim(code)!;
+    }
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
     res.end(JSON.stringify({ 
       status: claim.status, 
       sourceChain: claim.sourceChain,

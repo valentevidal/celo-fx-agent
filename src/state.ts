@@ -314,7 +314,7 @@ export function deleteSession(chatId: number): void {
 export function generateClaimCode(): string {
   let code: string;
   do {
-    code = 'STL-' + randomBytes(6).toString('hex').toUpperCase();
+    code = 'STL-' + randomBytes(2).toString('hex').toUpperCase();
   } while (getClaim(code));
   return code;
 }

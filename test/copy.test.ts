@@ -15,3 +15,16 @@ test('sender flow does not ask for relationship or purpose before payment', () =
     assert.equal(source.includes(copy), false, `Unexpected sender hard-stop copy: ${copy}`);
   }
 });
+
+test('payment confirmation and payout paths do not use simulation/demo fallbacks', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const forbiddenFlowCopy = [
+    '0xSIMULATED...',
+    'Demo payout recorded.',
+    'For demo purposes, simulate a successful payment detection',
+  ];
+
+  for (const copy of forbiddenFlowCopy) {
+    assert.equal(source.includes(copy), false, `Unexpected simulated/demo flow copy: ${copy}`);
+  }
+});

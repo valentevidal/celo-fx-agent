@@ -79,6 +79,8 @@ Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and
 | `SLIPPAGE_BPS` | slippage guard, basis points (default 100 = 1%) |
 | `MAX_USD` | per-transfer safety cap |
 | `DAPP_URL` | public URL of the wallet execution page |
+| `PAY_API_BASE_URL` | optional absolute backend API URL embedded in pay links (recommended when frontend is on Cloudflare and backend is on Fly) |
+| `API_CORS_ORIGIN` | allowed origin for cross-origin `/api/status` requests (set to `*` or your frontend origin) |
 | `FX_API_URL` | optional no-key FX quote endpoint override; defaults to ExchangeRate-API open access |
 | `SWITCH_SERVICE_KEY` | Switch service key for NGN bank payout initiation; store as a secret, never commit it |
 | `SWITCH_API_URL` | Switch API base URL; defaults to `https://api.onswitch.xyz` |
@@ -88,7 +90,9 @@ Host `public/execute.html` anywhere static (GitHub Pages / Vercel / Netlify) and
 Open the generated `DAPP_URL?...` link inside **MiniPay** (or any Celo wallet browser) on an account holding cUSD. Quoting and the full bot flow work today without funds; only the final on-chain swap needs a funded wallet.
 
 ### Production Deployment
-Production deploys are handled by GitHub Actions. Pull requests and pushes must pass TypeScript, Fly config validation, and Docker image build checks; pushes to `main` deploy to Fly automatically.
+Production deploy is split:
+- Backend bot runtime deploys to Fly through GitHub Actions.
+- Frontend (`public/`) deploys to Cloudflare Pages through Wrangler (`npm run cf:deploy:prod`).
 
 See [docs/deployment.md](docs/deployment.md) for the deployment rule and required `FLY_API_TOKEN` GitHub secret.
 

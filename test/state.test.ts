@@ -68,3 +68,9 @@ test('persists partial sender intent while waiting for recipient name', async ()
   assert.equal(reloaded.currencyCode, 'NGN');
   assert.equal(reloaded.country, 'Nigeria');
 });
+
+test('generates short claim codes in STL-XXXX format', async () => {
+  const { generateClaimCode } = await import('../src/state');
+  const code = generateClaimCode();
+  assert.match(code, /^STL-[A-F0-9]{4}$/);
+});

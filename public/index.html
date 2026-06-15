@@ -334,6 +334,53 @@
       margin-top: 34px;
     }
 
+    .hero-trust {
+      margin-top: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .trust-pill {
+      min-height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--color-line);
+      background: #fff;
+      color: var(--color-muted);
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .flow-strip {
+      margin-top: 24px;
+      padding: 14px;
+      border-radius: 12px;
+      background: #f8f8f8;
+      border: 1px solid var(--color-line);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .flow-step {
+      font-size: 13px;
+      color: var(--color-muted);
+      line-height: 1.45;
+    }
+
+    .flow-step strong {
+      color: var(--color-ink);
+      display: block;
+      margin-bottom: 2px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
     /* --- Transfer board (animated demo) --- */
 
     .transfer-board {
@@ -1234,6 +1281,10 @@
       .button {
         width: 100%;
       }
+
+      .flow-strip {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
@@ -1246,7 +1297,6 @@
       <div class="nav-right">
         <div class="nav-links" id="navMenu">
           <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Payout options</a>
-          <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Payouts</a>
           <a class="button secondary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
         </div>
         <button class="menu-toggle" aria-label="Toggle menu" onclick="document.getElementById('navMenu').classList.toggle('is-open')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
@@ -1257,11 +1307,21 @@
       <div class="hero-copy">
         <h1>Send funds. They choose how they’re paid.</h1>
         <p class="lead">
-          Send USDT or USDC. No app needed on their end.
+          Send USDT or USDC in Telegram. Your recipient picks bank, airtime, card, or wallet when they claim.
         </p>
         <div class="hero-actions">
-          <a class="button primary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
+          <a class="button primary" href="https://t.me/FxCeloBot?start=send">Start transfer in Telegram</a>
           <a class="button secondary" href="#rails">Payout options</a>
+        </div>
+        <div class="hero-trust" aria-label="Trust markers">
+          <span class="trust-pill">Live FX estimate before you pay</span>
+          <span class="trust-pill">Payment link expires in 5 minutes</span>
+          <span class="trust-pill">Receiver chooses payout rail</span>
+        </div>
+        <div class="flow-strip" aria-label="How it works">
+          <div class="flow-step"><strong>Step 1</strong>Start in Telegram and confirm your quote.</div>
+          <div class="flow-step"><strong>Step 2</strong>Pay from your wallet on your preferred chain.</div>
+          <div class="flow-step"><strong>Step 3</strong>Share the claim code. Receiver picks payout.</div>
         </div>
       </div>
 

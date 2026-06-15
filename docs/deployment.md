@@ -1,31 +1,36 @@
 # Deployment Rule
+Production is split by surface:
+- Backend bot runtime stays on Fly and continues deploying from GitHub Actions.
+- Frontend payment/landing pages are deployed to Cloudflare Pages via Wrangler.
 
-Production deploys must go through GitHub Actions.
-
+## Backend (Fly)
 - Pull requests and pushes run install, TypeScript, Fly config validation, and Docker build checks.
-- Pushes to `main` deploy to Fly only after those checks pass.
-- The deploy command uses `--ha=false` because this Telegram bot keeps in-memory session state and should run as one webhook receiver.
-- Fly stays configured with one warm machine in `fly.toml` so Telegram webhooks do not depend on cold starts.
-- Do not deploy from a local machine except for emergency recovery. If you do, immediately commit the repo change that made it necessary and let CI/CD redeploy the same revision.
+- Pushes to `main` deploy backend to Fly after checks pass.
+- Deploy uses `--ha=false` because this Telegram bot is a single webhook receiver.
+- Keep one warm machine in `fly.toml` to avoid webhook cold-start delays.
 
-## Required GitHub Secret
-
-Add this repository secret in GitHub:
-
+### Required GitHub secret
 ```text
 FLY_API_TOKEN
 ```
 
-Create it with a Fly deploy token:
-
+Create and set it:
 ```bash
 flyctl tokens create deploy -a celo-fx-agent -x 999999h
 ```
 
-Copy the full token value into GitHub at:
-
-```text
-Settings -> Secrets and variables -> Actions -> New repository secret
+## Frontend (Cloudflare Pages)
+- Cloudflare is the source of truth for `public/` deployments.
+- Deploy from the repo root with:
+```bash
+npm run cf:deploy:prod
 ```
+- Use preview deploys during iteration with:
+```bash
+npm run cf:deploy
+```
+- Ensure the payment page has backend API access by setting:
+  - `PAY_API_BASE_URL` in backend env so generated pay links include `?api=...`
+  - `API_CORS_ORIGIN` in backend env for cross-origin `/api/status` polling from Cloudflare
 
-Runtime secrets such as `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`, and `WEBHOOK_SECRET` stay in Fly secrets, not in GitHub workflow files or committed env files.
+Runtime secrets such as `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`, and `WEBHOOK_SECRET` stay in Fly secrets, not in committed files.
