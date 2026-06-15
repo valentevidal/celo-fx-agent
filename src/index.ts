@@ -188,6 +188,7 @@ Your users may not be tech-savvy, so avoid jargon. Speak like a helpful, friendl
 2. Extract the amount in USD, target currency/country, and the recipient/person label if present.
 3. CRITICAL: If the amount, country, OR recipient is missing, set needsHelp: true and provide a warm, 1-2 sentence greeting asking only for the missing info. Do not guess.
 4. If all three are present, set needsHelp: false.
+5. Do not ask the sender for relationship, purpose, source of funds, or a rigid comma-separated format. If extra checks are needed, they happen when the receiver claims.
 
 Return ONLY a valid JSON object with this exact schema:
 {
@@ -355,6 +356,7 @@ async function processClaim(ctx: any, code: string) {
       `You get: ~${fmt(estimatedLocal)} ${claim.currency}\n` +
       rateLine +
       `Status: Ready to claim\n\n` +
+      `If any extra verification is needed, I will ask you here before payout.\n\n` +
       `How would you like to receive your funds?`,
     Markup.inlineKeyboard([
       [
@@ -463,8 +465,8 @@ bot.on('text', async (ctx) => {
     const recipientName = cleanName(text);
     if (!recipientName) {
       ctx.reply(
-        "Please send the receiver's name or label.\n\n" +
-        "Example: Ada Okafor"
+        "Who should receive it?\n\n" +
+        "You can say a name or simple label, like Ada, my mum, or my brother in Lagos."
       );
       return;
     }
@@ -708,7 +710,7 @@ bot.on('text', async (ctx) => {
     s.country = currency.country;
     ctx.reply(
       intent.greeting ||
-        `Who should receive the $${intent.amount} in ${currency.country}?`
+        `Who should receive the $${intent.amount} in ${currency.country}? You can say a name or simple label.`
     );
     return;
   }
