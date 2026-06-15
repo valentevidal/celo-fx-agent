@@ -8,6 +8,96 @@ export interface PaymentResult {
   amount?: bigint;
   chain?: ChainId;
   token?: string;
+  tokenSummary?: string;
+  payer?: string;
+  refundTransfers?: Array<{
+    token: string;
+    amount: string;
+    decimals: number;
+    txHash: string;
+  }>;
+}
+
+export interface EvmTransferCandidate {
+  txHash: string;
+  from: string;
+  token: string;
+  amount: bigint;
+  decimals: number;
+  blockNumber?: bigint;
+  logIndex?: number;
+}
+
+function toUsdMicros(amount: bigint, decimals: number): bigint {
+  const usdDecimals = 6n;
+  const tokenDecimals = BigInt(decimals);
+  if (tokenDecimals === usdDecimals) return amount;
+  if (tokenDecimals > usdDecimals) return amount / (10n ** (tokenDecimals - usdDecimals));
+  return amount * (10n ** (usdDecimals - tokenDecimals));
+}
+
+function expectedUsdMicros(expectedAmountUsd: number): bigint {
+  return parseUnits(expectedAmountUsd.toString(), 6);
+}
+
+function stableTokenPreference(tokens: Set<string>): string {
+  if (tokens.has('USDC')) return 'USDC';
+  if (tokens.has('USDT')) return 'USDT';
+  return Array.from(tokens).sort()[0] || 'USDC';
+}
+
+export function summarizeEvmTransfersForPayment(
+  expectedAmountUsd: number,
+  transfers: EvmTransferCandidate[],
+): PaymentResult {
+  const expected = expectedUsdMicros(expectedAmountUsd);
+  const ordered = [...transfers].sort((a, b) => {
+    const blockDelta = Number((a.blockNumber ?? 0n) - (b.blockNumber ?? 0n));
+    if (blockDelta !== 0) return blockDelta;
+    return (a.logIndex ?? 0) - (b.logIndex ?? 0);
+  });
+
+  const byPayer = new Map<string, EvmTransferCandidate[]>();
+  for (const transfer of ordered) {
+    const payer = transfer.from.toLowerCase();
+    const existing = byPayer.get(payer) || [];
+    existing.push(transfer);
+    byPayer.set(payer, existing);
+  }
+
+  for (const [payer, payerTransfers] of byPayer) {
+    let total = 0n;
+    const tokens = new Set<string>();
+    const txHashes: string[] = [];
+    const refundTransfers: PaymentResult['refundTransfers'] = [];
+
+    for (const transfer of payerTransfers) {
+      total += toUsdMicros(transfer.amount, transfer.decimals);
+      tokens.add(transfer.token);
+      if (!txHashes.includes(transfer.txHash)) txHashes.push(transfer.txHash);
+      refundTransfers.push({
+        token: transfer.token,
+        amount: transfer.amount.toString(),
+        decimals: transfer.decimals,
+        txHash: transfer.txHash,
+      });
+
+      if (total === expected) {
+        return {
+          found: true,
+          txHash: txHashes.join(','),
+          amount: total,
+          token: stableTokenPreference(tokens),
+          tokenSummary: Array.from(tokens).sort().join('+'),
+          payer,
+          refundTransfers,
+        };
+      }
+      if (total > expected) break;
+    }
+  }
+
+  return { found: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -25,15 +115,15 @@ export async function scanEvmPayments(
   try {
     const blockNumber = await chain.client.getBlockNumber();
     const lastScanned = getLastScannedBlock(chainId);
-    // Fallback to 2000 blocks (~2-4 hours) if no history or state is corrupted
-    const fromBlock = lastScanned > 0n && lastScanned < blockNumber 
-      ? lastScanned 
+    // Keep a small overlap so RPC/indexing lag does not permanently skip a recent transfer.
+    const scanOverlapBlocks = 20n;
+    const fromBlock = lastScanned > scanOverlapBlocks && lastScanned < blockNumber
+      ? lastScanned - scanOverlapBlocks
       : (blockNumber > 2000n ? blockNumber - 2000n : 0n);
+    const transfers: EvmTransferCandidate[] = [];
 
     for (const token of chain.tokens) {
       if (tokenSymbol && token.symbol !== tokenSymbol) continue;
-
-      const expected = parseUnits(expectedAmountUsd.toString(), token.decimals);
 
       const logs = await chain.client.getLogs({
         address: token.address,
@@ -45,17 +135,23 @@ export async function scanEvmPayments(
 
       for (const log of logs) {
         const value = (log.args as any).value as bigint;
-        if (value === expected) {
-          setLastScannedBlock(chainId, blockNumber);
-          return {
-            found: true,
-            txHash: log.transactionHash,
-            amount: value,
-            chain: chainId,
-            token: token.symbol,
-          };
-        }
+        const from = (log.args as any).from as string | undefined;
+        if (!from || value <= 0n) continue;
+        transfers.push({
+          txHash: log.transactionHash,
+          from,
+          amount: value,
+          decimals: token.decimals,
+          token: token.symbol,
+          blockNumber: log.blockNumber,
+          logIndex: log.logIndex,
+        });
       }
+    }
+    const summary = summarizeEvmTransfersForPayment(expectedAmountUsd, transfers);
+    if (summary.found) {
+      setLastScannedBlock(chainId, blockNumber);
+      return { ...summary, chain: chainId };
     }
     // Update even if no payment found, to advance the window and save RPC calls
     setLastScannedBlock(chainId, blockNumber);

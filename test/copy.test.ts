@@ -81,3 +81,39 @@ test('send entrypoints collect transfer details before sender display name', () 
   assert.match(textSendBlock, /transferDetailsReply/);
   assert.doesNotMatch(textSendBlock, /awaiting_sender_name/);
 });
+
+test('raw claim codes route to receiver claim flow before sender intake', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const textHandlerBlock = source.slice(
+    source.indexOf("bot.on('text'"),
+    source.indexOf('// --- Sender onboarding input ---')
+  );
+  const rawClaimIndex = textHandlerBlock.indexOf('rawClaimCodeMatch');
+  const senderCommandIndex = textHandlerBlock.indexOf("send|send money|send funds");
+
+  assert.notEqual(rawClaimIndex, -1, 'Expected text handler to detect raw STL claim codes');
+  assert.notEqual(senderCommandIndex, -1, 'Expected sender command branch to still exist');
+  assert.equal(rawClaimIndex < senderCommandIndex, true, 'Raw claim codes must be processed before sender intake branches');
+  assert.match(textHandlerBlock, /await processClaim\(ctx, rawClaimCodeMatch\[1\]\.toUpperCase\(\)\);/);
+});
+
+test('claim delivery email is branded html with text fallback', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+
+  assert.match(source, /function buildClaimEmail/);
+  assert.match(source, /html:/);
+  assert.match(source, /Settley Send/);
+  assert.match(source, /settleysend-logo/);
+  assert.match(source, /sendEmail\(emailPayload\.to, emailPayload\.subject, emailPayload\.text, emailPayload\.html\)/);
+});
+
+test('funded payment references can recover claim code or refund sender wallet', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+
+  assert.equal(source.includes('`recover_payment_${claim.code}`'), true);
+  assert.equal(source.includes('`refund_payment_${claim.code}`'), true);
+  assert.equal(source.includes("bot.action(/^recover_payment_(PAY-.+)$/"), true);
+  assert.equal(source.includes("bot.action(/^refund_payment_(PAY-.+)$/"), true);
+  assert.match(source, /executeWalletRefundPlan/);
+  assert.match(source, /refund_pending/);
+});

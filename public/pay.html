@@ -10,18 +10,20 @@
       --ink: #0f172a;
       --muted: #475569;
       --paper: #ffffff;
-      --line: #d9e2ec;
-      --accent: #1d4ed8;
-      --accent-dark: #1e40af;
-      --accent-soft: #eff6ff;
+      --line: #cbd5e1;
+      --accent: #0f766e;
+      --accent-dark: #115e59;
+      --accent-soft: #ecfdf5;
       --warn-bg: #fff7ed;
       --warn-ink: #9a3412;
+      --danger-bg: #fef2f2;
+      --danger-ink: #991b1b;
       --mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
     }
     * { box-sizing: border-box; margin: 0; }
     html, body {
       min-height: 100vh;
-      background: radial-gradient(120% 120% at 50% -10%, #dbeafe 0%, #f8fbff 40%, #f1f5f9 100%);
+      background: #eef2f6;
       color: var(--ink);
       font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
@@ -30,15 +32,15 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 30px 16px;
+      padding: 28px 16px;
     }
     .card {
-      width: min(540px, 100%);
-      border-radius: 20px;
-      border: 1px solid #d8e3f0;
+      width: min(620px, 100%);
+      border-radius: 8px;
+      border: 1px solid var(--line);
       background: var(--paper);
-      box-shadow: 0 18px 50px rgba(15, 23, 42, 0.1);
-      padding: 26px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      padding: 24px;
     }
     .header-row {
       display: flex;
@@ -59,8 +61,8 @@
       font-weight: 800;
       color: var(--accent);
       background: var(--accent-soft);
-      border: 1px solid #bfdbfe;
-      border-radius: 999px;
+      border: 1px solid #99f6e4;
+      border-radius: 6px;
       padding: 6px 10px;
     }
     h1 {
@@ -81,19 +83,29 @@
       font-size: 42px;
       font-weight: 900;
       text-align: center;
-      padding: 16px 0 14px;
+      padding: 18px 0 12px;
       color: var(--ink);
       letter-spacing: -0.02em;
     }
+    .amount-caption {
+      margin: -4px 0 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
     .compliance-note {
       margin-bottom: 14px;
-      border: 1px solid #dbe3ee;
-      border-radius: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
       background: #f8fafc;
       padding: 11px 12px;
       font-size: 12px;
       color: #334155;
       line-height: 1.45;
+    }
+    .compliance-note strong {
+      color: var(--ink);
     }
     .section-label {
       font-size: 12px;
@@ -111,7 +123,7 @@
     }
     .chain-opt {
       padding: 14px 10px;
-      border-radius: 12px;
+      border-radius: 8px;
       background: #f8fafc;
       text-align: center;
       font-size: 14px;
@@ -122,12 +134,12 @@
       color: var(--ink);
     }
     .chain-opt:hover {
-      border-color: #93c5fd;
-      background: #f8fbff;
+      border-color: #5eead4;
+      background: #f8fffd;
     }
     .chain-opt.selected {
       background: var(--accent-soft);
-      border-color: #60a5fa;
+      border-color: #14b8a6;
       color: var(--accent);
     }
     .chain-opt .chain-name { display: block; font-weight: 820; }
@@ -135,7 +147,7 @@
     .network-hint {
       margin-bottom: 14px;
       padding: 11px 12px;
-      border-radius: 10px;
+      border-radius: 8px;
       background: #f8fafc;
       border: 1px solid var(--line);
       font-size: 12px;
@@ -147,6 +159,11 @@
       background: var(--warn-bg);
       border-color: #fed7aa;
     }
+    .network-hint.danger {
+      color: var(--danger-ink);
+      background: var(--danger-bg);
+      border-color: #fecaca;
+    }
     .method-toggle {
       display: flex;
       gap: 8px;
@@ -155,7 +172,7 @@
     .method-btn {
       flex: 1;
       padding: 12px;
-      border-radius: 10px;
+      border-radius: 8px;
       background: #f8fafc;
       text-align: center;
       font-size: 13px;
@@ -167,14 +184,14 @@
     }
     .method-btn.selected {
       background: var(--accent-soft);
-      border-color: #60a5fa;
+      border-color: #14b8a6;
       color: var(--accent);
     }
     .deposit-section { display: none; }
     .deposit-section.active { display: block; }
     .address-box {
       padding: 14px 14px 14px 16px;
-      border-radius: 12px;
+      border-radius: 8px;
       background: #f8fafc;
       border: 1px solid var(--line);
       font-family: var(--mono);
@@ -190,7 +207,7 @@
       top: 9px;
       right: 9px;
       padding: 7px 12px;
-      border-radius: 8px;
+      border-radius: 6px;
       background: var(--accent);
       color: white;
       border: none;
@@ -204,7 +221,7 @@
     .connect-btn {
       width: 100%;
       padding: 15px;
-      border-radius: 12px;
+      border-radius: 8px;
       background: var(--accent);
       color: white;
       border: none;
@@ -260,6 +277,13 @@
       opacity: 0.45;
       cursor: not-allowed;
     }
+    @media (max-width: 520px) {
+      body { padding: 14px 10px; }
+      .card { padding: 18px; }
+      .chain-grid { grid-template-columns: 1fr; }
+      .method-toggle { flex-direction: column; }
+      .amount { font-size: 34px; }
+    }
   </style>
 </head>
 <body>
@@ -269,17 +293,18 @@
       <span class="timer" id="timer">5:00</span>
     </div>
     <h1>Complete your payment</h1>
-    <p class="subhead">Use this secure payment page to fund the transfer and unlock the receiver claim code.</p>
-    <div class="amount" id="amountDisplay">$50 USDT</div>
+    <p class="subhead">Fund this transfer with USDT or USDC on one supported EVM network.</p>
+    <div class="amount" id="amountDisplay">$50</div>
+    <div class="amount-caption">USDT or USDC accepted</div>
     <div class="compliance-note">
-      Send the exact requested amount. If you send less or more than the stated amount, automatic confirmation may fail and manual support may be required.
+      <strong>Confirmation rule:</strong> send the exact total shown. One transaction is fastest. Split USDT/USDC payments are accepted only when they come from the same wallet on the same network and add up exactly.
     </div>
 
     <div class="section-label">Select network</div>
     <div class="chain-grid" id="chainGrid">
       <button class="chain-opt selected" data-chain="celo">
         <span class="chain-name">Celo</span>
-        <span class="chain-tokens">USDT · USDC · cUSD</span>
+        <span class="chain-tokens">USDT · USDC</span>
       </button>
       <button class="chain-opt" data-chain="arbitrum">
         <span class="chain-name">Arbitrum</span>
@@ -287,15 +312,11 @@
       </button>
       <button class="chain-opt" data-chain="base">
         <span class="chain-name">Base</span>
-        <span class="chain-tokens">USDC</span>
-      </button>
-      <button class="chain-opt" data-chain="solana">
-        <span class="chain-name">Solana</span>
         <span class="chain-tokens">USDT · USDC</span>
       </button>
     </div>
     <div class="network-hint" id="networkHint">
-      Pay on the selected network only. Send exactly the required amount in a supported stablecoin.
+      Pay on the selected network only. Do not split a payment across different networks or wallets.
     </div>
 
     <div class="section-label">Payment method</div>
@@ -321,8 +342,8 @@
     </div>
 
     <div class="footer-note">
-      Payment link expires in 5 minutes.<br>
-      Connect wallet opens a transaction confirmation for the exact amount and token selected.<br>
+      Payment link expires in 5 minutes. Partial payments stay pending until the exact total arrives from the same wallet.<br>
+      If you overpay or use multiple wallets/networks, return to Telegram for reconciliation.<br>
       Need help? <a id="telegramHelpLink" href="https://t.me/FxCeloBot?start=send">Return to Telegram</a>
     </div>
   </div>
@@ -345,7 +366,7 @@
 
     const telegramStartLink = `https://t.me/${botUsername}?start=send`;
     helpLink.href = telegramStartLink;
-    amountDisplay.textContent = '$' + amount + ' USDT';
+    amountDisplay.textContent = '$' + amount;
 
     function normalizeBase(url) {
       return url.endsWith('/') ? url.slice(0, -1) : url;
@@ -371,16 +392,16 @@
     const CHAIN_TOKENS = {
       celo: [
         { symbol: 'USDT', address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', decimals: 6 },
-        { symbol: 'cUSD', address: '0x765DE816845861e75A25fCA122bb6898B8B1282a', decimals: 18 },
+        { symbol: 'USDC', address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C', decimals: 6 },
       ],
       arbitrum: [
         { symbol: 'USDT', address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
         { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
       ],
       base: [
+        { symbol: 'USDT', address: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', decimals: 6 },
         { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
       ],
-      solana: [],
     };
 
     function parseUnits(value, decimals) {
@@ -432,11 +453,6 @@
         escrow: '0x777A8255cA72412f0d706dc03C9D1987306B4CaD',
         supported: true,
       },
-      solana: {
-        name: 'Solana',
-        escrow: '',
-        supported: false,
-      },
     };
 
     let selectedChain = 'celo';
@@ -476,7 +492,8 @@
 
       if (supported) {
         networkHint.classList.remove('warn');
-        networkHint.textContent = `Use ${chain.name}. Send exactly $${amount} in a supported stablecoin to this address.`;
+        const tokenList = (CHAIN_TOKENS[selectedChain] || []).map((token) => token.symbol).join(' or ');
+        networkHint.textContent = `Use ${chain.name}. Send exactly $${amount} in ${tokenList}. Split payments only confirm when sent from the same wallet on ${chain.name}.`;
         if (!document.getElementById('methodAddress').classList.contains('selected')) {
           showMethod('address');
         }
@@ -589,7 +606,8 @@
         if (data.status === 'funded' || data.status === 'settled') {
           clearInterval(pollInterval);
           depositStatus.className = 'status success';
-          depositStatus.innerHTML = '✅ Payment confirmed. Return to Telegram so Settley Send can generate the claim code.';
+          const token = data.sourceToken ? ` ${data.sourceToken}` : '';
+          depositStatus.innerHTML = `Payment confirmed${token}. Return to Telegram so Settley Send can generate the claim code.`;
         } else if (data.status === 'expired') {
           showExpiredState();
         }

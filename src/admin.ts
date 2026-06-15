@@ -32,7 +32,7 @@ export interface AdminDashboardData {
   users: AdminUserSummary[];
 }
 
-const ALL_STATUSES: ClaimStatus[] = ['pending', 'funded', 'bridging', 'delivering', 'claimed', 'paying', 'settled', 'expired'];
+const ALL_STATUSES: ClaimStatus[] = ['pending', 'funded', 'bridging', 'delivering', 'claimed', 'paying', 'settled', 'expired', 'refund_pending', 'refunding', 'refunded'];
 
 function blankStatusCounts(): Record<ClaimStatus, number> {
   return {
@@ -44,6 +44,9 @@ function blankStatusCounts(): Record<ClaimStatus, number> {
     paying: 0,
     settled: 0,
     expired: 0,
+    refund_pending: 0,
+    refunding: 0,
+    refunded: 0,
   };
 }
 

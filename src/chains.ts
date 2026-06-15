@@ -58,9 +58,8 @@ function makeEvmChain(
 }
 
 export const celoChain = makeEvmChain('celo', 'Celo', 42220, CELO_RPC, [
-  { address: '0x765DE816845861e75A25fCA122bb6898B8B1282a' as Address, decimals: 18, symbol: 'cUSD' },
   { address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e' as Address, decimals: 6, symbol: 'USDT' },
-  { address: '0xcebA9300f2b948710d2653hD7B07f33A8B32118C' as Address, decimals: 6, symbol: 'USDC' },
+  { address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C' as Address, decimals: 6, symbol: 'USDC' },
 ]);
 
 export const arbitrumChain = makeEvmChain('arbitrum', 'Arbitrum', 42161, ARBITRUM_RPC, [
@@ -69,6 +68,7 @@ export const arbitrumChain = makeEvmChain('arbitrum', 'Arbitrum', 42161, ARBITRU
 ]);
 
 export const baseChain = makeEvmChain('base', 'Base', 8453, BASE_RPC, [
+  { address: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2' as Address, decimals: 6, symbol: 'USDT' },
   { address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' as Address, decimals: 6, symbol: 'USDC' },
 ]);
 
