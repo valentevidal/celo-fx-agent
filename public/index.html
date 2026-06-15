@@ -381,6 +381,22 @@
       letter-spacing: 0.04em;
     }
 
+    .hero-proof {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      color: var(--color-muted);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .hero-proof strong {
+      color: var(--color-ink);
+      margin-right: 4px;
+      font-weight: 820;
+    }
+
     /* --- Transfer board (animated demo) --- */
 
     .transfer-board {
@@ -1058,6 +1074,50 @@
       gap: 14px;
     }
 
+    .trust-band {
+      padding: 72px 0;
+      border-top: 1px solid var(--color-line);
+      background: #fcfcfc;
+    }
+
+    .trust-head {
+      max-width: 760px;
+      margin-bottom: 24px;
+    }
+
+    .trust-head p {
+      margin: 14px 0 0;
+      color: var(--color-muted);
+      font-size: 17px;
+      line-height: 1.56;
+    }
+
+    .trust-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .trust-card {
+      padding: 20px;
+      border-radius: 14px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+    }
+
+    .trust-card h3 {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.18;
+    }
+
+    .trust-card p {
+      margin: 10px 0 0;
+      color: var(--color-muted);
+      font-size: 14px;
+      line-height: 1.48;
+    }
+
     .rail-card {
       padding: 24px;
       border-radius: 14px;
@@ -1145,33 +1205,89 @@
     /* --- Footer --- */
 
     .footer {
-      padding: 28px 0;
-      border-top: 1px solid rgba(255, 255, 255, 0.14);
-      color: rgba(255, 255, 255, 0.58);
-      background: var(--color-ink);
+      background: #0b121c;
+      color: rgba(255, 255, 255, 0.72);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 56px 0 24px;
       font-size: 13px;
     }
 
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      gap: 20px;
-      flex-wrap: wrap;
+    .footer-top {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.9fr);
+      gap: 34px;
+      align-items: start;
     }
 
-    .footer-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 14px;
+    .footer-brand h3 {
+      margin: 0;
+      color: #ffffff;
+      font-family: var(--font-display);
+      font-size: 34px;
+      line-height: 0.96;
+      letter-spacing: -0.01em;
     }
 
-    .footer-links a {
+    .footer-brand p {
+      margin: 14px 0 0;
+      max-width: 430px;
+      color: rgba(255, 255, 255, 0.64);
+      font-size: 15px;
+      line-height: 1.54;
+    }
+
+    .footer-columns {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .footer-col-title {
+      margin: 0 0 10px;
+      color: rgba(255, 255, 255, 0.93);
+      font-size: 12px;
+      font-weight: 820;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .footer-col-links {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .footer-col-links a {
       color: rgba(255, 255, 255, 0.72);
       font-weight: 650;
+      transition: color 180ms var(--ease-out);
     }
 
-    .footer-links a:hover {
+    .footer-col-links a:hover {
       color: #ffffff;
+    }
+
+    .footer-bottom {
+      margin-top: 26px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      color: rgba(255, 255, 255, 0.56);
+    }
+
+    .footer-bottom-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .footer-bottom-links a {
+      color: rgba(255, 255, 255, 0.72);
+      font-weight: 650;
     }
 
     /* --- Responsive --- */
@@ -1180,7 +1296,8 @@
       .hero,
       .workflow,
       .cta-panel,
-      .rails-head {
+      .rails-head,
+      .footer-top {
         grid-template-columns: 1fr;
       }
 
@@ -1198,6 +1315,11 @@
       }
 
       .route-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .trust-grid,
+      .footer-columns {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
@@ -1265,6 +1387,11 @@
         grid-template-columns: 1fr;
       }
 
+      .trust-grid,
+      .footer-columns {
+        grid-template-columns: 1fr;
+      }
+
       .rail-card:first-child,
       .rail-card:last-child {
         grid-column: span 1;
@@ -1285,6 +1412,14 @@
       .flow-strip {
         grid-template-columns: 1fr;
       }
+
+      .footer {
+        padding-top: 42px;
+      }
+
+      .footer-brand h3 {
+        font-size: 30px;
+      }
     }
   </style>
 </head>
@@ -1296,6 +1431,7 @@
       </a>
       <div class="nav-right">
         <div class="nav-links" id="navMenu">
+          <a href="#trust" onclick="document.getElementById('navMenu').classList.remove('is-open')">How it works</a>
           <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Payout options</a>
           <a class="button secondary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
         </div>
@@ -1307,7 +1443,7 @@
       <div class="hero-copy">
         <h1>Send funds. They choose how they’re paid.</h1>
         <p class="lead">
-          Send USDT or USDC in Telegram. Your recipient picks bank, airtime, card, or wallet when they claim.
+          Send USDT or USDC in Telegram with a clear quote before payment. Recipients can claim to bank or wallet today, with airtime and card rails rolling out next.
         </p>
         <div class="hero-actions">
           <a class="button primary" href="https://t.me/FxCeloBot?start=send">Start transfer in Telegram</a>
@@ -1322,6 +1458,11 @@
           <div class="flow-step"><strong>Step 1</strong>Start in Telegram and confirm your quote.</div>
           <div class="flow-step"><strong>Step 2</strong>Pay from your wallet on your preferred chain.</div>
           <div class="flow-step"><strong>Step 3</strong>Share the claim code. Receiver picks payout.</div>
+        </div>
+        <div class="hero-proof" aria-label="Trust and proof">
+          <span><strong>Real-time:</strong> Onchain payment checks</span>
+          <span><strong>Control:</strong> 5-minute payment link expiry</span>
+          <span><strong>Support:</strong> Telegram-first guided flow</span>
         </div>
       </div>
 
@@ -1348,14 +1489,14 @@
             <div class="demo-scene active" id="scene0">
               <div class="send-form">
                 <div class="tg-msg incoming">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">Hi! I turn your dollars into local money for family abroad. Just tell me what you want.</span>
                 </div>
                 <div class="tg-msg outgoing">
                   <span class="tg-text" id="sendAmount">Send $50 to Mum in Lagos</span>
                 </div>
                 <div class="tg-msg incoming" id="sendQuote">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     Checking the estimate for Nigeria&hellip;<br><br>
                     <strong>You send:</strong> $50 USDT<br>
@@ -1371,7 +1512,7 @@
             <div class="demo-scene" id="scene1">
               <div class="send-form">
                 <div class="tg-msg incoming">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     Here&rsquo;s your transfer to Nigeria:<br><br>
                     <strong>You send:</strong> $50 USDT<br>
@@ -1412,7 +1553,7 @@
                   </div>
                 </div>
                 <div class="tg-msg incoming" id="payConfirm">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> <strong>$50 USDT received!</strong> Your claim code is ready.
                   </span>
@@ -1424,7 +1565,7 @@
             <div class="demo-scene" id="scene2">
               <div class="send-form">
                 <div class="tg-msg incoming">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> <strong>Payment confirmed!</strong><br><br>
                     Your claim code is: <strong>STL-8F29</strong><br><br>
@@ -1455,7 +1596,7 @@
             <div class="demo-scene" id="scene3">
               <div class="send-form">
                 <div class="tg-msg incoming">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">Welcome! I handle money transfers. What do you need?</span>
                 </div>
                 <div class="receiver-entry">
@@ -1466,7 +1607,7 @@
                   <span class="tg-text">/claim <span id="claimInput"></span></span>
                 </div>
                 <div class="tg-msg incoming">
-                  <span class="tg-sender">SettleySend</span>
+                  <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     <strong>$50</strong> waiting for you in <strong>Nigeria</strong> (NGN).<br><br>
                     <strong>You get:</strong> ~78,500 NGN<br>
@@ -1526,31 +1667,55 @@
       </aside>
     </section>
 
+    <section class="trust-band" id="trust">
+      <div class="shell">
+        <div class="trust-head">
+          <h2>Built for confidence at every step.</h2>
+          <p>Fast matters. Clarity matters more. Settley Send is built so users always know what happens next.</p>
+        </div>
+        <div class="trust-grid">
+          <article class="trust-card">
+            <h3>Transparent before payment</h3>
+            <p>See what you send, what they receive, and the rate before any payment is made.</p>
+          </article>
+          <article class="trust-card">
+            <h3>Explicit payment status</h3>
+            <p>From payment link to confirmation, every step is visible with clear wait and expiry states.</p>
+          </article>
+          <article class="trust-card">
+            <h3>Honest rail availability</h3>
+            <p>Live rails are marked live. New rails are marked coming soon. No fake “all rails live” claims.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="band band-rails" id="rails">
       <div class="shell">
         <div class="rails-head">
-          <h2>They choose where it lands.</h2>
+          <h2>Payout rails, clearly marked.</h2>
+          <p>Choose what fits the recipient. What works now is marked live. What is next is marked coming soon.</p>
         </div>
         <div class="rails">
           <article class="rail-card">
-            <span class="rail-badge">Most popular</span>
+            <span class="rail-badge">Live now</span>
             <h3>Local currency to any bank</h3>
-            <p>Money lands in their bank as local currency.</p>
+            <p>Live for supported NGN bank transfers via provider-confirmed payout.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Instant</span>
+            <span class="rail-badge">Coming soon</span>
             <h3>Airtime and data</h3>
-            <p>Phone top-up and data bundles.</p>
+            <p>Airtime and data rail in active rollout.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Online spend</span>
+            <span class="rail-badge">Coming soon</span>
             <h3>Virtual Visa card</h3>
-            <p>Funded card for online shopping and bills.</p>
+            <p>Virtual card payout rail in active rollout.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Crypto-native</span>
+            <span class="rail-badge">Live now</span>
             <h3>Send to a wallet</h3>
-            <p>USDT, USDC, cNGN, or Celo assets.</p>
+            <p>Onchain wallet payout is live for supported EVM flows.</p>
           </article>
         </div>
       </div>
@@ -1560,7 +1725,7 @@
       <div class="shell cta-panel">
         <div>
           <h2>Send without the back-and-forth.</h2>
-          <p>No signup fee. $10 or $1,000.</p>
+          <p>Typical transfer range is $1 to $2,000 per send.</p>
         </div>
         <a class="button primary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
       </div>
@@ -1568,20 +1733,38 @@
   </main>
 
   <footer class="footer">
-    <div class="shell footer-inner">
-      <span>Settley Send &mdash; send funds, they choose where it lands</span>
-      <nav class="footer-links" aria-label="Legal and compliance">
-        <a href="legal.html#terms">Terms</a>
-        <a href="legal.html#privacy">Privacy</a>
-        <a href="legal.html#fees-fx">Fees &amp; FX</a>
-        <a href="legal.html#risk">Risk Disclosure</a>
-        <a href="legal.html#complaints">Complaints</a>
-        <a href="legal.html#aml-cft">AML/CFT</a>
-        <a href="legal.html#kyc-cdd">KYC/CDD</a>
-        <a href="legal.html#sanctions">Sanctions</a>
-        <a href="legal.html#licenses">Licenses</a>
-        <a href="legal.html#support">Support</a>
-      </nav>
+    <div class="shell footer-top">
+      <div class="footer-brand">
+        <h3>Settley Send</h3>
+        <p>Cross-border support money, with clear claim and payout steps. Built for trust-first remittance experiences over hype.</p>
+      </div>
+      <div class="footer-columns">
+        <div>
+          <p class="footer-col-title">Product</p>
+          <nav class="footer-col-links" aria-label="Product links">
+            <a href="https://t.me/FxCeloBot?start=send">Start transfer</a>
+            <a href="#trust">How it works</a>
+            <a href="#rails">Payout rails</a>
+          </nav>
+        </div>
+        <div>
+          <p class="footer-col-title">Policy & support</p>
+          <nav class="footer-col-links" aria-label="Policy links">
+            <a href="legal.html#fees-fx">Fees &amp; FX</a>
+            <a href="legal.html#terms">Terms</a>
+            <a href="legal.html#privacy">Privacy</a>
+            <a href="legal.html#aml-cft">Risk controls</a>
+            <a href="legal.html#support">Support</a>
+          </nav>
+        </div>
+      </div>
+    </div>
+    <div class="shell footer-bottom">
+      <span>Settley Send &mdash; send funds, they choose where it lands.</span>
+      <div class="footer-bottom-links">
+        <a href="https://t.me/FxCeloBot?start=send">Telegram bot</a>
+        <a href="legal.html#support">Get help</a>
+      </div>
     </div>
   </footer>
 

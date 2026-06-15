@@ -45,7 +45,7 @@ export async function scanEvmPayments(
 
       for (const log of logs) {
         const value = (log.args as any).value as bigint;
-        if (value >= expected) {
+        if (value === expected) {
           setLastScannedBlock(chainId, blockNumber);
           return {
             found: true,
@@ -119,7 +119,8 @@ export async function scanSolanaPayments(
           if (!isExpectedMint) continue;
 
           const amount = Number(info?.tokenAmount?.uiAmount || info?.lamports || info?.amount || 0);
-          if (amount >= expectedAmountUsd * 0.99) {
+          const epsilon = 0.000001;
+          if (Math.abs(amount - expectedAmountUsd) <= epsilon) {
             return {
               found: true,
               txHash: sig.signature,

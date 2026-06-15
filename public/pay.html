@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SettleySend — Complete your payment</title>
+  <title>Settley Send — Complete your payment</title>
   <link rel="icon" href="data:,">
   <style>
     :root {
@@ -267,7 +267,7 @@
 <body>
   <div class="card">
     <div class="header-row">
-      <span class="logo">SettleySend</span>
+      <span class="logo">Settley Send</span>
       <span class="timer" id="timer">5:00</span>
     </div>
     <h1>Complete your payment</h1>
@@ -505,7 +505,7 @@
         if (data.status === 'funded' || data.status === 'settled') {
           clearInterval(pollInterval);
           depositStatus.className = 'status success';
-          depositStatus.innerHTML = '✅ Payment confirmed! Return to Telegram so Settley can generate the claim code.';
+          depositStatus.innerHTML = '✅ Payment confirmed! Return to Telegram so Settley Send can generate the claim code.';
         } else if (data.status === 'expired') {
           showExpiredState();
         }

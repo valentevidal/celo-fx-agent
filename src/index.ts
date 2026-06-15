@@ -8,7 +8,7 @@ import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';
 import { executeWalletPayout } from './payout';
 import { 
   getSession, deleteSession, setClaim, getClaim, generateClaimCode, 
-  updateClaimStatus, getPendingClaims, type PayoutMethod, type ClaimStatus 
+  updateClaimStatus, getPendingClaims, getClaimBySourceTxHash, markClaimFundedFromPending, lockClaimForPayout, type PayoutMethod, type ClaimStatus 
 } from './state';
 import { createServer } from 'http';
 
@@ -333,8 +333,8 @@ bot.action('role_claim', async (ctx) => {
   ctx.reply(
     "Got it! Let's get your funds to you. 🎫\n\n" +
     "Please type your claim code below, or use the command:\n" +
-    "`/claim STL-XXXX`\n\n" +
-    "(The code looks like STL- followed by 4 letters/numbers, e.g., STL-8F29)"
+    "`/claim STL-XXXXXXXXXXXX`\n\n" +
+    "(The code looks like STL- followed by letters/numbers, e.g., STL-1A2B3C4D5E6F)"
   );
 });
 
@@ -464,7 +464,7 @@ bot.on('text', async (ctx) => {
     next.stage = 'idle';
     ctx.reply(
       "Paste your claim code and I'll help you choose where the money lands.\n\n" +
-      "Example: STL-8F29"
+      "Example: STL-1A2B3C4D5E6F"
     );
     return;
   }
@@ -669,6 +669,23 @@ bot.on('text', async (ctx) => {
     }
 
     if (method === 'wallet') {
+      const payoutLockDetails = {
+        ...parsedDetails,
+        lockedAt: new Date().toISOString(),
+      };
+      const locked = lockClaimForPayout(s.pendingClaimCode, method, payoutLockDetails);
+      if (!locked) {
+        const latest = getClaim(s.pendingClaimCode);
+        if (latest?.status === 'paying') {
+          ctx.reply('⏳ This payout is already in progress. Please wait for confirmation.');
+          return;
+        }
+        ctx.reply('This claim is not available for wallet payout anymore. Please restart the claim flow.');
+        s.stage = 'idle';
+        s.pendingClaimCode = undefined;
+        s.payoutMethod = undefined;
+        return;
+      }
       try {
         const payout = await executeWalletPayout(claim, parsedDetails.address);
         updateClaimStatus(s.pendingClaimCode, 'settled', {
@@ -696,8 +713,8 @@ bot.on('text', async (ctx) => {
       } catch (error) {
         console.error('Wallet payout failed:', error);
         ctx.reply(
-          `I couldn't complete the wallet payout yet.\n\n` +
-            `Please verify the payout wallet and escrow configuration, then try again.`
+          `I couldn't confirm the wallet payout.\n\n` +
+            `For safety, this claim stays in payout review so we do not send duplicate transfers. Please contact support with your claim code.`
         );
         return;
       }
@@ -963,15 +980,19 @@ bot.action('check_payment', async (ctx) => {
   await ctx.sendChatAction('typing');
   const data = s.pendingPaymentData;
   const paymentReference = data.paymentReference;
+  if (!paymentReference) {
+    s.stage = 'idle';
+    s.pendingPaymentData = undefined;
+    ctx.reply('Session is missing the payment reference. Please start a new transfer.');
+    return;
+  }
   let pendingPaymentClaim = paymentReference ? getClaim(paymentReference) : undefined;
-  if (paymentReference) {
-    if (pendingPaymentClaim && pendingPaymentClaim.status === 'pending' && pendingPaymentClaim.expiresAt < Date.now()) {
-      updateClaimStatus(paymentReference, 'expired');
-      s.stage = 'idle';
-      s.pendingPaymentData = undefined;
-      ctx.reply('❌ This payment link has expired. Please start a new transfer.');
-      return;
-    }
+  if (pendingPaymentClaim && pendingPaymentClaim.status === 'pending' && pendingPaymentClaim.expiresAt < Date.now()) {
+    updateClaimStatus(paymentReference, 'expired');
+    s.stage = 'idle';
+    s.pendingPaymentData = undefined;
+    ctx.reply('❌ This payment link has expired. Please start a new transfer.');
+    return;
   }
 
   let detectedChain: ChainId | undefined;
@@ -988,12 +1009,22 @@ bot.action('check_payment', async (ctx) => {
       detectedChain = result.chain;
       detectedToken = result.token || 'USDT';
       detectedTxHash = result.txHash;
-      if (paymentReference) {
-        updateClaimStatus(paymentReference, 'funded', {
-          sourceChain: detectedChain,
-          sourceToken: detectedToken,
-          sourceTxHash: detectedTxHash,
-        });
+      const funded = markClaimFundedFromPending(
+        paymentReference,
+        detectedChain,
+        detectedToken,
+        detectedTxHash,
+      );
+      if (!funded) {
+        const existingTxClaim = getClaimBySourceTxHash(detectedTxHash);
+        if (existingTxClaim && existingTxClaim.code !== paymentReference) {
+          ctx.reply(
+            '⚠️ This payment transaction has already been linked to another transfer.\n\n' +
+              'Please use your original payment reference or contact support so we can reconcile safely.'
+          );
+          return;
+        }
+      } else {
         pendingPaymentClaim = getClaim(paymentReference);
       }
     }
@@ -1136,11 +1167,15 @@ setInterval(async () => {
         continue;
       }
 
-      updateClaimStatus(claim.code, 'funded', {
-        sourceChain: result.chain,
-        sourceToken: result.token || 'USDT',
-        sourceTxHash: result.txHash,
-      });
+      const funded = markClaimFundedFromPending(
+        claim.code,
+        result.chain,
+        result.token || 'USDT',
+        result.txHash,
+      );
+      if (!funded) {
+        continue;
+      }
 
       try {
         await bot.telegram.sendMessage(

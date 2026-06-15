@@ -101,10 +101,7 @@ export interface Claim {
   payoutMethod?: PayoutMethod;
   payoutDetails?: Record<string, string>;
 }
-
-export function getClaim(code: string): Claim | undefined {
-  const row = db.prepare('SELECT * FROM claims WHERE code = ?').get(code) as any;
-  if (!row) return undefined;
+function mapClaimRow(row: any): Claim {
   return {
     id: row.code,
     code: row.code,
@@ -125,6 +122,12 @@ export function getClaim(code: string): Claim | undefined {
     payoutMethod: row.payout_method || undefined,
     payoutDetails: row.payout_details ? JSON.parse(row.payout_details) : undefined,
   };
+}
+
+export function getClaim(code: string): Claim | undefined {
+  const row = db.prepare('SELECT * FROM claims WHERE code = ?').get(code) as any;
+  if (!row) return undefined;
+  return mapClaimRow(row);
 }
 
 export function setClaim(code: string, claim: Claim): void {
@@ -162,29 +165,53 @@ export function updateClaimStatus(code: string, status: ClaimStatus, updates: Pa
   const updated = { ...existing, status, ...updates };
   setClaim(code, updated);
 }
+export function getClaimBySourceTxHash(txHash: string): Claim | undefined {
+  const row = db.prepare('SELECT * FROM claims WHERE source_tx_hash = ? LIMIT 1').get(txHash) as any;
+  if (!row) return undefined;
+  return mapClaimRow(row);
+}
+
+export function markClaimFundedFromPending(
+  code: string,
+  sourceChain: ChainId,
+  sourceToken: string,
+  sourceTxHash: string,
+): boolean {
+  const result = db
+    .prepare(`
+      UPDATE claims
+      SET status = ?, source_chain = ?, source_token = ?, source_tx_hash = ?
+      WHERE code = ?
+        AND status = ?
+        AND NOT EXISTS (
+          SELECT 1
+          FROM claims
+          WHERE source_tx_hash = ?
+            AND code <> ?
+        )
+    `)
+    .run('funded', sourceChain, sourceToken, sourceTxHash, code, 'pending', sourceTxHash, code);
+  return result.changes > 0;
+}
+
+export function lockClaimForPayout(
+  code: string,
+  payoutMethod: PayoutMethod,
+  payoutDetails: Record<string, string>,
+): boolean {
+  const result = db
+    .prepare(`
+      UPDATE claims
+      SET status = ?, payout_method = ?, payout_details = ?
+      WHERE code = ? AND status = ?
+    `)
+    .run('paying', payoutMethod, JSON.stringify(payoutDetails), code, 'funded');
+  return result.changes > 0;
+}
 
 export function getPendingClaims(): Claim[] {
   const rows = db.prepare('SELECT * FROM claims WHERE status IN (?, ?)').all('pending', 'funded') as any[];
-  return rows.map(row => ({
-    id: row.code,
-    code: row.code,
-    senderChatId: row.sender_chat_id,
-    senderName: row.sender_name || undefined,
-    amountUsd: row.amount_usd,
-    sourceChain: row.source_chain,
-    sourceToken: row.source_token,
-    sourceTxHash: row.source_tx_hash,
-    currency: row.currency,
-    country: row.country,
-    expectedLocalAmount: row.expected_local_amount,
-    rate: row.rate,
-    status: row.status,
-    paymentLink: row.payment_link,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-    payoutMethod: row.payout_method || undefined,
-    payoutDetails: row.payout_details ? JSON.parse(row.payout_details) : undefined,
-  }));
+  return rows.map((row) => mapClaimRow(row));
 }
 
 // ---------------------------------------------------------------------------
@@ -314,7 +341,7 @@ export function deleteSession(chatId: number): void {
 export function generateClaimCode(): string {
   let code: string;
   do {
-    code = 'STL-' + randomBytes(2).toString('hex').toUpperCase();
+    code = 'STL-' + randomBytes(6).toString('hex').toUpperCase();
   } while (getClaim(code));
   return code;
 }
