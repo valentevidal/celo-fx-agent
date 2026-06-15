@@ -117,3 +117,22 @@ test('funded payment references can recover claim code or refund sender wallet',
   assert.match(source, /executeWalletRefundPlan/);
   assert.match(source, /refund_pending/);
 });
+
+test('receiver claim flow only asks for code and payout destination', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const claimBlock = source.slice(
+    source.indexOf('async function processClaim'),
+    source.indexOf('// ---- Claim command')
+  );
+  const payoutBlock = source.slice(
+    source.indexOf('function payoutHandler'),
+    source.indexOf('// ---- Text handler')
+  );
+
+  for (const forbidden of ['extra verification', 'relationship', 'purpose', 'source of funds']) {
+    assert.equal(claimBlock.toLowerCase().includes(forbidden), false, `Receiver claim copy should not ask for ${forbidden}`);
+    assert.equal(payoutBlock.toLowerCase().includes(forbidden), false, `Receiver payout copy should not ask for ${forbidden}`);
+  }
+  assert.match(claimBlock, /How would you like to receive your funds\?/);
+  assert.match(payoutBlock, /bank details|wallet address|phone number|virtual Visa card/s);
+});
