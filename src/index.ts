@@ -43,8 +43,9 @@ const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
 const FX_API_URL = process.env.FX_API_URL || 'https://open.er-api.com/v6/latest/USD';
 const FX_CACHE_MS = Number(process.env.FX_CACHE_MS || 30 * 60 * 1000);
 const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'temisan';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'settleysend';
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim();
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
+const ADMIN_AUTH_CONFIGURED = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
 // Email config (Resend)
 const EMAIL_API_URL = process.env.EMAIL_API_URL || 'https://api.resend.com/emails';
 const EMAIL_API_KEY = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '';
@@ -124,6 +125,7 @@ function parseBasicAuthHeader(header?: string): { username: string; password: st
 }
 
 function isAuthorizedAdminRequest(authHeader?: string): boolean {
+  if (!ADMIN_AUTH_CONFIGURED) return false;
   const parsed = parseBasicAuthHeader(authHeader);
   if (!parsed) return false;
   return parsed.username === ADMIN_USERNAME && parsed.password === ADMIN_PASSWORD;
@@ -1268,7 +1270,7 @@ const webhookHandler = bot.webhookCallback(HOOK_PATH);
 const apiCorsHeaders = {
   'access-control-allow-origin': API_CORS_ORIGIN,
   'access-control-allow-methods': 'GET,OPTIONS',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type,authorization',
 };
 
 const server = createServer(async (req, res) => {
@@ -1316,6 +1318,11 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && path === '/api/admin/users') {
+    if (!ADMIN_AUTH_CONFIGURED) {
+      res.writeHead(503, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Admin route is disabled until ADMIN_USERNAME and ADMIN_PASSWORD are configured' }));
+      return;
+    }
     if (!isAuthorizedAdminRequest(req.headers.authorization)) {
       res.writeHead(401, {
         'content-type': 'application/json',
