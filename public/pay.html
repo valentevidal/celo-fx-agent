@@ -305,7 +305,9 @@
     </div>
 
     <div class="connect-section" id="connectSection">
-      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect EVM wallet</button>
+      <div class="section-label">Token to send</div>
+      <select id="connectToken" class="method-btn" style="width:100%; margin-bottom: 10px; text-align:left;"></select>
+      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect wallet & pay now</button>
       <div class="status" id="connectStatus"></div>
     </div>
 
@@ -320,7 +322,7 @@
 
     <div class="footer-note">
       Payment link expires in 5 minutes.<br>
-      Connect wallet only verifies wallet access and network; it does not auto-send funds.<br>
+      Connect wallet opens a transaction confirmation for the exact amount and token selected.<br>
       Need help? <a id="telegramHelpLink" href="https://t.me/FxCeloBot?start=send">Return to Telegram</a>
     </div>
   </div>
@@ -335,6 +337,7 @@
     const depositStatus = document.getElementById('depositStatus');
     const connectStatus = document.getElementById('connectStatus');
     const connectBtn = document.getElementById('connectBtn');
+    const tokenSelect = document.getElementById('connectToken');
     const copyBtn = document.querySelector('.copy-btn');
     const helpLink = document.getElementById('telegramHelpLink');
     const amountDisplay = document.getElementById('amountDisplay');
@@ -358,6 +361,54 @@
     }
 
     const apiBase = resolveApiBase();
+    const amountRaw = params.get('amount') || '50';
+    const EXPLORERS = {
+      celo: 'https://celoscan.io/tx/',
+      arbitrum: 'https://arbiscan.io/tx/',
+      base: 'https://basescan.org/tx/',
+    };
+
+    const CHAIN_TOKENS = {
+      celo: [
+        { symbol: 'USDT', address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', decimals: 6 },
+        { symbol: 'cUSD', address: '0x765DE816845861e75A25fCA122bb6898B8B1282a', decimals: 18 },
+      ],
+      arbitrum: [
+        { symbol: 'USDT', address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
+        { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
+      ],
+      base: [
+        { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
+      ],
+      solana: [],
+    };
+
+    function parseUnits(value, decimals) {
+      const normalized = String(value).trim();
+      if (!normalized || !/^\d+(\.\d+)?$/.test(normalized)) {
+        throw new Error('Invalid amount format');
+      }
+      const [wholePart, fractionPart = ''] = normalized.split('.');
+      const paddedFraction = (fractionPart + '0'.repeat(decimals)).slice(0, decimals);
+      const whole = BigInt(wholePart || '0');
+      const fraction = BigInt(paddedFraction || '0');
+      return (whole * (10n ** BigInt(decimals))) + fraction;
+    }
+
+    function encodeErc20Transfer(to, amountUnits) {
+      const method = 'a9059cbb';
+      const toPadded = to.toLowerCase().replace(/^0x/, '').padStart(64, '0');
+      const amountPadded = amountUnits.toString(16).padStart(64, '0');
+      return `0x${method}${toPadded}${amountPadded}`;
+    }
+
+    function renderTokenOptions() {
+      const tokens = CHAIN_TOKENS[selectedChain] || [];
+      tokenSelect.innerHTML = tokens.map((token) => (
+        `<option value="${token.symbol}">${token.symbol} (${token.decimals} decimals)</option>`
+      )).join('');
+      tokenSelect.disabled = tokens.length === 0;
+    }
 
     const CHAINS = {
       celo: {
@@ -413,10 +464,12 @@
       const chain = CHAINS[selectedChain];
       const supported = Boolean(chain.supported);
       addressText.textContent = chain.escrow || 'Not configured';
+      renderTokenOptions();
       connectBtn.disabled = !supported;
       copyBtn.disabled = !supported || !chain.escrow;
       document.getElementById('methodConnect').disabled = !supported;
       document.getElementById('methodAddress').disabled = !supported;
+      tokenSelect.disabled = !supported || (CHAIN_TOKENS[selectedChain] || []).length === 0;
 
       if (supported) {
         networkHint.classList.remove('warn');
@@ -453,6 +506,12 @@
       if (!chain.supported) {
         return;
       }
+      const selectedSymbol = tokenSelect.value;
+      const token = (CHAIN_TOKENS[selectedChain] || []).find((item) => item.symbol === selectedSymbol);
+      if (!token) {
+        connectStatus.textContent = 'Select a supported token before continuing.';
+        return;
+      }
       connectBtn.disabled = true;
       connectStatus.textContent = 'Connecting wallet…';
 
@@ -480,9 +539,30 @@
         }
 
         const accounts = await window.ethereum.request({ method: 'eth_accounts' });
-        connectStatus.innerHTML = `Wallet connected: ${accounts[0].slice(0, 6)}…${accounts[0].slice(-4)}<br>Now send the exact amount manually to the deposit address.`;
+        const from = accounts[0];
+        if (!from) throw new Error('No wallet account found');
+
+        const amountUnits = parseUnits(amountRaw, token.decimals);
+        const data = encodeErc20Transfer(chain.escrow, amountUnits);
+        connectStatus.textContent = `Requesting wallet confirmation to send ${amountRaw} ${token.symbol}…`;
+
+        const txHash = await window.ethereum.request({
+          method: 'eth_sendTransaction',
+          params: [{
+            from,
+            to: token.address,
+            data,
+          }],
+        });
+
+        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${EXPLORERS[selectedChain] + txHash}" target="_blank" rel="noopener noreferrer">View transaction</a>`;
+        depositStatus.className = 'status';
+        depositStatus.innerHTML = '<span class="spinner"></span> Transaction submitted. Waiting for payment confirmation…';
       } catch (err) {
-        connectStatus.textContent = 'Connection failed: ' + (err.message || err);
+        const message = err?.code === 4001
+          ? 'Transaction was cancelled in wallet.'
+          : 'Payment request failed: ' + (err.message || err);
+        connectStatus.textContent = message;
         connectBtn.disabled = false;
       }
     }
