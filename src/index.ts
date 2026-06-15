@@ -1149,6 +1149,7 @@ bot.action('check_payment', async (ctx) => {
 
   const claimCode = generateClaimCode();
   const claimLink = `https://t.me/${ctx.botInfo.username}?start=claim_${claimCode}`;
+  const expectedLocalAmount = data.expectedOut;
   setClaim(claimCode, {
     id: claimCode,
     code: claimCode,
@@ -1160,7 +1161,7 @@ bot.action('check_payment', async (ctx) => {
     sourceTxHash: detectedTxHash,
     currency: data.toCurrency,
     country: data.country,
-    expectedLocalAmount: data.expectedOut,
+    expectedLocalAmount,
     rate: data.rate,
     status: 'funded',
     paymentLink: claimLink,
