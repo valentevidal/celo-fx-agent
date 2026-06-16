@@ -1,5 +1,5 @@
-import { parseUnits, formatUnits, isAddress, getAddress } from 'viem';
-import { quote, applySlippage, TOKENS, BROKER, CURRENCIES, supportedCurrencyList } from './src/mento';
+import { isAddress, getAddress } from 'viem';
+import { CURRENCIES, supportedCurrencyList } from './src/corridors';
 
 // Mock LLM response based on input text
 async function mockLLM(text: string) {
@@ -20,22 +20,28 @@ async function mockLLM(text: string) {
 }
 
 const MAX_USD = 2000;
-const SLIPPAGE_BPS = 100;
-const DAPP_URL = 'https://celo-fx-agent.pages.dev/execute.html';
+const DAPP_URL = 'https://settleysend.com/pay';
+const STATIC_RATES: Record<string, number> = {
+  KES: 129,
+  NGN: 1500,
+  GHS: 12,
+  ZAR: 18,
+  XOF: 600,
+  COP: 4000,
+  BRL: 5.4,
+  EUR: 0.92,
+  AUD: 1.5,
+  CAD: 1.36,
+  PHP: 58,
+};
 
 type Stage = 'idle' | 'awaiting_recipient';
 interface Session {
   stage: Stage;
   amountUsd?: number;
-  amountIn?: bigint;
-  minOut?: bigint;
   expectedOut?: number;
   code?: string;
-  cToken?: string;
   country?: string;
-  tokenOut?: string;
-  exchangeProvider?: string;
-  exchangeId?: string;
 }
 
 const sessions = new Map<number, Session>();
@@ -52,15 +58,10 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: n 
 
 function buildExecuteLink(s: Session, recipient: string): string {
   const params = new URLSearchParams({
-    amountIn: s.amountIn!.toString(),
-    minOut: s.minOut!.toString(),
-    recipient: getAddress(recipient),
-    provider: s.exchangeProvider!,
-    exchangeId: s.exchangeId!,
-    broker: BROKER,
-    tokenIn: TOKENS.cUSD.address,
-    tokenOut: s.tokenOut!,
+    amount: String(s.amountUsd!),
     currency: s.code!,
+    country: s.country!,
+    recipient: getAddress(recipient),
   });
   return `${DAPP_URL}?${params.toString()}`;
 }
@@ -98,7 +99,7 @@ async function processMessage(chatId: number, text: string) {
     };
     const payout = payoutMap[s.code!] || 'your local mobile money or bank';
     s.stage = 'idle';
-    console.log(`🤖 Bot: "Perfect — everything is ready.\n\nSending: $${s.amountUsd} → ~${fmt(s.expectedOut!)} ${s.code}\nTo: ${getAddress(addr).slice(0, 6)}…${getAddress(addr).slice(-4)}\nProtected by a ${(SLIPPAGE_BPS / 100).toFixed(2)}% slippage guard.\n\nTap below to approve in your wallet. I never touch your money — it moves straight from your wallet, onchain."\n\n🔗 [Open wallet to send →](${link})`);
+    console.log(`🤖 Bot: "Perfect — everything is ready.\n\nSending: $${s.amountUsd} → ~${fmt(s.expectedOut!)} ${s.code}\nTo: ${getAddress(addr).slice(0, 6)}…${getAddress(addr).slice(-4)}\n\nTap below to pay with USDC or USDT. Once confirmed, I’ll generate the receiver claim code."\n\n🔗 [Open payment page →](${link})`);
     
     console.log(`🤖 Bot: "Forward this to them — two ways to use the money, both fee-free:\n\n— — —\nYour money has arrived in MiniPay 💚\n\nSpend it directly (cheapest — skip cash-out):\n• Pay shops, buy airtime, or pay bills straight from MiniPay.\n\nOr turn it into cash:\n• Tap “Cash out” → ${payout} → enter the number → confirm.\nIt lands in minutes, usually with zero fee."`);
     return;
@@ -128,27 +129,20 @@ async function processMessage(chatId: number, text: string) {
     return;
   }
 
-  console.log(`🤖 Bot: "Checking the best onchain rate for ${currency.country}…"`);
+  console.log(`🤖 Bot: "Checking the estimate for ${currency.country}…"`);
   try {
-    const amountIn = parseUnits(intent.amount.toString(), TOKENS.cUSD.decimals);
-    const q = await quote(amountIn, code);
-    const minOut = applySlippage(q.amountOut, SLIPPAGE_BPS);
-    const expectedOut = Number(formatUnits(q.amountOut, currency.decimals));
+    const rate = STATIC_RATES[code];
+    if (!rate) throw new Error(`No FX estimate for ${code}`);
+    const expectedOut = intent.amount * rate;
 
     s.amountUsd = intent.amount;
-    s.amountIn = amountIn;
-    s.minOut = minOut;
     s.expectedOut = expectedOut;
     s.code = currency.code;
-    s.cToken = currency.cToken;
     s.country = currency.country;
-    s.tokenOut = currency.token;
-    s.exchangeProvider = q.exchange.provider;
-    s.exchangeId = q.exchange.exchangeId;
 
-    console.log(`🤖 Bot: "Here's your transfer to ${currency.country}:\n\nYou send:  $${intent.amount} (cUSD)\nThey get:  ~${fmt(expectedOut)} ${currency.code} (${currency.cToken})\nRate:      1 USD = ${q.rate.toFixed(q.rate < 10 ? 4 : 2)} ${currency.code}\nMin received: ${fmt(Number(formatUnits(minOut, currency.decimals)))} ${currency.code} (after ${(SLIPPAGE_BPS / 100).toFixed(2)}% slippage)\nNetwork fee: under $0.01 · settles in ~5s\n\nLook good?"\n\n[Yes, continue] [No, start over]`);
+    console.log(`🤖 Bot: "Here's your transfer to ${currency.country}:\n\nYou send:  $${intent.amount} USD\nThey get:  ~${fmt(expectedOut)} ${currency.code}\nRate:      1 USD ≈ ${rate.toFixed(rate < 10 ? 4 : 2)} ${currency.code}\nPayment:   USDC or USDT\n\nLook good?"\n\n[Yes, continue] [No, start over]`);
   } catch (error: any) {
-    console.log(`🤖 Bot: "I couldn't reach the onchain rate just now. Please try again in a moment. (Error: ${error.message})"`);
+    console.log(`🤖 Bot: "I couldn't estimate that corridor just now. Please try again in a moment. (Error: ${error.message})"`);
   }
 }
 
@@ -156,7 +150,7 @@ async function simulateAction(chatId: number, action: string) {
   console.log(`\n👤 User: [Clicked: ${action}]`);
   const s = session(chatId);
   if (action === 'confirm') {
-    if (!s.amountIn) {
+    if (!s.amountUsd) {
       console.log(`🤖 Bot: "Let's start fresh — how much would you like to send?"`);
       return;
     }
@@ -187,7 +181,7 @@ async function main() {
 
   console.log("\n" + "═".repeat(60));
   console.log("✅ E2E Simulation Complete.");
-  console.log("📊 Result: User successfully navigated from onboarding to receiving a valid, slippage-protected execution link for onchain settlement.");
+  console.log("📊 Result: User successfully navigated from onboarding to receiving a stablecoin payment link.");
 }
 
 main().catch(console.error);

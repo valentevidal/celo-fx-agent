@@ -40,8 +40,8 @@ const CELO_RPC = process.env.CELO_RPC || 'https://forno.celo.org';
 const ARBITRUM_RPC = process.env.ARBITRUM_RPC || 'https://arb1.arbitrum.io/rpc';
 const BASE_RPC = process.env.BASE_RPC || 'https://mainnet.base.org';
 
-// EVM escrow wallets — same private key = same address on all EVM chains.
-const EVM_ESCROW = (process.env.EVM_ESCROW_WALLET || '0x777A8255cA72412f0d706dc03C9D1987306B4CaD').toLowerCase() as Address;
+// EVM escrow wallet controlled by ESCROW_PRIVATE_KEY / EVM_PRIVATE_KEY.
+const EVM_ESCROW = (process.env.EVM_ESCROW_WALLET || '0x39E0248AfCE7021396CA604f18f3B47Affa25c06').toLowerCase() as Address;
 
 function makeEvmChain(
   id: ChainId,

@@ -144,7 +144,7 @@ Bot shows:
 A standalone web page at `pay.settleysend.com/<code>` (or `DAPP_URL/pay.html?...`) that:
 - Shows the transfer amount and countdown timer (5 minutes)
 - Offers a **chain selector** so the sender picks which network to pay on:
-  - **Celo** — USDT, USDC, or cUSD
+  - **Celo** — USDT or USDC
   - **Arbitrum** — USDT or USDC
   - **Base** — USDC
   - **Solana** — USDT or USDC (via Solana Pay or manual transfer)
@@ -159,12 +159,12 @@ A standalone web page at `pay.settleysend.com/<code>` (or `DAPP_URL/pay.html?...
 - **Multi-chain escrow wallets:** Bot holds a dedicated deposit address on each supported chain. All incoming payments land in the chain-specific escrow wallet.
   | Chain | Escrow type | Tokens accepted |
   |-------|-------------|-----------------|
-  | **Celo** | EOA or Safe | USDT, USDC, cUSD |
+  | **Celo** | EOA or Safe | USDT, USDC |
   | **Arbitrum** | EOA or Safe | USDT, USDC |
   | **Base** | EOA or Safe | USDC |
   | **Solana** | Keypair | USDT, USDC |
 - **Payment verification:** Bot monitors Transfer events (EVM) and SPL token transfers (Solana) to each escrow address
-- **Fund forwarding:** Non-Celo funds are bridged to Celo only when a Celo/Mento settlement path is required. Provider-direct paths can settle from supported stablecoin inventory without forcing every payment through Celo.
+- **Fund forwarding:** Provider-direct paths settle from supported stablecoin inventory without forcing every payment through Celo.
 - **Settlement:** After claim + payout selection, bot either executes an onchain transfer/swap or submits a provider payout request, depending on the selected rail.
 
 ### 4.4 Payout Rails (MVP)
@@ -189,8 +189,8 @@ Each rail has a provider integration point:
 | Bot runtime | Node.js + Telegraf (TypeScript via tsx) |
 | EVM chain reads | viem (Celo, Arbitrum, Base) |
 | Solana chain reads | @solana/web3.js + SPL token library |
-| FX quotes | Mento Broker (Celo) |
-| Bridging | Across (Arbitrum/Base → Celo), Wormhole or Mayan (Solana → Celo) |
+| FX quotes | FX API estimate with static fallback |
+| Bridging | Not required for MVP provider-direct settlement |
 | LLM intent | OpenAI-compatible endpoint (z.ai / GLM) |
 | Hosting | Fly.io (single machine, webhook mode) |
 | Payment page | Static HTML + viem (EVM) + @solana/web3.js (Solana) |
@@ -205,7 +205,7 @@ interface Claim {
   senderChatId: number;    // Telegram chat ID of sender
   amountUsd: number;       // amount sender sent
   sourceChain: 'celo' | 'arbitrum' | 'base' | 'solana';  // chain sender paid on
-  sourceToken: string;     // USDT, USDC, cUSD
+  sourceToken: string;     // USDT, USDC
   sourceTxHash: string;    // onchain tx hash of incoming payment
   currency: string;        // destination currency code (NGN, KES, etc.)
   country: string;         // destination country
@@ -247,16 +247,16 @@ POST /api/payment       — Payment confirmation callback (from payment page)
 
 ## 6. Chain & Token Decisions
 
-SettleySend accepts stablecoins on four chains. Celo + Mento is the preferred settlement path for local stable swaps, but the MVP should not force every payment through Celo if a payout partner can accept stablecoin inventory directly and deliver NGN, airtime, or card value.
+SettleySend accepts stablecoins on supported chains and settles through provider-direct payout rails or direct wallet payouts.
 
 ### 6.1 Supported chains
 
 | Chain | Type | Tokens accepted | Why |
 |-------|------|-----------------|-----|
-| **Celo** | EVM | USDT, USDC, cUSD | Primary settlement chain. Mento FX lives here. Native local stablecoins (cNGN, cKES, cGHS, etc.) |
-| **Arbitrum** | EVM | USDT, USDC | High liquidity, low fees. Popular with DeFi users. Bridge to Celo via Across. |
-| **Base** | EVM | USDC | Coinbase ecosystem. Growing stablecoin adoption. Bridge to Celo via Across. |
-| **Solana** | SVM | USDT, USDC | Fast finality, sub-cent fees. Bridge to Celo via Wormhole or Mayan. |
+| **Celo** | EVM | USDT, USDC | Mobile-first EVM ecosystem. |
+| **Arbitrum** | EVM | USDT, USDC | High liquidity, low fees. Popular with DeFi users. |
+| **Base** | EVM | USDT, USDC | Coinbase ecosystem. Growing stablecoin adoption. |
+| **Solana** | SVM | USDT, USDC | Future rail; not part of the current EVM payout path. |
 
 ### 6.2 Escrow wallets
 
@@ -279,13 +279,13 @@ Sender pays on any supported chain
   → Mark claim as 'funded'
   → If receiver chooses wallet: execute onchain transfer
   → If receiver chooses bank / airtime / card: submit payout to provider
-  → If provider requires local stable inventory: bridge/swap to the required chain/token
+  → If provider requires settlement inventory: move supported stablecoin to the provider deposit address
   → Mark claim settled only after provider or onchain confirmation
 ```
 
-Bridging is asynchronous and rail-specific. The bot should not mark a claim as `settled` until the payout provider or destination chain confirms delivery.
+Provider settlement is asynchronous and rail-specific. The bot should not mark a claim as `settled` until the payout provider or destination chain confirms delivery.
 
-### 6.4 Supported destination currencies (via Mento on Celo)
+### 6.4 Supported destination currencies
 
 Kenya (KES), Nigeria (NGN), Ghana (GHS), South Africa (ZAR), West Africa (XOF), Colombia (COP), Brazil (BRL), Eurozone (EUR), Australia (AUD), Canada (CAD), Philippines (PHP)
 
@@ -348,7 +348,7 @@ Kenya (KES), Nigeria (NGN), Ghana (GHS), South Africa (ZAR), West Africa (XOF), 
 ### M1 — Working sender flow (this build)
 - [ ] Dual entry point (Send / Claim buttons)
 - [ ] Natural language intent parsing
-- [ ] Live Mento quote generation
+- [ ] FX estimate generation
 - [ ] Payment link + web payment page with countdown
 - [ ] Chain selector on payment page (Celo / Arbitrum / Base / Solana)
 - [ ] Escrow wallets deployed on all four chains
