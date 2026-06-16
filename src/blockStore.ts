@@ -2,7 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { type ChainId } from './chains';
 
-const BLOCK_STORE_PATH = path.join(process.cwd(), 'last_blocks.json');
+const BLOCK_STORE_PATH = fs.existsSync('/data')
+  ? '/data/last_blocks.json'
+  : path.join(process.cwd(), 'last_blocks.json');
 
 export function getLastScannedBlock(chainId: ChainId): bigint {
   try {

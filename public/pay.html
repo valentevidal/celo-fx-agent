@@ -4,331 +4,516 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settley Send — Complete your payment</title>
-  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root {
-      --ink: #0f172a;
-      --muted: #475569;
-      --paper: #ffffff;
-      --line: #cbd5e1;
-      --accent: #0f766e;
-      --accent-dark: #115e59;
-      --accent-soft: #ecfdf5;
-      --warn-bg: #fff7ed;
-      --warn-ink: #9a3412;
-      --danger-bg: #fef2f2;
-      --danger-ink: #991b1b;
-      --mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --color-ink: #111111;
+      --color-muted: #6b6b6b;
+      --color-paper: #ffffff;
+      --color-surface: #f7faf9;
+      --color-line: rgba(0,0,0,0.08);
+      --color-accent: #0f6b4b;
+      --color-accent-dark: #084b35;
+      --color-accent-soft: rgba(15,107,75,0.07);
+      --color-warn-bg: #fff7ed;
+      --color-warn-ink: #9a3412;
+      --color-danger-bg: #fef2f2;
+      --color-danger-ink: #991b1b;
+      --font-display: Georgia, "Times New Roman", serif;
+      --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --shadow-card: 0 20px 64px rgba(0,0,0,0.09), 0 4px 16px rgba(0,0,0,0.04);
+      --ease-out: cubic-bezier(0.2, 0, 0, 1);
     }
-    * { box-sizing: border-box; margin: 0; }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; }
+
     html, body {
       min-height: 100vh;
-      background: #eef2f6;
-      color: var(--ink);
-      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--color-surface);
+      color: var(--color-ink);
+      font-family: var(--font-body);
       -webkit-font-smoothing: antialiased;
     }
+
     body {
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 28px 16px;
+      padding: 32px 16px 64px;
     }
-    .card {
-      width: min(620px, 100%);
-      border-radius: 8px;
-      border: 1px solid var(--line);
-      background: var(--paper);
-      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
-      padding: 24px;
-    }
-    .header-row {
+
+    /* ── Header ── */
+    .pay-header {
+      width: min(520px, 100%);
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 6px;
+      justify-content: space-between;
+      margin-bottom: 24px;
     }
-    .logo {
-      font-weight: 850;
-      font-size: 13px;
-      color: var(--accent);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+
+    .pay-header a { display: inline-flex; align-items: center; }
+    .pay-header img { height: 34px; width: auto; }
+
+    .timer-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-muted);
     }
-    .timer {
-      font-family: var(--mono);
-      font-size: 13px;
+
+    .timer-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      animation: dot-blink 1.6s ease-in-out infinite;
+    }
+
+    @keyframes dot-blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
+    }
+
+    .timer-value {
+      font-family: var(--font-mono);
+      font-size: 14px;
       font-weight: 800;
-      color: var(--accent);
-      background: var(--accent-soft);
-      border: 1px solid #99f6e4;
-      border-radius: 6px;
-      padding: 6px 10px;
+      color: var(--color-ink);
+      min-width: 36px;
     }
-    h1 {
-      font-size: 24px;
-      font-weight: 860;
-      margin-bottom: 7px;
-      letter-spacing: -0.01em;
-      line-height: 1.22;
+
+    /* ── Card ── */
+    .card {
+      width: min(520px, 100%);
+      border-radius: 18px;
+      background: var(--color-paper);
+      box-shadow: var(--shadow-card);
+      border: 1px solid var(--color-line);
+      padding: 32px;
     }
-    .subhead {
-      color: var(--muted);
-      font-size: 13px;
-      margin-bottom: 8px;
-      line-height: 1.45;
-    }
-    .amount {
-      font-family: var(--mono);
-      font-size: 42px;
-      font-weight: 900;
+
+    /* ── Amount hero ── */
+    .amount-section {
       text-align: center;
-      padding: 18px 0 12px;
-      color: var(--ink);
-      letter-spacing: -0.02em;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--color-line);
+      margin-bottom: 24px;
     }
-    .amount-caption {
-      margin: -4px 0 16px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 650;
-    }
-    .compliance-note {
-      margin-bottom: 14px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: #f8fafc;
-      padding: 11px 12px;
-      font-size: 12px;
-      color: #334155;
-      line-height: 1.45;
-    }
-    .compliance-note strong {
-      color: var(--ink);
-    }
-    .section-label {
-      font-size: 12px;
-      font-weight: 780;
-      color: var(--muted);
+
+    .amount-eyebrow {
+      font-size: 11px;
+      font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 0.09em;
+      letter-spacing: 0.1em;
+      color: var(--color-muted);
+      margin-bottom: 10px;
+    }
+
+    .amount-display {
+      font-family: var(--font-display);
+      font-size: 58px;
+      font-style: italic;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--color-ink);
+    }
+
+    .amount-sub {
+      margin-top: 9px;
+      font-size: 13px;
+      color: var(--color-muted);
+      font-weight: 500;
+      line-height: 1.4;
+    }
+
+    /* ── Trust bar ── */
+    .trust-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 22px;
+    }
+
+    .trust-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 27px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--color-line);
+      background: #fafaf8;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--color-muted);
+      white-space: nowrap;
+    }
+
+    .trust-pill svg { flex-shrink: 0; }
+
+    /* ── Section label ── */
+    .section-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--color-muted);
       margin-bottom: 9px;
     }
+
+    /* ── Compliance note ── */
+    .compliance-note {
+      margin-bottom: 22px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #fafaf8;
+      border: 1px solid var(--color-line);
+      font-size: 12.5px;
+      color: #555;
+      line-height: 1.56;
+    }
+
+    .compliance-note strong { color: var(--color-ink); }
+
+    /* ── Chain grid ── */
     .chain-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-    .chain-opt {
-      padding: 14px 10px;
-      border-radius: 8px;
-      background: #f8fafc;
-      text-align: center;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      border: 1px solid var(--line);
-      color: var(--ink);
-    }
-    .chain-opt:hover {
-      border-color: #5eead4;
-      background: #f8fffd;
-    }
-    .chain-opt.selected {
-      background: var(--accent-soft);
-      border-color: #14b8a6;
-      color: var(--accent);
-    }
-    .chain-opt .chain-name { display: block; font-weight: 820; }
-    .chain-opt .chain-tokens { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .network-hint {
-      margin-bottom: 14px;
-      padding: 11px 12px;
-      border-radius: 8px;
-      background: #f8fafc;
-      border: 1px solid var(--line);
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.45;
-    }
-    .network-hint.warn {
-      color: var(--warn-ink);
-      background: var(--warn-bg);
-      border-color: #fed7aa;
-    }
-    .network-hint.danger {
-      color: var(--danger-ink);
-      background: var(--danger-bg);
-      border-color: #fecaca;
-    }
-    .method-toggle {
-      display: flex;
+      grid-template-columns: repeat(3, 1fr);
       gap: 8px;
       margin-bottom: 14px;
     }
+
+    .chain-opt {
+      padding: 13px 8px;
+      border-radius: 10px;
+      background: #fafaf8;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 150ms var(--ease-out), background 150ms var(--ease-out), color 150ms var(--ease-out);
+      border: 1.5px solid var(--color-line);
+      color: var(--color-ink);
+      font-family: var(--font-body);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .chain-opt:hover {
+      border-color: var(--color-accent);
+      background: var(--color-accent-soft);
+    }
+
+    .chain-opt.selected {
+      background: var(--color-accent-soft);
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    .chain-name {
+      display: block;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .chain-tokens {
+      display: block;
+      font-size: 10.5px;
+      color: var(--color-muted);
+      font-weight: 600;
+    }
+
+    .chain-opt.selected .chain-tokens {
+      color: var(--color-accent);
+      opacity: 0.75;
+    }
+
+    /* ── Network hint ── */
+    .network-hint {
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: #fafaf8;
+      border: 1px solid var(--color-line);
+      font-size: 12.5px;
+      color: var(--color-muted);
+      line-height: 1.5;
+      margin-bottom: 22px;
+    }
+
+    .network-hint.warn {
+      color: var(--color-warn-ink);
+      background: var(--color-warn-bg);
+      border-color: #fed7aa;
+    }
+
+    .network-hint.danger {
+      color: var(--color-danger-ink);
+      background: var(--color-danger-bg);
+      border-color: #fecaca;
+    }
+
+    /* ── Method toggle ── */
+    .method-toggle {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 16px;
+      padding: 4px;
+      background: #f2f2f0;
+      border-radius: 10px;
+    }
+
     .method-btn {
       flex: 1;
-      padding: 12px;
-      border-radius: 8px;
-      background: #f8fafc;
+      padding: 10px 12px;
+      border-radius: 7px;
+      background: transparent;
       text-align: center;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
-      transition: all 0.15s ease;
-      border: 1px solid var(--line);
-      color: var(--ink);
+      transition: background 140ms var(--ease-out), color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+      border: none;
+      color: var(--color-muted);
+      font-family: var(--font-body);
     }
+
     .method-btn.selected {
-      background: var(--accent-soft);
-      border-color: #14b8a6;
-      color: var(--accent);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      box-shadow: 0 1px 5px rgba(0,0,0,0.1);
     }
+
+    .method-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* ── Sections ── */
     .deposit-section { display: none; }
     .deposit-section.active { display: block; }
-    .address-box {
-      padding: 14px 14px 14px 16px;
-      border-radius: 8px;
-      background: #f8fafc;
-      border: 1px solid var(--line);
-      font-family: var(--mono);
-      font-size: 13px;
-      word-break: break-all;
-      line-height: 1.5;
-      position: relative;
-      margin-bottom: 12px;
-      color: #1e293b;
-    }
-    .copy-btn {
-      position: absolute;
-      top: 9px;
-      right: 9px;
-      padding: 7px 12px;
-      border-radius: 6px;
-      background: var(--accent);
-      color: white;
-      border: none;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .copy-btn:hover { background: var(--accent-dark); }
     .connect-section { display: none; }
     .connect-section.active { display: block; }
+
+    .token-select {
+      width: 100%;
+      margin-bottom: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--color-line);
+      background: #fafaf8;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--color-ink);
+      font-family: var(--font-body);
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    .token-select:focus {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+
+    /* ── Primary CTA ── */
     .connect-btn {
       width: 100%;
-      padding: 15px;
-      border-radius: 8px;
-      background: var(--accent);
+      padding: 16px;
+      border-radius: 10px;
+      background: var(--color-accent);
       color: white;
       border: none;
-      font-size: 14px;
+      font-size: 15px;
       font-weight: 800;
       letter-spacing: 0.01em;
       cursor: pointer;
-      transition: background 0.15s ease;
+      transition: background 160ms var(--ease-out), transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+      font-family: var(--font-body);
+      box-shadow: 0 8px 24px rgba(15,107,75,0.22);
     }
-    .connect-btn:hover { background: var(--accent-dark); }
-    .connect-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .connect-btn:hover {
+      background: var(--color-accent-dark);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 32px rgba(15,107,75,0.3);
+    }
+
+    .connect-btn:active { transform: translateY(0) scale(0.98); }
+
+    .connect-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    /* ── Address box ── */
+    .address-box {
+      padding: 14px 14px 14px 16px;
+      border-radius: 10px;
+      background: #fafaf8;
+      border: 1.5px solid var(--color-line);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      word-break: break-all;
+      line-height: 1.7;
+      position: relative;
+      margin-bottom: 4px;
+      color: var(--color-ink);
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px; right: 10px;
+      padding: 7px 13px;
+      border-radius: 7px;
+      background: var(--color-accent);
+      color: white;
+      border: none;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      font-family: var(--font-body);
+      transition: background 140ms var(--ease-out);
+    }
+
+    .copy-btn:hover { background: var(--color-accent-dark); }
+    .copy-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Status ── */
     .status {
       text-align: center;
-      padding: 18px 0 8px;
+      padding: 16px 0 6px;
       font-size: 14px;
-      color: var(--muted);
-      line-height: 1.45;
+      color: var(--color-muted);
+      line-height: 1.5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
+
     .status.success {
-      color: #0f766e;
+      color: var(--color-accent);
       font-weight: 800;
-      font-size: 16px;
+      font-size: 15px;
     }
+
+    .status a { color: var(--color-accent); font-weight: 700; text-decoration: none; }
+    .status a:hover { text-decoration: underline; }
+
     .spinner {
-      width: 16px;
-      height: 16px;
-      border: 2px solid rgba(29, 78, 216, 0.2);
-      border-top-color: var(--accent);
+      width: 15px; height: 15px;
+      border: 2px solid rgba(15,107,75,0.18);
+      border-top-color: var(--color-accent);
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
-      display: inline-block;
-      vertical-align: middle;
-      margin-right: 6px;
+      flex-shrink: 0;
     }
+
     @keyframes spin { to { transform: rotate(360deg); } }
-    .footer-note {
-      margin-top: 12px;
+
+    /* ── Footer ── */
+    .pay-footer {
+      width: min(520px, 100%);
+      margin-top: 20px;
       text-align: center;
       font-size: 12px;
-      color: var(--muted);
-      line-height: 1.55;
+      color: var(--color-muted);
+      line-height: 1.65;
     }
-    .status a,
-    .footer-note a {
-      color: var(--accent);
+
+    .pay-footer a {
+      color: var(--color-accent);
       font-weight: 700;
       text-decoration: none;
     }
-    .status a:hover,
-    .footer-note a:hover { text-decoration: underline; }
-    .method-btn:disabled,
-    .copy-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+
+    .pay-footer a:hover { text-decoration: underline; }
+
+    /* ── Responsive ── */
     @media (max-width: 520px) {
-      body { padding: 14px 10px; }
-      .card { padding: 18px; }
+      body { padding: 20px 12px 48px; }
+      .card { padding: 22px 18px; border-radius: 14px; }
       .chain-grid { grid-template-columns: 1fr; }
-      .method-toggle { flex-direction: column; }
-      .amount { font-size: 34px; }
+      .amount-display { font-size: 44px; }
+      .trust-bar { gap: 6px; }
     }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="header-row">
-      <span class="logo">Settley Send</span>
-      <span class="timer" id="timer">5:00</span>
+
+  <header class="pay-header">
+    <a href="/">
+      <img src="assets/settleysend-logo.svg" alt="Settley Send" height="34" />
+    </a>
+    <div class="timer-wrap">
+      <span class="timer-dot"></span>
+      <span class="timer-value" id="timer">5:00</span>
+      <span>remaining</span>
     </div>
-    <h1>Complete your payment</h1>
-    <p class="subhead">Fund this transfer with USDT or USDC on one supported EVM network.</p>
-    <div class="amount" id="amountDisplay">$50</div>
-    <div class="amount-caption">USDT or USDC accepted</div>
+  </header>
+
+  <div class="card">
+
+    <div class="amount-section">
+      <div class="amount-eyebrow">Amount due</div>
+      <div class="amount-display" id="amountDisplay">$50</div>
+      <div class="amount-sub">USDC or USDT · Arbitrum, Base, or Celo</div>
+    </div>
+
+    <div class="trust-bar">
+      <span class="trust-pill">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Onchain-verified
+      </span>
+      <span class="trust-pill">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        5-minute window
+      </span>
+      <span class="trust-pill">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Exact-match required
+      </span>
+    </div>
+
     <div class="compliance-note">
-      <strong>Confirmation rule:</strong> send the exact total shown. One transaction is fastest. Split USDT/USDC payments are accepted only when they come from the same wallet on the same network and add up exactly.
+      <strong>Important:</strong> send the exact amount shown in a single transaction from one wallet. Split payments are only accepted from the same wallet on the same network and must sum to exactly the amount due.
     </div>
 
     <div class="section-label">Select network</div>
     <div class="chain-grid" id="chainGrid">
       <button class="chain-opt selected" data-chain="celo">
         <span class="chain-name">Celo</span>
-        <span class="chain-tokens">USDT · USDC</span>
+        <span class="chain-tokens">USDC · USDT</span>
       </button>
       <button class="chain-opt" data-chain="arbitrum">
         <span class="chain-name">Arbitrum</span>
-        <span class="chain-tokens">USDT · USDC</span>
+        <span class="chain-tokens">USDC · USDT</span>
       </button>
       <button class="chain-opt" data-chain="base">
         <span class="chain-name">Base</span>
-        <span class="chain-tokens">USDT · USDC</span>
+        <span class="chain-tokens">USDC only</span>
       </button>
     </div>
     <div class="network-hint" id="networkHint">
-      Pay on the selected network only. Do not split a payment across different networks or wallets.
+      Send exactly the amount shown on the selected network. Do not split across different networks or wallets.
     </div>
 
     <div class="section-label">Payment method</div>
     <div class="method-toggle">
-      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet (optional)</button>
+      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
       <button class="method-btn selected" id="methodAddress" onclick="showMethod('address')">Send to address</button>
     </div>
 
     <div class="connect-section" id="connectSection">
-      <div class="section-label">Token to send</div>
-      <select id="connectToken" class="method-btn" style="width:100%; margin-bottom: 10px; text-align:left;"></select>
-      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect wallet & pay now</button>
+      <select id="connectToken" class="token-select"></select>
+      <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect wallet &amp; pay now</button>
       <div class="status" id="connectStatus"></div>
     </div>
 
@@ -338,15 +523,19 @@
         <button class="copy-btn" onclick="copyAddress()">Copy</button>
         <span id="addressText">Loading…</span>
       </div>
-      <div class="status" id="depositStatus"><span class="spinner"></span> Waiting for payment confirmation…</div>
+      <div class="status" id="depositStatus">
+        <span class="spinner"></span>
+        Waiting for payment confirmation…
+      </div>
     </div>
 
-    <div class="footer-note">
-      Payment link expires in 5 minutes. Partial payments stay pending until the exact total arrives from the same wallet.<br>
-      If you overpay or use multiple wallets/networks, return to Telegram for reconciliation.<br>
-      Need help? <a id="telegramHelpLink" href="https://t.me/FxCeloBot?start=send">Return to Telegram</a>
-    </div>
   </div>
+
+  <p class="pay-footer">
+    Payment link expires in 5 minutes. Partial payments remain pending until the exact total arrives from the same wallet.<br>
+    If you overpay or use multiple wallets or networks, return to Telegram for reconciliation.<br>
+    Need help? <a id="telegramHelpLink" href="https://t.me/FxCeloBot?start=send">Return to Telegram →</a>
+  </p>
 
   <script>
     const params = new URLSearchParams(window.location.search);
@@ -391,15 +580,14 @@
 
     const CHAIN_TOKENS = {
       celo: [
-        { symbol: 'USDT', address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', decimals: 6 },
         { symbol: 'USDC', address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C', decimals: 6 },
+        { symbol: 'USDT', address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', decimals: 6 },
       ],
       arbitrum: [
-        { symbol: 'USDT', address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
         { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
+        { symbol: 'USDT', address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
       ],
       base: [
-        { symbol: 'USDT', address: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', decimals: 6 },
         { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
       ],
     };
@@ -472,6 +660,7 @@
     function showExpiredState() {
       clearInterval(pollInterval);
       timerEl.textContent = 'Expired';
+      document.querySelector('.timer-dot').style.background = '#d11';
       depositStatus.className = 'status';
       depositStatus.innerHTML = `Payment link expired. <a href="${telegramStartLink}">Request a new transfer link</a>.`;
       connectStatus.textContent = 'This payment link has expired.';
@@ -492,7 +681,10 @@
 
       if (supported) {
         networkHint.classList.remove('warn');
-        const tokenList = (CHAIN_TOKENS[selectedChain] || []).map((token) => token.symbol).join(' or ');
+        const tokens = (CHAIN_TOKENS[selectedChain] || []);
+        const tokenList = tokens.length === 1
+          ? `${tokens[0].symbol} only`
+          : tokens.map((t) => t.symbol).join(' or ');
         networkHint.textContent = `Use ${chain.name}. Send exactly $${amount} in ${tokenList}. Split payments only confirm when sent from the same wallet on ${chain.name}.`;
         if (!document.getElementById('methodAddress').classList.contains('selected')) {
           showMethod('address');
@@ -501,7 +693,7 @@
       }
 
       networkHint.classList.add('warn');
-      networkHint.textContent = `${chain.name} deposits are not enabled yet in this environment. Choose Celo, Arbitrum, or Base.`;
+      networkHint.textContent = `${chain.name} is not supported. Choose Celo, Arbitrum, or Base.`;
       showMethod('address');
       connectStatus.textContent = '';
       depositStatus.className = 'status';
@@ -512,9 +704,7 @@
 
     function showMethod(method) {
       const chain = CHAINS[selectedChain];
-      if (!chain.supported) {
-        return;
-      }
+      if (!chain.supported) return;
       document.getElementById('methodConnect').classList.toggle('selected', method === 'connect');
       document.getElementById('methodAddress').classList.toggle('selected', method === 'address');
       document.getElementById('connectSection').classList.toggle('active', method === 'connect');
@@ -523,9 +713,7 @@
 
     async function connectWallet() {
       const chain = CHAINS[selectedChain];
-      if (!chain.supported) {
-        return;
-      }
+      if (!chain.supported) return;
       const selectedSymbol = tokenSelect.value;
       const token = (CHAIN_TOKENS[selectedChain] || []).find((item) => item.symbol === selectedSymbol);
       if (!token) {
@@ -533,7 +721,7 @@
         return;
       }
       connectBtn.disabled = true;
-      connectStatus.textContent = 'Connecting wallet…';
+      connectStatus.innerHTML = 'Connecting wallet…';
 
       try {
         if (!window.ethereum) {
@@ -568,16 +756,12 @@
 
         const txHash = await window.ethereum.request({
           method: 'eth_sendTransaction',
-          params: [{
-            from,
-            to: token.address,
-            data,
-          }],
+          params: [{ from, to: token.address, data }],
         });
 
-        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${EXPLORERS[selectedChain] + txHash}" target="_blank" rel="noopener noreferrer">View transaction</a>`;
+        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${EXPLORERS[selectedChain] + txHash}" target="_blank" rel="noopener noreferrer">View transaction →</a>`;
         depositStatus.className = 'status';
-        depositStatus.innerHTML = '<span class="spinner"></span> Transaction submitted. Waiting for payment confirmation…';
+        depositStatus.innerHTML = '<span class="spinner"></span> Transaction submitted. Waiting for on-chain confirmation…';
       } catch (err) {
         const message = err?.code === 4001
           ? 'Transaction was cancelled in wallet.'
@@ -607,7 +791,7 @@
           clearInterval(pollInterval);
           depositStatus.className = 'status success';
           const token = data.sourceToken ? ` ${data.sourceToken}` : '';
-          depositStatus.innerHTML = `Payment confirmed${token}. Return to Telegram so Settley Send can generate the claim code.`;
+          depositStatus.innerHTML = `Payment confirmed${token}. Return to Telegram — your claim code is ready.`;
         } else if (data.status === 'expired') {
           showExpiredState();
         }
@@ -615,7 +799,7 @@
         if (!hasReportedApiError) {
           hasReportedApiError = true;
           depositStatus.className = 'status';
-          depositStatus.innerHTML = `Waiting for payment… If this takes too long, <a href="${telegramStartLink}">return to Telegram</a>.`;
+          depositStatus.innerHTML = `Waiting for payment… <a href="${telegramStartLink}">Return to Telegram</a> if this takes too long.`;
         }
       }
     }
@@ -628,10 +812,7 @@
       const m = Math.floor(remaining / 60000);
       const s = Math.floor((remaining % 60000) / 1000);
       timerEl.textContent = m + ':' + s.toString().padStart(2, '0');
-
-      if (remaining <= 0) {
-        showExpiredState();
-      }
+      if (remaining <= 0) showExpiredState();
     }, 1000);
   </script>
 </body>

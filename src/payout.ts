@@ -228,6 +228,39 @@ export async function executeWalletRefund(claim: Claim, recipient: Address): Pro
   };
 }
 
+export async function executeEscrowTransferTo(
+  chainId: ChainId,
+  tokenSymbol: string,
+  recipient: Address,
+  displayAmount: string,
+): Promise<{ chain: ChainId; token: string; amount: bigint; txHash: Hash }> {
+  const chain = getEvmChain(chainId);
+  if (!chain) throw new Error(`Unsupported deposit chain: ${chainId}`);
+  const token = chain.tokens.find((t) => t.symbol === tokenSymbol);
+  if (!token) throw new Error(`Token ${tokenSymbol} not found on ${chainId}`);
+
+  const account = privateKeyToAccount(getEvmPayoutPrivateKey());
+  if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
+    throw new Error('Escrow wallet address does not match configured payout private key');
+  }
+
+  const amount = parseUnits(displayAmount, token.decimals);
+  const viemChain = getChainConfig(chainId);
+  const publicClient = createPublicClient({ chain: viemChain, transport: http(chain.rpc) });
+  const walletClient = createWalletClient({ account, chain: viemChain, transport: http(chain.rpc) });
+
+  const txHash = await walletClient.writeContract({
+    address: token.address,
+    abi: ERC20_ABI,
+    functionName: 'transfer',
+    args: [recipient, amount],
+  });
+
+  await publicClient.waitForTransactionReceipt({ hash: txHash });
+
+  return { chain: chainId, token: token.symbol, amount, txHash };
+}
+
 export async function executeWalletRefundPlan(
   claim: Claim,
   recipient: Address,

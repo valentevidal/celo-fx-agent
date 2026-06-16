@@ -1,35 +1,45 @@
 import { randomBytes } from 'crypto';
 import Database from 'better-sqlite3';
+import { createClient } from '@supabase/supabase-js';
+import ws from 'ws';
 import { type ChainId } from './chains';
 
+// Polyfill WebSocket for Node.js < 21 (required by @supabase/supabase-js realtime init)
+if (typeof globalThis.WebSocket === 'undefined') {
+  (globalThis as any).WebSocket = ws;
+}
+
 // ---------------------------------------------------------------------------
-// SQLite Persistence
+// Supabase (claims persistence)
 // ---------------------------------------------------------------------------
 
-const db = new Database('settley.db');
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-// Initialize tables
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let _supabase: any = null;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function supabase(): any {
+  if (!_supabase) {
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables are required');
+    }
+    _supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false },
+    });
+  }
+  return _supabase;
+}
+
+// ---------------------------------------------------------------------------
+// SQLite (ephemeral session state)
+// ---------------------------------------------------------------------------
+
+const DB_PATH = process.env.DB_PATH || (require('fs').existsSync('/data') ? '/data/settley.db' : 'settley.db');
+const db = new Database(DB_PATH);
+
 db.exec(`
-  CREATE TABLE IF NOT EXISTS claims (
-    code TEXT PRIMARY KEY,
-    sender_chat_id INTEGER NOT NULL,
-    sender_name TEXT,
-    amount_usd REAL NOT NULL,
-    source_chain TEXT,
-    source_token TEXT,
-    source_tx_hash TEXT,
-    currency TEXT NOT NULL,
-    country TEXT NOT NULL,
-    expected_local_amount REAL,
-    rate REAL,
-    status TEXT NOT NULL,
-    payment_link TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    payout_method TEXT,
-    payout_details TEXT
-  );
-
   CREATE TABLE IF NOT EXISTS sessions (
     chat_id INTEGER PRIMARY KEY,
     stage TEXT NOT NULL,
@@ -65,10 +75,9 @@ ensureColumn('sessions', 'pending_verification_data', 'TEXT');
 ensureColumn('sessions', 'pending_payment_data', 'TEXT');
 ensureColumn('sessions', 'pending_intent_data', 'TEXT');
 ensureColumn('sessions', 'sender_name', 'TEXT');
-ensureColumn('claims', 'sender_name', 'TEXT');
 
 // ---------------------------------------------------------------------------
-// Claim
+// Claim types
 // ---------------------------------------------------------------------------
 
 export type ClaimStatus =
@@ -106,143 +115,199 @@ export interface Claim {
   payoutMethod?: PayoutMethod;
   payoutDetails?: Record<string, string>;
 }
+
 function mapClaimRow(row: any): Claim {
   return {
     id: row.code,
     code: row.code,
-    senderChatId: row.sender_chat_id,
-    senderName: row.sender_name || undefined,
-    amountUsd: row.amount_usd,
-    sourceChain: row.source_chain,
+    senderChatId: Number(row.sender_chat_id),
+    senderName: row.sender_name ?? undefined,
+    amountUsd: Number(row.amount_usd),
+    sourceChain: row.source_chain as ChainId,
     sourceToken: row.source_token,
     sourceTxHash: row.source_tx_hash,
     currency: row.currency,
     country: row.country,
-    expectedLocalAmount: row.expected_local_amount,
-    rate: row.rate,
-    status: row.status,
+    expectedLocalAmount: row.expected_local_amount != null ? Number(row.expected_local_amount) : undefined,
+    rate: row.rate != null ? Number(row.rate) : undefined,
+    status: row.status as ClaimStatus,
     paymentLink: row.payment_link,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-    payoutMethod: row.payout_method || undefined,
-    payoutDetails: row.payout_details ? JSON.parse(row.payout_details) : undefined,
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    payoutMethod: row.payout_method ?? undefined,
+    payoutDetails: row.payout_details ?? undefined,
   };
 }
 
-export function getClaim(code: string): Claim | undefined {
-  const row = db.prepare('SELECT * FROM claims WHERE code = ?').get(code) as any;
-  if (!row) return undefined;
-  return mapClaimRow(row);
+function claimToRow(claim: Claim) {
+  return {
+    code: claim.code,
+    sender_chat_id: claim.senderChatId,
+    sender_name: claim.senderName ?? null,
+    amount_usd: claim.amountUsd,
+    source_chain: claim.sourceChain,
+    source_token: claim.sourceToken,
+    source_tx_hash: claim.sourceTxHash,
+    currency: claim.currency,
+    country: claim.country,
+    expected_local_amount: claim.expectedLocalAmount ?? null,
+    rate: claim.rate ?? null,
+    status: claim.status,
+    payment_link: claim.paymentLink,
+    created_at: claim.createdAt,
+    expires_at: claim.expiresAt,
+    payout_method: claim.payoutMethod ?? null,
+    payout_details: claim.payoutDetails ?? null,
+  };
 }
 
-export function setClaim(code: string, claim: Claim): void {
-  db.prepare(`
-    INSERT OR REPLACE INTO claims (
-      code, sender_chat_id, sender_name, amount_usd, source_chain, source_token,
-      source_tx_hash, currency, country, expected_local_amount, rate,
-      status, payment_link, created_at, expires_at, payout_method, payout_details
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    claim.code,
-    claim.senderChatId,
-    claim.senderName || null,
-    claim.amountUsd,
-    claim.sourceChain,
-    claim.sourceToken,
-    claim.sourceTxHash,
-    claim.currency,
-    claim.country,
-    claim.expectedLocalAmount,
-    claim.rate,
-    claim.status,
-    claim.paymentLink,
-    claim.createdAt,
-    claim.expiresAt,
-    claim.payoutMethod || null,
-    claim.payoutDetails ? JSON.stringify(claim.payoutDetails) : null
-  );
+// ---------------------------------------------------------------------------
+// Claim CRUD (async, Supabase)
+// ---------------------------------------------------------------------------
+
+export async function getClaim(code: string): Promise<Claim | undefined> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .eq('code', code)
+    .maybeSingle();
+  if (error) { console.error('getClaim error:', error.message); return undefined; }
+  if (!data) return undefined;
+  return mapClaimRow(data);
 }
 
-export function updateClaimStatus(code: string, status: ClaimStatus, updates: Partial<Claim> = {}): void {
-  const existing = getClaim(code);
+export async function setClaim(code: string, claim: Claim): Promise<void> {
+  const { error } = await supabase()
+    .from('claims')
+    .upsert(claimToRow(claim), { onConflict: 'code' });
+  if (error) console.error('setClaim error:', error.message);
+}
+
+export async function updateClaimStatus(
+  code: string,
+  status: ClaimStatus,
+  updates: Partial<Claim> = {},
+): Promise<void> {
+  const existing = await getClaim(code);
   if (!existing) return;
-  
-  const updated = { ...existing, status, ...updates };
-  setClaim(code, updated);
-}
-export function getClaimBySourceTxHash(txHash: string): Claim | undefined {
-  const row = db.prepare(`
-    SELECT *
-    FROM claims
-    WHERE source_tx_hash = ?
-      OR source_tx_hash LIKE ?
-      OR source_tx_hash LIKE ?
-      OR source_tx_hash LIKE ?
-    LIMIT 1
-  `).get(txHash, `${txHash},%`, `%,${txHash}`, `%,${txHash},%`) as any;
-  if (!row) return undefined;
-  return mapClaimRow(row);
+  await setClaim(code, { ...existing, status, ...updates });
 }
 
-export function markClaimFundedFromPending(
+export async function getClaimBySourceTxHash(txHash: string): Promise<Claim | undefined> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .like('source_tx_hash', `%${txHash}%`)
+    .limit(1)
+    .maybeSingle();
+  if (error) { console.error('getClaimBySourceTxHash error:', error.message); return undefined; }
+  if (!data) return undefined;
+  return mapClaimRow(data);
+}
+
+export async function markClaimFundedFromPending(
   code: string,
   sourceChain: ChainId,
   sourceToken: string,
   sourceTxHash: string,
   payoutDetails: Record<string, string> = {},
-): boolean {
-  const sourceTxHashes = sourceTxHash.split(',').map((hash) => hash.trim()).filter(Boolean);
-  for (const hash of sourceTxHashes) {
-    const existing = getClaimBySourceTxHash(hash);
+): Promise<boolean> {
+  // Guard: each tx hash must not already be claimed by a different code
+  const hashes = sourceTxHash.split(',').map((h) => h.trim()).filter(Boolean);
+  for (const hash of hashes) {
+    const existing = await getClaimBySourceTxHash(hash);
     if (existing && existing.code !== code) return false;
   }
 
-  const result = db
-    .prepare(`
-      UPDATE claims
-      SET status = ?, source_chain = ?, source_token = ?, source_tx_hash = ?, payout_details = ?
-      WHERE code = ?
-        AND status = ?
-    `)
-    .run(
-      'funded',
-      sourceChain,
-      sourceToken,
-      sourceTxHash,
-      Object.keys(payoutDetails).length ? JSON.stringify(payoutDetails) : null,
-      code,
-      'pending',
-    );
-  return result.changes > 0;
+  const { data, error } = await supabase()
+    .from('claims')
+    .update({
+      status: 'funded',
+      source_chain: sourceChain,
+      source_token: sourceToken,
+      source_tx_hash: sourceTxHash,
+      payout_details: Object.keys(payoutDetails).length ? payoutDetails : null,
+    })
+    .eq('code', code)
+    .eq('status', 'pending')
+    .select('code');
+
+  if (error) { console.error('markClaimFundedFromPending error:', error.message); return false; }
+  return (data?.length ?? 0) > 0;
 }
 
-export function lockClaimForPayout(
+export async function lockClaimForPayout(
   code: string,
   payoutMethod: PayoutMethod,
   payoutDetails: Record<string, string>,
-): boolean {
-  const result = db
-    .prepare(`
-      UPDATE claims
-      SET status = ?, payout_method = ?, payout_details = ?
-      WHERE code = ? AND status = ?
-    `)
-    .run('paying', payoutMethod, JSON.stringify(payoutDetails), code, 'funded');
-  return result.changes > 0;
+): Promise<boolean> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .update({
+      status: 'paying',
+      payout_method: payoutMethod,
+      payout_details: payoutDetails,
+    })
+    .in('status', ['funded', 'delivering'])
+    .eq('code', code)
+    .select('code');
+
+  if (error) { console.error('lockClaimForPayout error:', error.message); return false; }
+  return (data?.length ?? 0) > 0;
 }
 
-export function getPendingClaims(): Claim[] {
-  const rows = db.prepare('SELECT * FROM claims WHERE status IN (?, ?)').all('pending', 'funded') as any[];
-  return rows.map((row) => mapClaimRow(row));
+export async function getPendingClaims(): Promise<Claim[]> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .in('status', ['pending', 'funded'])
+    .order('created_at', { ascending: true });
+  if (error) { console.error('getPendingClaims error:', error.message); return []; }
+  return (data || []).map(mapClaimRow);
 }
 
-export function getAllClaims(): Claim[] {
-  const rows = db.prepare('SELECT * FROM claims ORDER BY created_at DESC').all() as any[];
-  return rows.map((row) => mapClaimRow(row));
+export async function getAllClaims(): Promise<Claim[]> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) { console.error('getAllClaims error:', error.message); return []; }
+  return (data || []).map(mapClaimRow);
+}
+
+export async function getSenderClaims(senderChatId: number): Promise<Claim[]> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .eq('sender_chat_id', senderChatId)
+    .like('code', 'STL-%')
+    .order('created_at', { ascending: false })
+    .limit(10);
+  if (error) { console.error('getSenderClaims error:', error.message); return []; }
+  return (data || []).map(mapClaimRow);
+}
+
+export async function getClaimByProviderReference(reference: string): Promise<Claim | undefined> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .filter('payout_details->>providerReference', 'eq', reference)
+    .maybeSingle();
+  if (error) { console.error('getClaimByProviderReference error:', error.message); return undefined; }
+  if (!data) return undefined;
+  return mapClaimRow(data);
+}
+
+export async function generateClaimCode(): Promise<string> {
+  let code: string;
+  do {
+    code = 'STL-' + randomBytes(6).toString('hex').toUpperCase();
+  } while (await getClaim(code));
+  return code;
 }
 
 // ---------------------------------------------------------------------------
-// Session
+// Session (sync, SQLite)
 // ---------------------------------------------------------------------------
 
 export type Stage =
@@ -254,7 +319,8 @@ export type Stage =
   | 'awaiting_email_input'
   | 'awaiting_delivery_choice'
   | 'awaiting_recipient_claim'
-  | 'awaiting_payout_details';
+  | 'awaiting_payout_details'
+  | 'awaiting_resend_email';
 
 export interface Session {
   stage: Stage;
@@ -323,17 +389,14 @@ export function getSession(chatId: number): Session {
     pendingPaymentData: row.pending_payment_data ? JSON.parse(row.pending_payment_data) : undefined,
   } : { stage: 'idle' };
 
-  if (!row) {
-    saveSession(chatId, base);
-  }
+  if (!row) saveSession(chatId, base);
 
-  // Return a Proxy that automatically persists mutations to SQLite
   return new Proxy(base, {
     set(target, prop, value) {
       (target as any)[prop] = value;
       saveSession(chatId, target);
       return true;
-    }
+    },
   }) as Session;
 }
 
@@ -342,7 +405,8 @@ function saveSession(chatId: number, s: Session): void {
     INSERT OR REPLACE INTO sessions (
       chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
       currency_code, c_token, country, token_out, exchange_provider, exchange_id,
-      sender_name, selected_chain, pending_claim_code, payout_method, pending_intent_data, pending_verification_data, pending_payment_data
+      sender_name, selected_chain, pending_claim_code, payout_method,
+      pending_intent_data, pending_verification_data, pending_payment_data
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     chatId,
@@ -364,18 +428,10 @@ function saveSession(chatId: number, s: Session): void {
     s.payoutMethod || null,
     s.pendingIntentData ? JSON.stringify(s.pendingIntentData) : null,
     s.pendingVerificationData ? JSON.stringify(s.pendingVerificationData) : null,
-    s.pendingPaymentData ? JSON.stringify(s.pendingPaymentData) : null
+    s.pendingPaymentData ? JSON.stringify(s.pendingPaymentData) : null,
   );
 }
 
 export function deleteSession(chatId: number): void {
   db.prepare('DELETE FROM sessions WHERE chat_id = ?').run(chatId);
-}
-
-export function generateClaimCode(): string {
-  let code: string;
-  do {
-    code = 'STL-' + randomBytes(6).toString('hex').toUpperCase();
-  } while (getClaim(code));
-  return code;
 }
