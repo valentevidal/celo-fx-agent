@@ -54,6 +54,10 @@ export interface SwitchPayoutOrder {
   depositAddress?: string;
   depositAmount?: string;
   depositAsset?: string;
+  /** Reliable chain ID parsed from SWITCH_ASSET config (e.g. 'base') */
+  depositChain: string;
+  /** Reliable token symbol parsed from SWITCH_ASSET config (e.g. 'USDC') */
+  depositToken: string;
   raw: SwitchOfframpResponse;
 }
 
@@ -280,13 +284,32 @@ export async function initiateSwitchBankPayout(claim: Claim, bankDetails: Parsed
 
   const data = raw.data || {};
   const deposit = data.deposit || {};
+
+  // Parse chain and token from our own config — don't trust Switch's asset string format
+  const [configChain, configTokenRaw] = SWITCH_ASSET.toLowerCase().split(':');
+  const configToken = (configTokenRaw || configChain).toUpperCase();
+
+  // Switch may return amount as display (1.0) or raw units (1000000).
+  // Normalise to display: if the number is suspiciously large (> 100k), treat as raw 6-decimal units.
+  let depositAmountDisplay: string | undefined;
+  if (deposit.amount !== undefined) {
+    const raw_amt = parseFloat(String(deposit.amount));
+    if (!isNaN(raw_amt) && raw_amt > 0) {
+      depositAmountDisplay = raw_amt > 100_000
+        ? String(raw_amt / 1_000_000)
+        : String(raw_amt);
+    }
+  }
+
   return {
     provider: 'switch',
     status: data.status || (raw.success ? 'initiated' : 'pending'),
     reference: data.reference || data.id,
-    depositAddress: deposit.address,
-    depositAmount: deposit.amount === undefined ? undefined : String(deposit.amount),
-    depositAsset: deposit.asset,
+    depositAddress: typeof deposit.address === 'string' ? deposit.address : undefined,
+    depositAmount: depositAmountDisplay,
+    depositAsset: typeof deposit.asset === 'string' ? deposit.asset : SWITCH_ASSET,
+    depositChain: configChain,
+    depositToken: configToken,
     raw,
   };
 }
