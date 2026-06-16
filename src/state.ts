@@ -13,16 +13,24 @@ if (typeof globalThis.WebSocket === 'undefined') {
 // Supabase (claims persistence)
 // ---------------------------------------------------------------------------
 
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-  throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables are required');
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let _supabase: any = null;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function supabase(): any {
+  if (!_supabase) {
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables are required');
+    }
+    _supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false },
+    });
+  }
+  return _supabase;
 }
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { persistSession: false },
-});
 
 // ---------------------------------------------------------------------------
 // SQLite (ephemeral session state)
@@ -158,7 +166,7 @@ function claimToRow(claim: Claim) {
 // ---------------------------------------------------------------------------
 
 export async function getClaim(code: string): Promise<Claim | undefined> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .select('*')
     .eq('code', code)
@@ -169,7 +177,7 @@ export async function getClaim(code: string): Promise<Claim | undefined> {
 }
 
 export async function setClaim(code: string, claim: Claim): Promise<void> {
-  const { error } = await supabase
+  const { error } = await supabase()
     .from('claims')
     .upsert(claimToRow(claim), { onConflict: 'code' });
   if (error) console.error('setClaim error:', error.message);
@@ -186,7 +194,7 @@ export async function updateClaimStatus(
 }
 
 export async function getClaimBySourceTxHash(txHash: string): Promise<Claim | undefined> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .select('*')
     .like('source_tx_hash', `%${txHash}%`)
@@ -211,7 +219,7 @@ export async function markClaimFundedFromPending(
     if (existing && existing.code !== code) return false;
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .update({
       status: 'funded',
@@ -233,7 +241,7 @@ export async function lockClaimForPayout(
   payoutMethod: PayoutMethod,
   payoutDetails: Record<string, string>,
 ): Promise<boolean> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .update({
       status: 'paying',
@@ -249,7 +257,7 @@ export async function lockClaimForPayout(
 }
 
 export async function getPendingClaims(): Promise<Claim[]> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .select('*')
     .in('status', ['pending', 'funded'])
@@ -259,7 +267,7 @@ export async function getPendingClaims(): Promise<Claim[]> {
 }
 
 export async function getAllClaims(): Promise<Claim[]> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .select('*')
     .order('created_at', { ascending: false });
@@ -268,7 +276,7 @@ export async function getAllClaims(): Promise<Claim[]> {
 }
 
 export async function getSenderClaims(senderChatId: number): Promise<Claim[]> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .select('*')
     .eq('sender_chat_id', senderChatId)
@@ -280,7 +288,7 @@ export async function getSenderClaims(senderChatId: number): Promise<Claim[]> {
 }
 
 export async function getClaimByProviderReference(reference: string): Promise<Claim | undefined> {
-  const { data, error } = await supabase
+  const { data, error } = await supabase()
     .from('claims')
     .select('*')
     .filter('payout_details->>providerReference', 'eq', reference)
