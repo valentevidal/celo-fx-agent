@@ -2,7 +2,7 @@ import { Telegraf, Markup } from 'telegraf';
 import { randomBytes } from 'crypto';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
-import { CURRENCIES, supportedCurrencyList } from './mento';
+import { CURRENCIES, supportedCurrencyList } from './corridors';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { scanAllChains } from './watcher';
 import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';

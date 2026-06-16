@@ -1,180 +1,52 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>SettleySend — Execute transfer</title>
-  <link rel="icon" href="data:,">
-  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.2/dist/ethers.umd.min.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="refresh" content="0; url=/pay" />
+  <title>Settley Send - Payment page moved</title>
   <style>
-    :root { --green:#0fa45a; --ink:#0a0b0d; --muted:#6b7280; --line:#e9ebee; --bg:#fff; }
-    * { box-sizing: border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--ink); }
-    .wrap { max-width:480px; margin:0 auto; min-height:100vh; padding:28px 22px calc(28px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; }
-    .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:2px; font-size:14px; color:var(--ink); }
-    .brand .m { width:20px; height:20px; border-radius:6px; background:var(--green); }
-    .card { border:1px solid var(--line); border-radius:20px; padding:24px; margin-top:28px; }
-    .row { display:flex; justify-content:space-between; align-items:baseline; padding:14px 0; border-top:1px solid var(--line); }
-    .row:first-child { border-top:none; }
-    .row .k { color:var(--muted); font-size:15px; }
-    .row .v { font-weight:700; font-feature-settings:"tnum"; font-variant-numeric:tabular-nums; }
-    .row.hero .v { color:var(--green); font-size:26px; }
-    h1 { font-size:26px; margin:24px 0 4px; letter-spacing:-0.5px; }
-    .sub { color:var(--muted); font-size:15px; }
-    button { margin-top:auto; width:100%; border:none; background:var(--ink); color:#fff; font-size:17px; font-weight:700; padding:18px; border-radius:14px; cursor:pointer; }
-    button:disabled { opacity:.5; }
-    .steps { margin-top:22px; display:flex; flex-direction:column; gap:12px; }
-    .step { display:flex; align-items:center; gap:12px; font-size:15px; color:var(--muted); }
-    .step .dot { width:20px; height:20px; border-radius:50%; border:2px solid var(--line); flex:none; display:flex; align-items:center; justify-content:center; font-size:12px; }
-    .step.active { color:var(--ink); }
-    .step.active .dot { border-color:var(--green); }
-    .step.done .dot { background:var(--green); border-color:var(--green); color:#fff; }
-    .step a { color:var(--green); text-decoration:none; }
-    .err { color:#d11; font-size:14px; margin-top:14px; }
-    .done-banner { margin-top:24px; text-align:center; }
-    .done-banner .seal { width:64px; height:64px; border-radius:50%; background:var(--green); color:#fff; font-size:34px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #111111;
+      background: #f7faf9;
+    }
+    main {
+      width: min(420px, calc(100vw - 32px));
+      border: 1px solid #d9e7df;
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+    }
+    p {
+      color: #54635d;
+      line-height: 1.5;
+      margin: 0 0 18px;
+    }
+    a {
+      display: inline-flex;
+      color: #ffffff;
+      background: #0f6b4b;
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-weight: 800;
+      text-decoration: none;
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="brand"><span class="m"></span> SettleySend</div>
-    <h1 id="title">Confirm your transfer</h1>
-    <div class="sub" id="subtitle">Review and approve in your wallet.</div>
-
-    <div class="card" id="summary">
-      <div class="row"><span class="k">You send</span><span class="v" id="send-v">—</span></div>
-      <div class="row hero"><span class="k">They receive (min)</span><span class="v" id="recv-v">—</span></div>
-      <div class="row"><span class="k">To</span><span class="v" id="to-v">—</span></div>
-      <div class="row"><span class="k">Network</span><span class="v">Celo</span></div>
-    </div>
-
-    <div class="steps" id="steps" style="display:none">
-      <div class="step" id="st-approve"><span class="dot">1</span><span>Approve cUSD</span></div>
-      <div class="step" id="st-swap"><span class="dot">2</span><span>Swap to local currency</span></div>
-      <div class="step" id="st-send"><span class="dot">3</span><span>Send to recipient</span></div>
-    </div>
-
-    <div class="done-banner" id="done" style="display:none">
-      <div class="seal">✓</div>
-      <div style="font-weight:700;font-size:20px">Onchain transfer confirmed</div>
-      <div class="sub" id="done-detail"></div>
-    </div>
-
-    <div class="err" id="err"></div>
-    <button id="go">Connect wallet & send</button>
-  </div>
-
-  <script>
-    const ERC20 = [
-      'function allowance(address,address) view returns (uint256)',
-      'function approve(address,uint256) returns (bool)',
-      'function balanceOf(address) view returns (uint256)',
-      'function transfer(address,uint256) returns (bool)',
-      'function decimals() view returns (uint8)',
-    ];
-    const BROKER_ABI = [
-      'function swapIn(address exchangeProvider, bytes32 exchangeId, address tokenIn, address tokenOut, uint256 amountIn, uint256 amountOutMin) returns (uint256)',
-    ];
-    const CELO_HEX = '0xa4ec'; // 42220
-
-    const q = new URLSearchParams(location.search);
-    const P = {
-      amountIn: q.get('amountIn'),
-      minOut: q.get('minOut'),
-      recipient: q.get('recipient'),
-      provider: q.get('provider'),
-      exchangeId: q.get('exchangeId'),
-      broker: q.get('broker'),
-      tokenIn: q.get('tokenIn'),
-      tokenOut: q.get('tokenOut'),
-      currency: q.get('currency') || 'local',
-    };
-    const CUR = P.currency;
-
-    const fmt = (wei) => Number(ethers.formatUnits(wei || '0', 18)).toLocaleString('en-US', { maximumFractionDigits: 2 });
-    const short = (a) => a ? a.slice(0, 6) + '…' + a.slice(-4) : '—';
-    const setStep = (id, cls, html) => { const e = document.getElementById(id); e.className = 'step ' + cls; if (html) e.querySelector('span:last-child').innerHTML = html; };
-    const scan = (h) => `https://celoscan.io/tx/${h}`;
-
-    // Populate summary
-    if (P.amountIn && P.minOut && P.recipient) {
-      document.getElementById('send-v').textContent = '$' + fmt(P.amountIn) + ' cUSD';
-      document.getElementById('recv-v').textContent = fmt(P.minOut) + ' ' + CUR;
-      document.getElementById('to-v').textContent = short(P.recipient);
-    } else {
-      document.getElementById('err').textContent = 'This link is missing transfer details. Please start again from the bot.';
-      document.getElementById('go').disabled = true;
-    }
-
-    document.getElementById('go').addEventListener('click', run);
-
-    async function run() {
-      const errEl = document.getElementById('err');
-      const goBtn = document.getElementById('go');
-      errEl.textContent = '';
-      if (!window.ethereum) { errEl.textContent = 'Open this page inside MiniPay or a Celo wallet browser.'; return; }
-      goBtn.disabled = true; goBtn.textContent = 'Working…';
-      document.getElementById('steps').style.display = 'flex';
-
-      try {
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        await provider.send('eth_requestAccounts', []);
-
-        // Ensure Celo mainnet
-        const net = await provider.getNetwork();
-        if (net.chainId !== 42220n) {
-          try {
-            await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CELO_HEX }] });
-          } catch (e) {
-            throw new Error('Please switch your wallet to the Celo network.');
-          }
-        }
-        const signer = await provider.getSigner();
-        const me = await signer.getAddress();
-
-        const cUSD = new ethers.Contract(P.tokenIn, ERC20, signer);
-        const cKES = new ethers.Contract(P.tokenOut, ERC20, signer);
-        const broker = new ethers.Contract(P.broker, BROKER_ABI, signer);
-        const amountIn = BigInt(P.amountIn);
-        const minOut = BigInt(P.minOut);
-
-        // 1) Approve cUSD if needed
-        setStep('st-approve', 'active');
-        const allowance = await cUSD.allowance(me, P.broker);
-        if (allowance < amountIn) {
-          const txA = await cUSD.approve(P.broker, amountIn);
-          await txA.wait();
-        }
-        setStep('st-approve', 'done', 'Approved cUSD');
-
-        // 2) Swap cUSD -> cKES
-        setStep('st-swap', 'active');
-        const balBefore = await cKES.balanceOf(me);
-        const txS = await broker.swapIn(P.provider, P.exchangeId, P.tokenIn, P.tokenOut, amountIn, minOut);
-        const rcS = await txS.wait();
-        const balAfter = await cKES.balanceOf(me);
-        const received = balAfter - balBefore;
-        setStep('st-swap', 'done', `Swapped to ${fmt(received)} ${CUR} · <a href="${scan(rcS.hash)}" target="_blank">view</a>`);
-
-        // 3) Transfer cKES to recipient
-        setStep('st-send', 'active');
-        const txT = await cKES.transfer(P.recipient, received);
-        const rcT = await txT.wait();
-        setStep('st-send', 'done', `Sent to ${short(P.recipient)} · <a href="${scan(rcT.hash)}" target="_blank">view</a>`);
-
-        // Done
-        document.getElementById('done').style.display = 'block';
-        document.getElementById('done-detail').innerHTML =
-          `${fmt(received)} ${CUR} delivered. <a href="${scan(rcT.hash)}" target="_blank">View on Celoscan ↗</a>`;
-        goBtn.style.display = 'none';
-        document.getElementById('title').textContent = 'Done';
-        document.getElementById('subtitle').textContent = 'Your money is on its way home.';
-      } catch (e) {
-        console.error(e);
-        errEl.textContent = (e && (e.shortMessage || e.message)) || 'Something went wrong. Please try again.';
-        goBtn.disabled = false; goBtn.textContent = 'Try again';
-      }
-    }
-  </script>
+  <main>
+    <h1>Payment page moved</h1>
+    <p>Settley Send now accepts USDC and USDT directly. Continue on the current payment page.</p>
+    <a href="/pay">Open payment page</a>
+  </main>
 </body>
 </html>
