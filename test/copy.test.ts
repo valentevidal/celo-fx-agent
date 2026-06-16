@@ -133,6 +133,6 @@ test('receiver claim flow only asks for code and payout destination', () => {
     assert.equal(claimBlock.toLowerCase().includes(forbidden), false, `Receiver claim copy should not ask for ${forbidden}`);
     assert.equal(payoutBlock.toLowerCase().includes(forbidden), false, `Receiver payout copy should not ask for ${forbidden}`);
   }
-  assert.match(claimBlock, /How would you like to receive your funds\?/);
+  assert.match(claimBlock, /How would you like to receive it\?/);
   assert.match(payoutBlock, /bank details|wallet address|phone number|virtual Visa card/s);
 });

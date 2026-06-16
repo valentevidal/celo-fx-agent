@@ -230,6 +230,28 @@ async function lookupSwitchInstitutionAccount(beneficiary: SwitchBeneficiary): P
   return payload.data;
 }
 
+export async function lookupBankAccount(
+  bank: string,
+  accountNumber: string,
+): Promise<{ name?: string; bankCode?: string } | undefined> {
+  const [requirements, institutions] = await Promise.all([
+    fetchSwitchRequirements(),
+    fetchSwitchInstitutions(),
+  ]);
+  const bankCode = resolveBankCode(bank, requirements, institutions);
+  if (!bankCode) return undefined;
+  const lookup = await lookupSwitchInstitutionAccount({
+    bank_code: bankCode,
+    account_number: accountNumber.replace(/\D/g, ''),
+    holder_name: '',
+    holder_type: 'INDIVIDUAL',
+  }).catch(() => undefined);
+  return {
+    name: lookup?.account_name ? String(lookup.account_name) : undefined,
+    bankCode: lookup?.bank_code ? String(lookup.bank_code) : bankCode,
+  };
+}
+
 export async function initiateSwitchBankPayout(claim: Claim, bankDetails: ParsedBankDetails): Promise<SwitchPayoutOrder> {
   if (claim.currency !== SWITCH_CURRENCY) {
     throw new Error(`Switch bank payouts are currently configured for ${SWITCH_CURRENCY} only`);
