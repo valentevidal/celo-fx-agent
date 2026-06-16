@@ -5,7 +5,7 @@ import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './corridors';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { scanAllChains } from './watcher';
-import { initiateSwitchBankPayout, type ParsedBankDetails } from './switch';
+import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
   executeWalletPayout,
   executeWalletPayoutPlan,
@@ -644,17 +644,12 @@ async function processClaim(ctx: any, code: string) {
   s.pendingClaimCode = code;
 
   const estimatedLocal = claim.expectedLocalAmount ?? claim.amountUsd;
-  const rateLine = claim.rate ? `Rate: 1 USD = ${claim.rate.toFixed(claim.rate < 10 ? 4 : 2)} ${claim.currency}\n` : '';
   const senderLine = claim.senderName ? `From: ${claim.senderName}\n` : '';
 
   ctx.reply(
-    `🎉 **$${claim.amountUsd}** waiting for you in **${claim.country}** (${claim.currency}).\n\n` +
+    `🎉 **${fmt(estimatedLocal)} ${claim.currency}** is waiting for you.\n\n` +
       senderLine +
-      `You get: ~${fmt(estimatedLocal)} ${claim.currency}\n` +
-      rateLine +
-      `Status: Ready to claim\n\n` +
-      `Choose where the money should land. For wallet payouts, Settley Send sends the token from its settlement wallet, so you do not need gas to receive.\n\n` +
-      `How would you like to receive your funds?`,
+      `How would you like to receive it?`,
     payoutMethodKeyboard()
   );
 }
@@ -753,7 +748,137 @@ function payoutHandler(method: PayoutMethod, prompt: string) {
 bot.action('payout_bank', payoutHandler('bank', 'Enter your bank name and account number.\n\nExample: `GTBank, 0123456789`\n\nWe\'ll look up your account name automatically.'));
 bot.action('payout_airtime', payoutHandler('airtime', 'Please enter the phone number to top up.\nExample: +234 812 345 6789'));
 bot.action('payout_card', payoutHandler('card', 'A virtual Visa card will be generated for you. Type "ok" to confirm.'));
-bot.action('payout_wallet', payoutHandler('wallet', 'Paste your EVM wallet address starting with 0x. You do not need gas to receive this payout; Settley Send sends the token from its settlement wallet.'));
+bot.action('payout_wallet', payoutHandler('wallet', 'Paste your EVM wallet address (starts with 0x). No gas needed — we send directly to you.'));
+
+function toFriendlyBankError(error: unknown): string {
+  const msg = error instanceof Error ? error.message.toLowerCase() : '';
+  if (msg.includes('account') && (msg.includes('not found') || msg.includes('invalid') || msg.includes('mismatch'))) {
+    return "We couldn't find that account. Please check the account number and bank name.";
+  }
+  if (msg.includes('bank') && (msg.includes('unsupported') || msg.includes('unknown'))) {
+    return "That bank isn't supported yet. Try entering the bank code directly, or choose a different payout method.";
+  }
+  if (msg.includes('timeout') || msg.includes('network') || msg.includes('failed to fetch')) {
+    return "We couldn't reach the bank network right now. Please try again in a moment.";
+  }
+  return "Something went wrong with the bank transfer. Please check your details and try again.";
+}
+
+bot.action('confirm_bank_payout', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+
+  if (!s.pendingClaimCode || !s.pendingBankDetails) {
+    ctx.reply('Session expired. Please start over with /claim <CODE>.');
+    return;
+  }
+
+  const claim = await getClaim(s.pendingClaimCode);
+  if (!claim) {
+    ctx.reply('Session expired. Please start over with /claim <CODE>.');
+    s.stage = 'idle';
+    return;
+  }
+
+  if (claim.expiresAt < Date.now()) {
+    await updateClaimStatus(s.pendingClaimCode, 'expired');
+    ctx.reply('❌ This claim has expired. Please ask the sender to generate a new one.');
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
+    s.pendingBankDetails = undefined;
+    return;
+  }
+
+  const parsedDetails = s.pendingBankDetails as ParsedBankDetails;
+
+  const bankLocked = await lockClaimForPayout(s.pendingClaimCode, 'bank', {
+    ...(parsedDetails as unknown as Record<string, string>),
+    lockedAt: new Date().toISOString(),
+  });
+  if (!bankLocked) {
+    const latest = await getClaim(s.pendingClaimCode);
+    if (latest?.status === 'paying' || latest?.status === 'settled') {
+      ctx.reply('⏳ This payout is already in progress. Please wait for confirmation.');
+    } else {
+      ctx.reply('This claim is no longer available for payout. Please restart.');
+      s.stage = 'idle';
+      s.pendingClaimCode = undefined;
+      s.pendingBankDetails = undefined;
+      s.payoutMethod = undefined;
+    }
+    return;
+  }
+
+  await ctx.reply('Processing your bank transfer...');
+  await ctx.sendChatAction('typing');
+
+  try {
+    const payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails);
+
+    if (!payoutOrder.depositAddress) {
+      throw new Error('Bank payout service did not respond correctly. Please try again.');
+    }
+
+    const depositDisplayAmount = payoutOrder.depositAmount ?? String(claim.amountUsd);
+    console.log(`Switch deposit: ${depositDisplayAmount} ${payoutOrder.depositToken} on ${payoutOrder.depositChain} → ${payoutOrder.depositAddress}`);
+
+    const depositResult = await executeEscrowTransferTo(
+      payoutOrder.depositChain as ChainId,
+      payoutOrder.depositToken,
+      payoutOrder.depositAddress as `0x${string}`,
+      depositDisplayAmount,
+    );
+    const depositTxHash = depositResult.txHash;
+
+    await updateClaimStatus(s.pendingClaimCode, 'paying', {
+      payoutDetails: {
+        ...parsedDetails,
+        provider: payoutOrder.provider,
+        providerStatus: payoutOrder.status,
+        providerReference: payoutOrder.reference || '',
+        depositAddress: payoutOrder.depositAddress || '',
+        depositAmount: payoutOrder.depositAmount || '',
+        depositAsset: payoutOrder.depositAsset || '',
+        ...(depositTxHash ? { depositTxHash } : {}),
+      },
+    });
+
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
+    s.pendingBankDetails = undefined;
+    s.payoutMethod = undefined;
+
+    ctx.reply(
+      `✅ **Transfer on its way.**\n\n` +
+      `${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency} to ${parsedDetails.accountName} · ${parsedDetails.bank} · ****${parsedDetails.accountNumber.slice(-4)}\n\n` +
+      `Funds usually arrive within a few minutes.`
+    );
+  } catch (error) {
+    if (s.pendingClaimCode) await updateClaimStatus(s.pendingClaimCode, 'funded');
+    s.stage = 'idle';
+    s.pendingClaimCode = undefined;
+    s.pendingBankDetails = undefined;
+    s.payoutMethod = undefined;
+    console.error('Bank payout failed:', error);
+    ctx.reply(
+      `Something went wrong.\n\n${toFriendlyBankError(error)}`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('Try again', 'payout_bank')],
+        [Markup.button.callback('Cancel', 'restart')],
+      ])
+    );
+  }
+});
+
+bot.action('reenter_bank_details', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  s.pendingBankDetails = undefined;
+  s.stage = 'awaiting_payout_details';
+  ctx.reply(
+    'No problem — please enter your bank name and account number.\n\nExample: `GTBank, 0123456789`'
+  );
+});
 
 // ---- Text handler (main flow) ----------------------------------------------
 
@@ -998,91 +1123,56 @@ bot.on('text', async (ctx) => {
     if (method === 'bank') {
       if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== SWITCH_PAYOUT_CURRENCY) {
         ctx.reply(
-          `Bank payout is currently available only for ${SWITCH_PAYOUT_CURRENCY} with a configured Switch integration.\n\n` +
-            `Please choose another payout method.`,
+          `Bank payout is currently available only for ${SWITCH_PAYOUT_CURRENCY}.\n\nPlease choose another payout method.`,
           payoutMethodKeyboard()
         );
         return;
       }
 
-      // Lock the claim before touching Switch or the chain — prevents duplicate orders if
-      // the receiver submits twice or the process crashes mid-flight.
-      const bankLocked = await lockClaimForPayout(s.pendingClaimCode, method, {
-        ...(parsedDetails as Record<string, string>),
-        lockedAt: new Date().toISOString(),
-      });
-      if (!bankLocked) {
-        const latest = await getClaim(s.pendingClaimCode);
-        if (latest?.status === 'paying' || latest?.status === 'settled') {
-          ctx.reply('⏳ This payout is already in progress. Please wait for confirmation.');
-        } else {
-          ctx.reply('This claim is no longer available for payout. Please restart.');
-          s.stage = 'idle';
-          s.pendingClaimCode = undefined;
-          s.payoutMethod = undefined;
-        }
-        return;
-      }
+      await ctx.sendChatAction('typing');
 
+      let resolvedName: string | undefined;
       try {
-        const payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails as ParsedBankDetails);
-
-        if (!payoutOrder.depositAddress) {
-          throw new Error('Switch did not return a deposit address. Please try again.');
-        }
-
-        // Use chain + token from config (reliable), not Switch's response string (unreliable format).
-        // Amount: use Switch's normalised display amount, or fall back to claim USD amount (1 USDC = $1).
-        const depositDisplayAmount = payoutOrder.depositAmount ?? String(claim.amountUsd);
-
-        console.log(`Switch deposit: ${depositDisplayAmount} ${payoutOrder.depositToken} on ${payoutOrder.depositChain} → ${payoutOrder.depositAddress}`);
-
-        const depositResult = await executeEscrowTransferTo(
-          payoutOrder.depositChain as ChainId,
-          payoutOrder.depositToken,
-          payoutOrder.depositAddress as `0x${string}`,
-          depositDisplayAmount,
+        const lookup = await lookupBankAccount(
+          (parsedDetails as ParsedBankDetails).bank,
+          (parsedDetails as ParsedBankDetails).accountNumber,
         );
-        const depositTxHash = depositResult.txHash;
-
-        await updateClaimStatus(s.pendingClaimCode, 'paying', {
-          payoutDetails: {
-            ...parsedDetails,
-            provider: payoutOrder.provider,
-            providerStatus: payoutOrder.status,
-            providerReference: payoutOrder.reference || '',
-            depositAddress: payoutOrder.depositAddress || '',
-            depositAmount: payoutOrder.depositAmount || '',
-            depositAsset: payoutOrder.depositAsset || '',
-            ...(depositTxHash ? { depositTxHash } : {}),
-          },
-        });
-
-        s.stage = 'idle';
-        s.pendingClaimCode = undefined;
-        s.payoutMethod = undefined;
-
-        ctx.reply(
-          `✅ **Payout sent.**\n\n` +
-            `$${claim.amountUsd} → ~${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency}\n` +
-            `${(parsedDetails as ParsedBankDetails).bank} · ${(parsedDetails as ParsedBankDetails).accountName} · ****${(parsedDetails as ParsedBankDetails).accountNumber.slice(-4)}\n\n` +
-            `USDC deposited to Switch. Your bank transfer is underway — typically arrives within a few minutes.\n` +
-            `Ref: \`${payoutOrder.reference || ''}\``
-        );
-        return;
-      } catch (error) {
-        // Reset claim to funded so the receiver can retry — the Switch order failed or the
-        // on-chain deposit failed, so no funds have moved to the recipient yet.
-        if (s.pendingClaimCode) await updateClaimStatus(s.pendingClaimCode, 'funded');
-        console.error('Switch payout initiation failed:', error);
-        const providerMessage = error instanceof Error ? error.message : 'Unknown Switch payout error';
-        ctx.reply(
-          `I could not create the bank payout yet.\n\n` +
-            `${providerMessage}\n\n` +
-            `Please check the bank name/account details and try again, or type /cancel to stop.`
-        );
-        return;
+        resolvedName = lookup?.name;
+      } catch {
+        // non-fatal — we'll ask the user to confirm without a name
       }
+
+      s.pendingBankDetails = {
+        bank: (parsedDetails as ParsedBankDetails).bank,
+        accountNumber: (parsedDetails as ParsedBankDetails).accountNumber,
+        accountName: resolvedName || (parsedDetails as ParsedBankDetails).accountName || '',
+      };
+      s.stage = 'awaiting_bank_confirmation';
+
+      const lastFour = (parsedDetails as ParsedBankDetails).accountNumber.slice(-4);
+      if (resolvedName) {
+        ctx.reply(
+          `We found this account:\n\n` +
+          `👤 **${resolvedName}**\n` +
+          `🏦 ${(parsedDetails as ParsedBankDetails).bank} · ****${lastFour}\n\n` +
+          `Is this the right account?`,
+          Markup.inlineKeyboard([
+            [Markup.button.callback('✅ Yes, send it here', 'confirm_bank_payout')],
+            [Markup.button.callback('❌ Re-enter details', 'reenter_bank_details')],
+          ])
+        );
+      } else {
+        ctx.reply(
+          `We couldn't verify the account name. Please double-check your details:\n\n` +
+          `🏦 ${(parsedDetails as ParsedBankDetails).bank} · ****${lastFour}\n\n` +
+          `Do you want to proceed or re-enter?`,
+          Markup.inlineKeyboard([
+            [Markup.button.callback('Proceed anyway', 'confirm_bank_payout')],
+            [Markup.button.callback('Re-enter details', 'reenter_bank_details')],
+          ])
+        );
+      }
+      return;
     }
 
     if (method === 'wallet') {
@@ -1284,16 +1374,14 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
   };
 
   ctx.reply(
-    `Here is the estimate:\n\n` +
-      `Sender: ${s.senderName}\n` +
-      `Receiver: ${recipientName}\n` +
-      `You send: $${amount} USDT\n` +
-      `They get: ~${fmt(expectedOut)} ${currency.code}\n` +
-      `Rate: 1 USD ≈ ${rate.toFixed(rate < 10 ? 4 : 2)} ${currency.code}\n\n` +
-      `Rate source: ${source}. Final payout can move slightly before payment settles.\n\n` +
-      `No account number is needed from you. ${recipientName} chooses where the money lands after payment is confirmed.`,
+    `Here's your transfer summary:\n\n` +
+      `From: ${s.senderName}\n` +
+      `To: ${recipientName}\n` +
+      `You send: $${amount}\n` +
+      `They receive: ~${fmt(expectedOut)} ${currency.code}\n\n` +
+      `The rate may shift slightly by the time payment clears. ${recipientName} picks where it lands — no account number needed from you.`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('Confirm estimate', 'confirm_payment')],
+      [Markup.button.callback('Confirm', 'confirm_payment')],
       [Markup.button.callback('Change details', 'change_details')],
     ])
   );
@@ -1383,13 +1471,8 @@ bot.action('confirm_payment', async (ctx) => {
   });
 
   ctx.reply(
-    `✅ **Estimate Confirmed**\n\n` +
-    `Sender: ${data.senderName || s.senderName}\n` +
-    `Receiver: ${data.recipientName}\n` +
-    `Payment reference: \`${paymentReference}\`\n\n` +
-    `Please send exactly **$${data.amountUsd}** to complete the transfer.\n\n` +
-    `Use the button below to open the payment page.\n\n` +
-    `Once your payment is confirmed, I will generate the claim code and show you how to share it with the receiver.`,
+    `✅ Confirmed — now send the payment.\n\n` +
+    `Open the page below and send **$${data.amountUsd}**. Once we see it, I'll give you the claim code to share with ${data.recipientName}.`,
     Markup.inlineKeyboard([
       [Markup.button.url('💳 Open Payment Page', paymentLink)],
       [Markup.button.callback('Check payment status', 'check_payment')],
@@ -2109,7 +2192,7 @@ const server = createServer(async (req, res) => {
           try {
             await bot.telegram.sendMessage(
               claim.senderChatId,
-              `⚠️ The bank payout for your $${claim.amountUsd} transfer did not go through (status: ${rawStatus}). Your recipient can re-enter their bank details to try again.`,
+              `⚠️ The bank transfer for your $${claim.amountUsd} payment didn't go through. Your recipient can re-enter their bank details to try again.`,
             );
           } catch { /* ignore */ }
         }

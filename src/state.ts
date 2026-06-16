@@ -75,6 +75,7 @@ ensureColumn('sessions', 'pending_verification_data', 'TEXT');
 ensureColumn('sessions', 'pending_payment_data', 'TEXT');
 ensureColumn('sessions', 'pending_intent_data', 'TEXT');
 ensureColumn('sessions', 'sender_name', 'TEXT');
+ensureColumn('sessions', 'pending_bank_details', 'TEXT');
 
 // ---------------------------------------------------------------------------
 // Claim types
@@ -320,6 +321,7 @@ export type Stage =
   | 'awaiting_delivery_choice'
   | 'awaiting_recipient_claim'
   | 'awaiting_payout_details'
+  | 'awaiting_bank_confirmation'
   | 'awaiting_resend_email';
 
 export interface Session {
@@ -363,6 +365,11 @@ export interface Session {
     recipientName?: string;
     paymentReference?: string;
   };
+  pendingBankDetails?: {
+    bank: string;
+    accountNumber: string;
+    accountName: string;
+  };
 }
 
 export function getSession(chatId: number): Session {
@@ -387,6 +394,7 @@ export function getSession(chatId: number): Session {
     pendingIntentData: row.pending_intent_data ? JSON.parse(row.pending_intent_data) : undefined,
     pendingVerificationData: row.pending_verification_data ? JSON.parse(row.pending_verification_data) : undefined,
     pendingPaymentData: row.pending_payment_data ? JSON.parse(row.pending_payment_data) : undefined,
+    pendingBankDetails: row.pending_bank_details ? JSON.parse(row.pending_bank_details) : undefined,
   } : { stage: 'idle' };
 
   if (!row) saveSession(chatId, base);
@@ -406,8 +414,9 @@ function saveSession(chatId: number, s: Session): void {
       chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
       currency_code, c_token, country, token_out, exchange_provider, exchange_id,
       sender_name, selected_chain, pending_claim_code, payout_method,
-      pending_intent_data, pending_verification_data, pending_payment_data
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      pending_intent_data, pending_verification_data, pending_payment_data,
+      pending_bank_details
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     chatId,
     s.stage,
@@ -429,6 +438,7 @@ function saveSession(chatId: number, s: Session): void {
     s.pendingIntentData ? JSON.stringify(s.pendingIntentData) : null,
     s.pendingVerificationData ? JSON.stringify(s.pendingVerificationData) : null,
     s.pendingPaymentData ? JSON.stringify(s.pendingPaymentData) : null,
+    s.pendingBankDetails ? JSON.stringify(s.pendingBankDetails) : null,
   );
 }
 
