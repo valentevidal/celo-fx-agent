@@ -1005,6 +1005,25 @@ bot.on('text', async (ctx) => {
         return;
       }
 
+      // Lock the claim before touching Switch or the chain — prevents duplicate orders if
+      // the receiver submits twice or the process crashes mid-flight.
+      const bankLocked = await lockClaimForPayout(s.pendingClaimCode, method, {
+        ...(parsedDetails as Record<string, string>),
+        lockedAt: new Date().toISOString(),
+      });
+      if (!bankLocked) {
+        const latest = await getClaim(s.pendingClaimCode);
+        if (latest?.status === 'paying' || latest?.status === 'settled') {
+          ctx.reply('⏳ This payout is already in progress. Please wait for confirmation.');
+        } else {
+          ctx.reply('This claim is no longer available for payout. Please restart.');
+          s.stage = 'idle';
+          s.pendingClaimCode = undefined;
+          s.payoutMethod = undefined;
+        }
+        return;
+      }
+
       try {
         const payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails as ParsedBankDetails);
 
@@ -1018,8 +1037,6 @@ bot.on('text', async (ctx) => {
 
         console.log(`Switch deposit: ${depositDisplayAmount} ${payoutOrder.depositToken} on ${payoutOrder.depositChain} → ${payoutOrder.depositAddress}`);
 
-        // This MUST succeed before we mark the claim as paying.
-        // If the on-chain transfer fails the error propagates to the outer catch and the receiver can retry.
         const depositResult = await executeEscrowTransferTo(
           payoutOrder.depositChain as ChainId,
           payoutOrder.depositToken,
@@ -1029,7 +1046,6 @@ bot.on('text', async (ctx) => {
         const depositTxHash = depositResult.txHash;
 
         await updateClaimStatus(s.pendingClaimCode, 'paying', {
-          payoutMethod: method,
           payoutDetails: {
             ...parsedDetails,
             provider: payoutOrder.provider,
@@ -1055,6 +1071,9 @@ bot.on('text', async (ctx) => {
         );
         return;
       } catch (error) {
+        // Reset claim to funded so the receiver can retry — the Switch order failed or the
+        // on-chain deposit failed, so no funds have moved to the recipient yet.
+        if (s.pendingClaimCode) await updateClaimStatus(s.pendingClaimCode, 'funded');
         console.error('Switch payout initiation failed:', error);
         const providerMessage = error instanceof Error ? error.message : 'Unknown Switch payout error';
         ctx.reply(
@@ -1860,7 +1879,7 @@ const WEBHOOK_URL = `https://${DOMAIN}${HOOK_PATH}`;
 const webhookHandler = bot.webhookCallback(HOOK_PATH);
 const apiCorsHeaders = {
   'access-control-allow-origin': API_CORS_ORIGIN,
-  'access-control-allow-methods': 'GET,OPTIONS',
+  'access-control-allow-methods': 'GET,POST,OPTIONS',
   'access-control-allow-headers': 'content-type,authorization',
 };
 
