@@ -20,7 +20,7 @@ import {
   getSession, deleteSession, setClaim, getClaim, generateClaimCode,
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
   markClaimFundedFromPending, lockClaimForPayout, getSenderClaims,
-  getExpiredUnmatchedClaims, reviveExpiredToFunded,
+  getExpiredUnmatchedClaims, reviveExpiredToFunded, getUnmatchedDeposits,
   type Claim, type PayoutMethod, type ClaimStatus
 } from './state';
 import { createServer } from 'http';
@@ -1252,9 +1252,21 @@ bot.on('text', async (ctx) => {
         return;
       } catch (error) {
         console.error('Wallet payout failed:', error);
+        // Reset back to 'funded' so the receiver can retry — not a
+        // dead-end "contact support" state. Same reset the bank-payout
+        // initiation path already does.
+        if (s.pendingClaimCode) {
+          await updateClaimStatus(s.pendingClaimCode, 'funded', {
+            payoutDetails: {
+              ...(claim.payoutDetails || {}),
+              payoutFailedAt: new Date().toISOString(),
+              payoutError: (error as any)?.shortMessage || (error as any)?.message || 'Unknown error',
+            },
+          });
+        }
         ctx.reply(
-          `I couldn't confirm the wallet payout.\n\n` +
-            `For safety, this claim stays in payout review so we do not send duplicate transfers. Please contact support with your claim code.`
+          `The wallet payout didn't go through. Your money is safe — try again, or pick a different way to receive.`,
+          payoutMethodKeyboard()
         );
         return;
       }
@@ -1646,6 +1658,7 @@ bot.action('check_payment', async (ctx) => {
   let detectedToken: string | undefined;
   let detectedTokenSummary: string | undefined;
   let detectedTxHash: string | undefined;
+  let lastScanMatch: { outcome: string; unmatchedDeposits: Array<{ from: string; token: string; amount: bigint; decimals: number }> } | undefined;
 
   if (pendingPaymentClaim?.status === 'funded' && pendingPaymentClaim.sourceTxHash) {
     detectedChain = pendingPaymentClaim.sourceChain;
@@ -1654,6 +1667,7 @@ bot.action('check_payment', async (ctx) => {
     detectedTxHash = pendingPaymentClaim.sourceTxHash;
   } else {
     const scan = await scanForAmount(data.amountUsd, s.selectedChain);
+    lastScanMatch = scan.match;
     const match = scan.match;
     if ((match.outcome === 'funded' || match.outcome === 'overpayment') && match.payer && match.txHashes.length) {
       detectedChain = scan.chains[0] || s.selectedChain;
@@ -1689,9 +1703,25 @@ bot.action('check_payment', async (ctx) => {
   }
 
   if (!detectedChain || !detectedTxHash) {
+    // Check if we saw a partial payment — a deposit from a wallet that
+    // didn't reach the expected amount. Tell the sender what's missing.
+    let underpayNote = '';
+    if (lastScanMatch?.unmatchedDeposits?.length) {
+      const formatUnits = (await import('viem')).formatUnits;
+      const seen = lastScanMatch.unmatchedDeposits
+        .map((d) => `${Number(formatUnits(d.amount, d.decimals)).toFixed(2)} ${d.token}`)
+        .join(' + ');
+      const received = lastScanMatch.unmatchedDeposits.reduce(
+        (sum, d) => sum + Number(formatUnits(d.amount, d.decimals)), 0,
+      );
+      const remaining = Math.max(0, data.amountUsd - received);
+      if (received > 0 && remaining > 0.01) {
+        underpayNote = `\n\nWe can see a partial payment of ${seen} — that's ${received.toFixed(2)}. You still need to send ${remaining.toFixed(2)} to the same address.`;
+      }
+    }
     ctx.reply(
-      '⏳ **Payment not found yet.**\n\n' +
-        'No matching onchain payment detected yet. If you just sent it, wait ~10 seconds and try again.',
+      `⏳ **Payment not found yet.**\n\n` +
+        `No matching payment detected yet. If you just sent it, wait ~10 seconds and try again.${underpayNote}`,
       Markup.inlineKeyboard([
         [Markup.button.callback('🔄 Check Again', 'check_payment')],
         [Markup.button.callback('↩️ Cancel', 'restart')],
@@ -2226,7 +2256,8 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // Admin: recover all stuck 'paying' claims that never got a deposit tx
+  // Admin: recover stuck claims — 'paying' without a deposit tx, plus
+  // 'refunding' claims stuck for over an hour (refund failed mid-way).
   if (req.method === 'POST' && path === '/api/admin/recover-stuck') {
     if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
       res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
@@ -2234,9 +2265,14 @@ const server = createServer(async (req, res) => {
       return;
     }
     const allClaims = await getAllClaims();
-    const stale = allClaims.filter(
-      (c) => c.status === 'paying' && !c.payoutDetails?.depositTxHash,
-    );
+    const oneHourAgo = Date.now() - 60 * 60 * 1000;
+    const stale = allClaims.filter((c) => {
+      // Payout locked but no deposit tx ever landed.
+      if (c.status === 'paying' && !c.payoutDetails?.depositTxHash) return true;
+      // Refund stuck for over an hour — reset so it can be retried.
+      if (c.status === 'refunding' && c.createdAt < oneHourAgo) return true;
+      return false;
+    });
     const reset: string[] = [];
     for (const c of stale) {
       await updateClaimStatus(c.code, 'funded', {
@@ -2251,6 +2287,114 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
     res.end(JSON.stringify({ recovered: reset.length, codes: reset }));
+    return;
+  }
+
+  // Admin: refund a specific claim's funds back to a wallet.
+  // Resolves the refund_pending + missing_original_payer dead-end that
+  // currently has no resolution path. Reuses proven executeEscrowTransferTo.
+  if (req.method === 'POST' && path === '/api/admin/refund') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const rawBody = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+    let body: { code?: string; recipientAddress?: string };
+    try {
+      body = JSON.parse(rawBody.toString());
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      return;
+    }
+    const { code, recipientAddress } = body;
+    if (!code) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'code is required' }));
+      return;
+    }
+    const claim = await getClaim(code);
+    if (!claim) {
+      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Claim not found' }));
+      return;
+    }
+    // The recipient defaults to the recorded payer wallet.
+    const recipient = (recipientAddress || claim.payoutDetails?.payer || '').trim();
+    if (!recipient) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'No recipient address — this claim has no recorded payer wallet. Provide recipientAddress.' }));
+      return;
+    }
+    if (!claim.sourceChain || !claim.sourceToken) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Claim has no source chain/token recorded' }));
+      return;
+    }
+
+    // Build the refund transfer plan from the claim's recorded deposits.
+    const transfers = parseWalletTransferPlan(claim.payoutDetails);
+    if (!transfers.length) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'No refundable transfers recorded on this claim' }));
+      return;
+    }
+
+    try {
+      // Execute the refund using the proven escrow transfer primitive.
+      const results: Array<{ token: string; txHash: string }> = [];
+      for (const transfer of transfers) {
+        const result = await executeEscrowTransferTo(
+          claim.sourceChain,
+          transfer.token,
+          recipient as `0x${string}`,
+          transfer.amount,
+        );
+        results.push({ token: result.token, txHash: result.txHash });
+      }
+      const txHashes = results.map((r) => r.txHash);
+      await updateClaimStatus(code, 'refunded', {
+        payoutDetails: {
+          ...(claim.payoutDetails || {}),
+          refundTo: recipient,
+          refundTxHashes: txHashes.join(','),
+          refundedAt: new Date().toISOString(),
+          refundSource: 'admin',
+        },
+      });
+      res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ code, refunded: true, recipient, txHashes }));
+    } catch (e: any) {
+      console.error(`Admin refund failed for ${code}:`, e.shortMessage || e.message);
+      await updateClaimStatus(code, 'refund_pending', {
+        payoutDetails: {
+          ...(claim.payoutDetails || {}),
+          refundError: e.shortMessage || e.message,
+          refundFailedAt: new Date().toISOString(),
+        },
+      });
+      res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Refund execution failed', detail: e.shortMessage || e.message }));
+    }
+    return;
+  }
+
+  // Admin: list orphaned deposits (unmatched escrow funds) for the dashboard
+  if (req.method === 'GET' && path === '/api/admin/deposits') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const deposits = await getUnmatchedDeposits(100);
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({ deposits }));
     return;
   }
 
