@@ -1735,52 +1735,42 @@
       el.claimsBody.innerHTML = '<tr class="empty-row"><td colspan="7">Loading…</td></tr>';
       try {
         const apiBase = state.apiBase || getApiBase();
-        const res = await fetch(`${apiBase}/api/admin/users`, {
+        const res = await fetch(`${apiBase}/api/admin/claims`, {
           headers: { accept: 'application/json', authorization: state.authHeader },
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const payload = await res.json();
-        // Flatten all claims from all users into a claims list.
-        // The /api/admin/users endpoint groups by user, so we pull the
-        // raw claims from the reconciliation data.
-        const res2 = await fetch(`${apiBase}/api/admin/users?limit=999`, {
-          headers: { accept: 'application/json', authorization: state.authHeader },
-        });
-        const full = await res2.json();
-        const claims = full.users ? full.users.flatMap((u) => []) : [];
-        // Since /api/admin/users doesn't return raw claims, use the
-        // reconciliation codes + user detail. For now show the user-level
-        // claims we have access to.
-        renderClaims(full.users || []);
+        renderClaims(payload.claims || []);
       } catch (err) {
         el.claimsBody.innerHTML = '<tr class="empty-row"><td colspan="7">Could not load claims.</td></tr>';
       }
     }
 
-    function renderClaims(users) {
-      // Build a claims-like view from the user data available.
-      // Each user's detail panel has status counts; we show the users
-      // who have pending/stuck transfers.
-      const stuck = users.filter((u) => u.pendingTransfers > 0 || u.statusCounts?.refund_pending || u.statusCounts?.refunding);
-      el.claimsCount.textContent = String(stuck.length);
-      if (!stuck.length) {
-        el.claimsBody.innerHTML = '<tr class="empty-row"><td colspan="7">No stuck claims. Everything looks healthy.</td></tr>';
+    function renderClaims(claims) {
+      el.claimsCount.textContent = String(claims.length);
+      if (!claims.length) {
+        el.claimsBody.innerHTML = '<tr class="empty-row"><td colspan="7">No claims yet.</td></tr>';
         return;
       }
-      el.claimsBody.innerHTML = stuck.map((u) => {
-        const sc = u.statusCounts || {};
-        const statuses = Object.entries(sc).filter(([, c]) => c > 0).map(([s, c]) => `${s}:${c}`).join(', ');
-        return `
-        <tr data-user-id="${esc(u.id)}">
-          <td><span class="claims-code">${esc(u.label)}</span></td>
-          <td><span class="status-chip sc-default">${esc(statuses || '—')}</span></td>
-          <td>${money.format(u.totalVolumeUsd || 0)}</td>
-          <td>${(u.countries || []).join(', ') || '—'}</td>
-          <td><span class="claims-wallet">${esc(u.id.slice(0, 24))}</span></td>
-          <td>${esc(relativeTime(u.lastActivityAt))}</td>
-          <td></td>
-        </tr>`;
-      }).join('');
+      el.claimsBody.innerHTML = claims.map((c) => `
+        <tr>
+          <td><span class="claims-code">${esc(c.code)}</span></td>
+          <td><span class="status-chip sc-default">${esc(c.status)}</span></td>
+          <td>${money.format(c.amountUsd || 0)}</td>
+          <td>${esc(c.chain || '—')}</td>
+          <td><span class="claims-wallet">${c.payerWallet ? esc(c.payerWallet.slice(0, 14)) + '…' : '—'}</span></td>
+          <td>${esc(relativeTime(c.createdAt))}</td>
+          <td>${c.refundable
+            ? `<button class="row-action danger" data-refund-claim='${esc(JSON.stringify({ code: c.code, amountUsd: c.amountUsd, chain: c.chain, recipient: c.payerWallet }))}'>Refund</button>`
+            : ''}</td>
+        </tr>`).join('');
+      el.claimsBody.querySelectorAll('[data-refund-claim]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const data = JSON.parse(btn.getAttribute('data-refund-claim'));
+          openRefundModal(data);
+        });
+      });
     }
 
     el.refreshClaims.addEventListener('click', loadClaims);
@@ -1822,7 +1812,10 @@
                 <td><span class="claims-wallet">${esc(d.from_address.slice(0, 14))}…</span></td>
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
-                <td><button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button></td>
+                <td>
+                  <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
+                  <button class="row-action" data-issue-claim="${esc(d.tx_hash)}">Issue code</button>
+                </td>
               </tr>
             `).join('')}
           </tbody>
@@ -1836,6 +1829,41 @@
           openRefundModal(data);
         });
       });
+      // Wire "Issue code" buttons on deposits
+      el.depositsBody.querySelectorAll('[data-issue-claim]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          issueClaimForDeposit(btn.getAttribute('data-issue-claim'), btn);
+        });
+      });
+    }
+
+    async function issueClaimForDeposit(txHash, btn) {
+      if (!confirm('Create a new claim code for this deposit\'s full amount? The deposit will be marked as matched.')) return;
+      btn.disabled = true;
+      btn.textContent = 'Issuing…';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const res = await fetch(`${apiBase}/api/admin/deposits/issue-claim`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify({ txHash }),
+        });
+        const result = await res.json();
+        if (res.ok && result.issued) {
+          showToast(`Code ${result.code} created. Copy it and send it to the recipient.`, 6000);
+          prompt('Claim code created — copy it below:', result.code);
+          loadDeposits();
+        } else {
+          showToast('Issue code failed: ' + (result.error || 'Unknown error'));
+          btn.disabled = false;
+          btn.textContent = 'Issue code';
+        }
+      } catch (err) {
+        showToast('Issue code request failed.');
+        btn.disabled = false;
+        btn.textContent = 'Issue code';
+      }
     }
 
     el.refreshDeposits.addEventListener('click', loadDeposits);
