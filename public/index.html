@@ -28,11 +28,13 @@
       --color-line: rgba(0, 0, 0, 0.08);
       --color-accent: #0f6b4b;
       --color-accent-dark: #084b35;
+      --color-accent-tint: #f2f8f5;
       --color-gold: #0f6b4b;
       --color-ngn: #0f6b4b;
       --color-warn: #a64623;
       --shadow-soft: 0 18px 60px rgba(0, 0, 0, 0.08);
       --shadow-tight: 0 8px 28px rgba(0, 0, 0, 0.06);
+      --shadow-demo: 0 24px 70px rgba(15, 60, 40, 0.10), 0 6px 20px rgba(0, 0, 0, 0.04);
       --font-display: Georgia, "Times New Roman", serif;
       --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
@@ -81,7 +83,7 @@
 
     @keyframes dot-blink {
       0%, 100% { opacity: 1; }
-      50%      { opacity: 0.3; }
+      50% { opacity: 0.3; }
     }
 
     @keyframes code-reveal {
@@ -373,48 +375,6 @@
       gap: 6px;
     }
 
-    .flow-strip {
-      margin-top: 24px;
-      padding: 14px;
-      border-radius: 12px;
-      background: #f8f8f8;
-      border: 1px solid var(--color-line);
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    .flow-step {
-      font-size: 13px;
-      color: var(--color-muted);
-      line-height: 1.45;
-    }
-
-    .flow-step strong {
-      color: var(--color-ink);
-      display: block;
-      margin-bottom: 2px;
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    .hero-proof {
-      margin-top: 16px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      color: var(--color-muted);
-      font-size: 13px;
-      font-weight: 650;
-    }
-
-    .hero-proof strong {
-      color: var(--color-ink);
-      margin-right: 4px;
-      font-weight: 820;
-    }
-
     /* --- Transfer board (animated demo) --- */
 
     .transfer-board {
@@ -428,7 +388,9 @@
     .demo {
       padding: 22px;
       border-radius: 18px;
-      background: var(--color-panel);
+      background: var(--color-accent-tint);
+      border: 1px solid var(--color-line);
+      box-shadow: var(--shadow-demo);
       min-height: 420px;
       display: flex;
       flex-direction: column;
@@ -554,7 +516,8 @@
     .send-recipient {
       padding: 14px 16px;
       border-radius: 12px;
-      background: #f5f5f5;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       display: flex;
       align-items: center;
       gap: 12px;
@@ -634,7 +597,8 @@
     }
 
     .tg-msg.incoming {
-      background: #f0f0f0;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       border-bottom-left-radius: 4px;
       align-self: flex-start;
     }
@@ -823,7 +787,8 @@
     .delivery-opt {
       padding: 10px 14px;
       border-radius: 10px;
-      background: #f5f5f5;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       font-size: 13px;
       font-weight: 700;
       display: inline-flex;
@@ -831,7 +796,6 @@
       gap: 6px;
       cursor: pointer;
       transition: all 0.2s var(--ease-out);
-      box-shadow: inset 0 0 0 1px var(--color-line);
       opacity: 0;
     }
 
@@ -841,12 +805,13 @@
     }
 
     .delivery-opt:hover {
-      box-shadow: inset 0 0 0 1.5px var(--color-accent);
+      border-color: var(--color-accent);
     }
 
     .delivery-opt.selected {
       background: rgba(15, 107, 75, 0.08);
-      box-shadow: inset 0 0 0 2px var(--color-accent);
+      border-color: var(--color-accent);
+      box-shadow: inset 0 0 0 1.5px var(--color-accent);
       color: var(--color-accent);
     }
 
@@ -863,18 +828,19 @@
     .entry-opt {
       padding: 10px 14px;
       border-radius: 10px;
-      background: #f5f5f5;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
-      box-shadow: inset 0 0 0 1px var(--color-line);
       transition: all 0.2s var(--ease-out);
       opacity: 0;
     }
 
     .entry-opt.selected {
       background: rgba(15, 107, 75, 0.08);
-      box-shadow: inset 0 0 0 2px var(--color-accent);
+      border-color: var(--color-accent);
+      box-shadow: inset 0 0 0 1.5px var(--color-accent);
       color: var(--color-accent);
     }
 
@@ -968,19 +934,20 @@
     .pick-option {
       padding: 14px;
       border-radius: 12px;
-      background: #f5f5f5;
-      box-shadow: inset 0 0 0 1px var(--color-line);
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       cursor: pointer;
       transition: all 0.3s var(--ease-out);
     }
 
     .pick-option:hover {
-      box-shadow: inset 0 0 0 1.5px var(--color-accent);
+      border-color: var(--color-accent);
       transform: translateY(-2px);
     }
 
     .pick-option.selected {
       background: rgba(15, 107, 75, 0.08);
+      border-color: var(--color-accent);
       box-shadow: inset 0 0 0 2px var(--color-accent);
     }
 
@@ -1049,6 +1016,127 @@
       opacity: 1;
     }
 
+    /* --- Network / token credibility strip --- */
+
+    .net-strip {
+      border-top: 1px solid var(--color-line);
+      border-bottom: 1px solid var(--color-line);
+      padding: 20px 0;
+      background: #fcfcfc;
+    }
+
+    .net-strip-inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+    }
+
+    .net-strip-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-muted);
+      margin-right: 4px;
+    }
+
+    .net-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--color-ink);
+      letter-spacing: -0.01em;
+    }
+
+    .net-glyph {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 900;
+      color: #fff;
+      background: var(--color-ink);
+    }
+
+    .net-glyph.token { background: var(--color-accent); }
+
+    .net-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--color-line);
+    }
+
+    /* --- How it works band --- */
+
+    .how-band {
+      padding: 80px 0;
+    }
+
+    .how-head {
+      max-width: 760px;
+      margin-bottom: 36px;
+    }
+
+    .how-head p {
+      margin: 14px 0 0;
+      color: var(--color-muted);
+      font-size: 17px;
+      line-height: 1.56;
+    }
+
+    .how-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .how-card {
+      padding: 26px;
+      border-radius: 14px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      transition: box-shadow var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+    }
+
+    .how-card:hover {
+      box-shadow: inset 0 0 0 1px var(--color-accent), 0 6px 20px rgba(15, 107, 75, 0.08);
+      transform: translateY(-2px);
+    }
+
+    .how-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      color: #fff;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 900;
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+    }
+
+    .how-card h3 {
+      margin: 0 0 8px;
+      font-size: 19px;
+      line-height: 1.2;
+    }
+
+    .how-card p {
+      margin: 0;
+      color: var(--color-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
     /* --- Sections --- */
 
     .band {
@@ -1091,7 +1179,7 @@
 
     .rails {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
     }
 
@@ -1152,14 +1240,6 @@
       transform: translateY(-2px);
     }
 
-    .rail-card:first-child {
-      grid-column: span 2;
-    }
-
-    .rail-card:last-child {
-      grid-column: span 2;
-    }
-
     .rail-badge {
       display: inline-flex;
       align-items: center;
@@ -1171,6 +1251,11 @@
       font-size: 12px;
       font-weight: 800;
       margin-bottom: 14px;
+    }
+
+    .rail-badge.soon {
+      background: rgba(0, 0, 0, 0.06);
+      color: var(--color-muted);
     }
 
     .rail-card h3 {
@@ -1191,8 +1276,8 @@
 
     .cta-band {
       padding: 80px 0;
-      color: var(--color-panel);
-      background: var(--color-ink);
+      color: #ffffff;
+      background: var(--color-accent);
     }
 
     .cta-panel {
@@ -1208,15 +1293,15 @@
 
     .cta-panel p {
       max-width: 640px;
-      color: rgba(255, 255, 255, 0.68);
+      color: rgba(255, 255, 255, 0.85);
       font-size: 17px;
       line-height: 1.55;
     }
 
     .cta-panel .button.primary {
-      background: var(--color-panel);
-      color: var(--color-ink);
-      box-shadow: none;
+      background: #ffffff;
+      color: var(--color-accent-dark);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
     }
 
     .cta-panel .button.primary:hover {
@@ -1345,19 +1430,16 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      .rail-card:first-child,
-      .rail-card:last-child {
-        grid-column: span 1;
-      }
-
-      .route-strip {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
       .trust-grid,
       .footer-columns {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+
+      .how-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .net-sep { display: none; }
     }
 
     @media (max-width: 680px) {
@@ -1429,13 +1511,9 @@
       }
 
       .trust-grid,
-      .footer-columns {
+      .footer-columns,
+      .how-grid {
         grid-template-columns: 1fr;
-      }
-
-      .rail-card:first-child,
-      .rail-card:last-child {
-        grid-column: span 1;
       }
 
       .band-rails {
@@ -1448,10 +1526,6 @@
 
       .button {
         width: 100%;
-      }
-
-      .flow-strip {
-        grid-template-columns: 1fr;
       }
 
       .footer {
@@ -1472,7 +1546,7 @@
       </a>
       <div class="nav-right">
         <div class="nav-links" id="navMenu">
-          <a href="#trust" onclick="document.getElementById('navMenu').classList.remove('is-open')">How it works</a>
+          <a href="#how" onclick="document.getElementById('navMenu').classList.remove('is-open')">How it works</a>
           <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Payout options</a>
           <a class="button secondary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
         </div>
@@ -1497,16 +1571,6 @@
           <span class="trust-pill">Live FX estimate before you pay</span>
           <span class="trust-pill">Payment link expires in 5 minutes</span>
           <span class="trust-pill">Receiver chooses payout rail</span>
-        </div>
-        <div class="flow-strip" aria-label="How it works">
-          <div class="flow-step"><strong>Step 1</strong>Start in Telegram and confirm your quote.</div>
-          <div class="flow-step"><strong>Step 2</strong>Pay from your wallet on your preferred chain.</div>
-          <div class="flow-step"><strong>Step 3</strong>Share the claim code. Receiver picks payout.</div>
-        </div>
-        <div class="hero-proof" aria-label="Trust and proof">
-          <span><strong>Real-time:</strong> Onchain payment checks</span>
-          <span><strong>Control:</strong> 5-minute payment link expiry</span>
-          <span><strong>Support:</strong> Telegram-first guided flow</span>
         </div>
       </div>
 
@@ -1711,6 +1775,44 @@
       </aside>
     </section>
 
+    <section class="net-strip">
+      <div class="shell net-strip-inner">
+        <span class="net-strip-label">Live on</span>
+        <span class="net-item"><span class="net-glyph token">¤</span>USDT</span>
+        <span class="net-item"><span class="net-glyph token">¤</span>USDC</span>
+        <span class="net-sep"></span>
+        <span class="net-item"><span class="net-glyph">C</span>Celo</span>
+        <span class="net-item"><span class="net-glyph">A</span>Arbitrum</span>
+        <span class="net-item"><span class="net-glyph">B</span>Base</span>
+      </div>
+    </section>
+
+    <section class="how-band" id="how">
+      <div class="shell">
+        <div class="how-head">
+          <h2>Three steps. No back-and-forth.</h2>
+          <p>Start in Telegram, pay from your own wallet on the chain you choose, then let the receiver pick how the money lands.</p>
+        </div>
+        <div class="how-grid">
+          <article class="how-card">
+            <div class="how-num">1</div>
+            <h3>Quote in Telegram</h3>
+            <p>Tell the bot what to send and where. Confirm the rate and what they receive before any payment.</p>
+          </article>
+          <article class="how-card">
+            <div class="how-num">2</div>
+            <h3>Pay from your wallet</h3>
+            <p>Open the secure payment link and send USDT or USDC on Celo, Arbitrum, or Base. Link expires in 5 minutes.</p>
+          </article>
+          <article class="how-card">
+            <div class="how-num">3</div>
+            <h3>Share code, they pick payout</h3>
+            <p>Send the claim code. The receiver opens it and chooses bank, wallet, or another rail to receive.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="trust-band" id="trust">
       <div class="shell">
         <div class="trust-head">
@@ -1747,19 +1849,19 @@
             <p>Live for supported NGN bank transfers via provider-confirmed payout.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Coming soon</span>
+            <span class="rail-badge">Live now</span>
+            <h3>Send to a wallet</h3>
+            <p>Onchain wallet payout is live for supported EVM flows.</p>
+          </article>
+          <article class="rail-card">
+            <span class="rail-badge soon">Coming soon</span>
             <h3>Airtime and data</h3>
             <p>Airtime and data rail in active rollout.</p>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Coming soon</span>
+            <span class="rail-badge soon">Coming soon</span>
             <h3>Virtual Visa card</h3>
             <p>Virtual card payout rail in active rollout.</p>
-          </article>
-          <article class="rail-card">
-            <span class="rail-badge">Live now</span>
-            <h3>Send to a wallet</h3>
-            <p>Onchain wallet payout is live for supported EVM flows.</p>
           </article>
         </div>
       </div>
@@ -1787,7 +1889,7 @@
           <p class="footer-col-title">Product</p>
           <nav class="footer-col-links" aria-label="Product links">
             <a href="https://t.me/FxCeloBot?start=send">Start transfer</a>
-            <a href="#trust">How it works</a>
+            <a href="#how">How it works</a>
             <a href="#rails">Payout rails</a>
           </nav>
         </div>
