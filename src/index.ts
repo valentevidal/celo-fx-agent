@@ -3,6 +3,11 @@ import { randomBytes, createHmac, timingSafeEqual } from 'crypto';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './corridors';
+import {
+  cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
+  senderNameReply, transferDetailsReply,
+  type SendIntentDraft,
+} from './llm';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
@@ -16,6 +21,10 @@ import {
   pendingRefundTransfers,
 } from './payout';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from './admin';
+import {
+  refundClaimToPayer, refundDepositToSender, issueClaimFromDeposit,
+  findUnmatchedDeposit, RefundValidationError,
+} from './recovery';
 import {
   getSession, deleteSession, setClaim, getClaim, generateClaimCode,
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
@@ -106,9 +115,6 @@ async function getBotUsername(): Promise<string> {
 // Config
 // ---------------------------------------------------------------------------
 
-const LLM_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4';
-const LLM_API_KEY = process.env.OPENAI_API_KEY || '';
-const LLM_MODEL = process.env.OPENAI_MODEL || 'glm-5.1';
 const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
 const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
@@ -142,12 +148,6 @@ const ERC20_BALANCE_ABI = [
 
 const fmt = (n: number) =>
   n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 2 : 0 });
-
-function cleanName(text: string): string | undefined {
-  const name = text.trim().replace(/\s+/g, ' ');
-  if (name.length < 2 || name.length > 80 || /[,/\\]/.test(name)) return undefined;
-  return name;
-}
 
 function onboardingKeyboard() {
   return Markup.inlineKeyboard([
@@ -386,139 +386,6 @@ function buildClaimEmail(payload: {
 }
 
 // ---------------------------------------------------------------------------
-// Intent extraction (LLM)
-// ---------------------------------------------------------------------------
-
-interface Intent {
-  amount: number | null;
-  toCurrency: string | null;
-  recipientName: string | null;
-  needsHelp: boolean;
-  language: string;
-  greeting: string;
-}
-interface SendIntentDraft {
-  amountUsd?: number;
-  toCurrency?: string;
-  recipientName?: string;
-}
-
-function normalizeRecipientName(value?: string | null): string | undefined {
-  if (!value) return undefined;
-  return cleanName(value);
-}
-
-function mergeIntentDraft(current: SendIntentDraft | undefined, intent: Intent): SendIntentDraft {
-  const amountUsd = intent.amount ?? current?.amountUsd;
-  const toCurrency = (intent.toCurrency || current?.toCurrency || '').toUpperCase() || undefined;
-  const recipientName = normalizeRecipientName(intent.recipientName) || normalizeRecipientName(current?.recipientName);
-  return { amountUsd, toCurrency, recipientName };
-}
-
-function composeMissingDetailsPrompt(draft: SendIntentDraft): string {
-  const missing: string[] = [];
-  if (!draft.amountUsd) missing.push('amount in USD');
-  if (!draft.toCurrency) missing.push('country');
-  if (!draft.recipientName) missing.push('recipient name');
-  if (!missing.length) return '';
-  if (missing.length === 1) return `I still need the ${missing[0]}.`;
-  return `I still need ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}.`;
-}
-
-function senderNameReply(context: Record<string, unknown> = {}): string {
-  if (context.previousInputCouldNotBeUsed) {
-    return "I didn't catch that — what name should your recipient see for this transfer?";
-  }
-  return "One last thing — what name should the receiver see from you? Your first name or a nickname is fine.";
-}
-
-function transferDetailsReply(context: Record<string, unknown> = {}): string {
-  const missing = (context.missing as string[] | undefined) || [];
-  const reason = context.reason as string | undefined;
-
-  if (reason === 'sender_started_over' || reason === 'sender_changing_transfer_details') {
-    return "No problem — who are you sending to, how much (in USD), and what country are they in?";
-  }
-  if (missing.includes('recipientName') && !missing.includes('amountUsd')) {
-    const amount = context.amountUsd as number | undefined;
-    const country = context.country as string | undefined;
-    if (amount && country) return `Got it! Who is receiving the $${amount} in ${country}?`;
-    return "Who is this transfer going to? Just their name or nickname is fine.";
-  }
-  if (missing.includes('amountUsd')) {
-    return "How much would you like to send (in USD)?";
-  }
-  if (context.senderName) {
-    return `Got it, ${context.senderName}! Who are you sending to, how much (in USD), and what country are they in?`;
-  }
-  return "Who are you sending to, how much (in USD), and what country are they in?\n\nExample: _Send $50 to Amara in Nigeria_";
-}
-
-async function extractIntent(userMessage: string, context: SendIntentDraft = {}): Promise<Intent> {
-  try {
-    const contextJson = JSON.stringify({
-      amountUsd: context.amountUsd ?? null,
-      toCurrency: context.toCurrency ?? null,
-      recipientName: context.recipientName ?? null,
-    });
-    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${LLM_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: LLM_MODEL,
-        messages: [
-          {
-            role: 'system',
-            content: `You are the live SettleySend bot persona: warm, calm, concise, and human.
-Your users may not be tech-savvy, so avoid jargon and robotic phrasing.
-Keep the conversation natural and short while collecting transfer details.
-
-Current known transfer context (may be partial): ${contextJson}
-If a value is missing in the latest user message but present in context, carry it forward in your extraction.
-
-1. Detect the user's language (e.g., "en", "es", "fr", "sw", "zh", "pt", "ar").
-2. Extract the amount in USD, target currency/country, and the recipient/person label if present.
-3. CRITICAL: If the amount, country, OR recipient is missing, set needsHelp: true and provide a warm, 1-2 sentence greeting asking only for the missing info. Do not guess.
-4. If all three are present, set needsHelp: false.
-5. Do not ask the sender for relationship, purpose, source of funds, or a rigid comma-separated format. If extra checks are needed, they happen when the receiver claims.
-6. Do not constrain the sender to a sample phrase. Interpret direct commands, sentence fragments, corrections, follow-up answers, names, nicknames, family labels, city names, country names, currency names, and ISO currency codes.
-
-Return ONLY a valid JSON object with this exact schema:
-{
-  "amount": number | null,
-  "toCurrency": string | null,
-  "recipientName": string | null,
-  "needsHelp": boolean,
-  "language": string,
-  "greeting": string
-}`,
-          },
-          { role: 'user', content: userMessage },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    });
-    const data = await response.json();
-    const raw = data.choices?.[0]?.message?.content || '{}';
-    const match = raw.match(/\{[\s\S]*\}/);
-    return JSON.parse(match ? match[0] : raw);
-  } catch (error) {
-    console.error('LLM intent error:', error);
-    return {
-      amount: context.amountUsd ?? null,
-      toCurrency: context.toCurrency ?? null,
-      recipientName: context.recipientName ?? null,
-      needsHelp: true,
-      language: 'en',
-      greeting: composeMissingDetailsPrompt(context) || 'I need the receiver, amount, and destination to continue.',
-    };
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Bot handlers
 // ---------------------------------------------------------------------------
 
@@ -675,6 +542,12 @@ bot.command('claim', async (ctx) => {
 
 // ---- /mycodes — sender views past claim codes and can resend email ----------
 
+const SELF_REFUNDABLE_STATUSES: ClaimStatus[] = ['pending', 'funded', 'bridging', 'delivering', 'expired', 'refund_pending'];
+
+function isSelfRefundable(claim: Claim): boolean {
+  return SELF_REFUNDABLE_STATUSES.includes(claim.status) && parseWalletTransferPlan(claim.payoutDetails).length > 0;
+}
+
 bot.command('mycodes', async (ctx) => {
   const chatId = ctx.chat!.id;
   const codes = await getSenderClaims(chatId);
@@ -699,18 +572,62 @@ bot.command('mycodes', async (ctx) => {
   });
 
   const resendable = codes.filter((c) => c.status === 'funded' || c.status === 'delivering');
-  const buttons = resendable.map((c) =>
-    [Markup.button.callback(`Resend email for ${c.code}`, `resend_email_${c.code}`)]
-  );
+  const refundable = codes.filter(isSelfRefundable);
+  const buttons = [
+    ...resendable.map((c) => [Markup.button.callback(`Resend email for ${c.code}`, `resend_email_${c.code}`)]),
+    ...refundable.map((c) => [Markup.button.callback(`↩️ Refund me — ${c.code}`, `refund_self_${c.code}`)]),
+  ];
 
   await ctx.reply(
     `*Your recent transfers* (${codes.length} code${codes.length === 1 ? '' : 's'}):\n\n` +
     lines.join('\n') +
-    (resendable.length ? '\n\nTap below to resend the claim email to your recipient:' : ''),
+    (resendable.length ? '\n\nTap below to resend the claim email to your recipient:' : '') +
+    (refundable.length ? '\n\nUnclaimed and want it back? Tap refund:' : ''),
     buttons.length
       ? Markup.inlineKeyboard(buttons)
       : {}
   );
+});
+
+// ---- Self-serve refund: sender reclaims their own unclaimed transfer -------
+
+bot.action(/^refund_self_(STL-.+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1];
+  const claim = await getClaim(code);
+  if (!claim || claim.senderChatId !== ctx.chat!.id) {
+    ctx.reply('Claim not found.');
+    return;
+  }
+  if (!isSelfRefundable(claim)) {
+    ctx.reply(`\`${code}\` isn't refundable right now (status: ${claim.status}).`);
+    return;
+  }
+  const wallet = claim.payoutDetails?.payer || '';
+  const masked = wallet ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}` : 'your wallet';
+  ctx.reply(
+    `Refund **$${claim.amountUsd}** from \`${code}\` back to ${masked}?\n\nThis can't be undone.`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('✅ Yes, refund me', `confirm_refund_self_${code}`)],
+      [Markup.button.callback('Cancel', 'restart')],
+    ])
+  );
+});
+
+bot.action(/^confirm_refund_self_(STL-.+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1];
+  const claim = await getClaim(code);
+  if (!claim || claim.senderChatId !== ctx.chat!.id || !isSelfRefundable(claim)) {
+    ctx.reply(`\`${code}\` is no longer refundable.`);
+    return;
+  }
+  try {
+    const { txHashes } = await refundClaimToPayer(claim, { source: `sender:${ctx.chat!.id}` });
+    ctx.reply(`✅ Refunded. Tx: \`${txHashes[0]?.slice(0, 18)}…\``);
+  } catch (e: any) {
+    ctx.reply(`⚠️ Refund failed: ${e.message}. It's queued — try again shortly or contact support.`);
+  }
 });
 
 // ---- Resend claim email for a specific code --------------------------------
@@ -2391,61 +2308,18 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ error: 'Claim not found' }));
       return;
     }
-    // The recipient defaults to the recorded payer wallet.
-    const recipient = (recipientAddress || claim.payoutDetails?.payer || '').trim();
-    if (!recipient) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'No recipient address — this claim has no recorded payer wallet. Provide recipientAddress.' }));
-      return;
-    }
-    if (!claim.sourceChain || !claim.sourceToken) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Claim has no source chain/token recorded' }));
-      return;
-    }
-
-    // Build the refund transfer plan from the claim's recorded deposits.
-    const transfers = parseWalletTransferPlan(claim.payoutDetails);
-    if (!transfers.length) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'No refundable transfers recorded on this claim' }));
-      return;
-    }
 
     try {
-      // Execute the refund using the proven escrow transfer primitive.
-      const results: Array<{ token: string; txHash: string }> = [];
-      for (const transfer of transfers) {
-        const result = await executeEscrowTransferTo(
-          claim.sourceChain,
-          transfer.token,
-          recipient as `0x${string}`,
-          transfer.amount,
-        );
-        results.push({ token: result.token, txHash: result.txHash });
-      }
-      const txHashes = results.map((r) => r.txHash);
-      await updateClaimStatus(code, 'refunded', {
-        payoutDetails: {
-          ...(claim.payoutDetails || {}),
-          refundTo: recipient,
-          refundTxHashes: txHashes.join(','),
-          refundedAt: new Date().toISOString(),
-          refundSource: 'admin',
-        },
+      const { recipient, txHashes } = await refundClaimToPayer(claim, {
+        recipientOverride: recipientAddress,
+        source: 'admin',
       });
       res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ code, refunded: true, recipient, txHashes }));
     } catch (e: any) {
       console.error(`Admin refund failed for ${code}:`, e.shortMessage || e.message);
-      await updateClaimStatus(code, 'refund_pending', {
-        payoutDetails: {
-          ...(claim.payoutDetails || {}),
-          refundError: e.shortMessage || e.message,
-          refundFailedAt: new Date().toISOString(),
-        },
-      });
-      res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
+      const status = e instanceof RefundValidationError ? 400 : 502;
+      res.writeHead(status, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Refund execution failed', detail: e.shortMessage || e.message }));
     }
     return;
@@ -2493,42 +2367,17 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // Look up the deposit from the ledger.
-    const { data: depositRow, error: lookupError } = await supabase()
-      .from('deposits')
-      .select('*')
-      .eq('tx_hash', body.txHash)
-      .is('matched_claim_code', null)
-      .limit(1)
-      .maybeSingle();
-    if (lookupError || !depositRow) {
+    const depositRow = await findUnmatchedDeposit(body.txHash);
+    if (!depositRow) {
       res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
       return;
     }
 
     try {
-      const result = await executeEscrowTransferTo(
-        depositRow.chain as ChainId,
-        depositRow.token,
-        depositRow.from_address as `0x${string}`,
-        depositRow.amount_raw,
-      );
-      // Mark the deposit as refunded so it leaves the orphaned view.
-      await supabase()
-        .from('deposits')
-        .update({ matched_claim_code: `REFUND:${result.txHash}` })
-        .eq('tx_hash', body.txHash)
-        .is('matched_claim_code', null);
+      const result = await refundDepositToSender(depositRow, { source: 'admin' });
       res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({
-        refunded: true,
-        txHash: body.txHash,
-        refundTxHash: result.txHash,
-        recipient: depositRow.from_address,
-        amount: depositRow.amount_usd,
-        chain: depositRow.chain,
-      }));
+      res.end(JSON.stringify({ refunded: true, txHash: body.txHash, ...result }));
     } catch (e: any) {
       console.error(`Admin deposit refund failed for ${body.txHash}:`, e.shortMessage || e.message);
       res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
@@ -2568,56 +2417,22 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    const { data: depositRow, error: lookupError } = await supabase()
-      .from('deposits')
-      .select('*')
-      .eq('tx_hash', body.txHash)
-      .is('matched_claim_code', null)
-      .limit(1)
-      .maybeSingle();
-    if (lookupError || !depositRow) {
+    const depositRow = await findUnmatchedDeposit(body.txHash);
+    if (!depositRow) {
       res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
       return;
     }
 
-    const code = await generateClaimCode();
     const botUsername = await getBotUsername();
-    const claimLink = `https://t.me/${botUsername}?start=claim_${code}`;
-    const now = Date.now();
-
-    await setClaim(code, {
-      id: code,
-      code,
+    const result = await issueClaimFromDeposit(depositRow, {
       senderChatId: 0,
-      amountUsd: Number(depositRow.amount_usd),
-      sourceChain: depositRow.chain as ChainId,
-      sourceToken: depositRow.token,
-      sourceTxHash: depositRow.tx_hash,
-      currency: 'USD',
-      country: '',
-      expectedLocalAmount: Number(depositRow.amount_usd),
-      status: 'funded',
-      paymentLink: claimLink,
-      createdAt: now,
-      expiresAt: now + 30 * 24 * 60 * 60 * 1000,
-      payoutDetails: {
-        payer: depositRow.from_address,
-        refundTransfers: JSON.stringify([{ token: depositRow.token, amount: depositRow.amount_raw }]),
-        issuedFromDepositTxHash: depositRow.tx_hash,
-        issuedBy: 'admin',
-      },
+      claimLink: (code) => `https://t.me/${botUsername}?start=claim_${code}`,
+      source: 'admin',
     });
-    await matchDeposit(depositRow.tx_hash, depositRow.log_index ?? null, code);
 
     res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-    res.end(JSON.stringify({
-      issued: true,
-      code,
-      claimLink,
-      amountUsd: depositRow.amount_usd,
-      chain: depositRow.chain,
-    }));
+    res.end(JSON.stringify({ issued: true, ...result }));
     return;
   }
 
