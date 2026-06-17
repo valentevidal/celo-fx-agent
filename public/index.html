@@ -2561,20 +2561,19 @@
       <div class="shell">
         <div class="stat-head">
           <h2>What a transfer looks like.</h2>
-          <p>Typical numbers for a send. No fine print.</p>
         </div>
         <div class="stat-grid">
           <div class="stat-cell">
             <div class="stat-value"><span class="stat-count" data-target="2">0</span><span class="unit">s</span></div>
-            <div class="stat-label">Typical settlement time</div>
+            <div class="stat-label">To reach their wallet</div>
           </div>
           <div class="stat-cell">
             <div class="stat-value">&lt;<span class="unit" style="font-size:0.62em;color:var(--color-accent)">$</span><span class="stat-count" data-target="0.01" data-decimals="2">0.00</span></div>
-            <div class="stat-label">Typical fee per send</div>
+            <div class="stat-label">Fee per send</div>
           </div>
           <div class="stat-cell">
             <div class="stat-value"><span class="stat-count" data-target="5">0</span><span class="unit">min</span></div>
-            <div class="stat-label">Payment link validity</div>
+            <div class="stat-label">To pay once you start</div>
           </div>
         </div>
       </div>
@@ -3100,6 +3099,64 @@
       const code = estCorridor.value;
       const rate = RATES[code] ? RATES[code].rate : 0;
       estSend.textContent = '
+
+    populateCorridors();
+
+    // Resolve API base the same way pay.html does
+    function estApiBase() {
+      const host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
+      if (host.endsWith('pages.dev') || host.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
+      return window.location.origin;
+    }
+
+    // Try live rates, fall back to embedded static table
+    const ratesController = new AbortController();
+    const ratesTimeout = setTimeout(() => ratesController.abort(), 3000);
+    fetch(estApiBase() + '/api/rates', { signal: ratesController.signal })
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error('rates http ' + r.status)))
+      .then((data) => {
+        clearTimeout(ratesTimeout);
+        if (data && Array.isArray(data.rates) && data.rates.length) {
+          const live = {};
+          data.rates.forEach((r) => {
+            if (r.code && Number.isFinite(r.rate) && r.rate > 0) {
+              live[r.code] = { country: r.country || r.code, rate: r.rate };
+            }
+          });
+          if (Object.keys(live).length) {
+            RATES = live;
+            const prev = estCorridor.value || 'NGN';
+            populateCorridors();
+            estCorridor.value = Object.keys(RATES).includes(prev) ? prev : Object.keys(RATES)[0];
+          }
+        }
+        renderEstimate();
+      })
+      .catch(() => { clearTimeout(ratesTimeout); renderEstimate(); });
+
+    estAmount.addEventListener('input', renderEstimate);
+    estCorridor.addEventListener('change', renderEstimate);
+
+    // --- FAQ accordion ---
+    document.querySelectorAll('.faq-q').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = btn.parentElement;
+        const answer = item.querySelector('.faq-a');
+        const isOpen = item.classList.contains('open');
+        // close all, then open the clicked one
+        document.querySelectorAll('.faq-item').forEach((i) => {
+          i.classList.remove('open');
+          i.querySelector('.faq-a').style.maxHeight = '0';
+          i.querySelector('.faq-q').setAttribute('aria-expanded', 'false');
+        });
+        if (!isOpen) {
+          item.classList.add('open');
+          answer.style.maxHeight = answer.scrollHeight + 'px';
+          btn.setAttribute('aria-expanded', 'true');
+        }
+      });
+    });
   </script>
  + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (amount > 0 && rate > 0) {
