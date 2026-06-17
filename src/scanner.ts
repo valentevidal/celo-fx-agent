@@ -21,6 +21,7 @@ export interface DepositCandidate {
   decimals: number;
   blockNumber?: bigint;
   logIndex?: number;
+  chain?: ChainId;
 }
 
 export interface DepositRecord {
@@ -41,6 +42,8 @@ export interface MatchResult {
   token?: string;
   tokenSummary?: string;
   overpayUsd?: number;
+  /** The chain of the winning transfer(s). */
+  chain?: ChainId;
   /** All candidates that did NOT contribute to the match — for the ledger. */
   unmatchedDeposits: DepositCandidate[];
   /** All candidates that DID contribute to the match — for refund breakdown. */
@@ -89,9 +92,33 @@ function stableTokenPreference(tokens: Set<string>): string {
  * Unmatched candidates are returned for the deposits ledger so no
  * transfer to the escrow is ever silently lost.
  */
+/**
+ * Match a set of deposit candidates against an expected USD amount.
+ *
+ * Three outcomes:
+ *  - 'funded'      — a payer's transfers sum to within ±TOLERANCE_USD of expected.
+ *  - 'overpayment' — a payer's transfers overshoot expected beyond tolerance.
+ *                    The claim still funds; the excess is recoverable.
+ *                    ONLY accepted when expectedPayer is set and matches the
+ *                    winning payer. Unattended scans (no expectedPayer) never
+ *                    accept overpayments — a larger transfer from an unrelated
+ *                    wallet must not consume a smaller claim.
+ *  - 'unmatched'   — no payer reached the amount.
+ *
+ * Candidates grouped by payer (wallet), preserving multi-send support.
+ * Unmatched candidates are returned for the deposits ledger so no
+ * transfer to the escrow is ever silently lost.
+ *
+ * @param expectedAmountUsd  The amount the claim expects.
+ * @param candidates         All recent escrow-inbound transfers.
+ * @param expectedPayer      Optional: the wallet we expect the payment from.
+ *                           When set, overpayments from this wallet are
+ *                           accepted. When unset, overpayments are rejected.
+ */
 export function matchPayment(
   expectedAmountUsd: number,
   candidates: DepositCandidate[],
+  expectedPayer?: string,
 ): MatchResult {
   const expected = expectedUsdMicros(expectedAmountUsd);
   const tolerance = parseUnits(TOLERANCE_USD.toString(), 6); // ±$0.01 in micros
@@ -112,18 +139,13 @@ export function matchPayment(
     byPayer.set(payer, arr);
   }
 
-  const matched: DepositCandidate[] = [];
   const unmatched: DepositCandidate[] = [];
-  let winningPayer: string | undefined;
-  let winningTxHashes: string[] = [];
-  let winningTokens = new Set<string>();
-  let overpayUsd: number | undefined;
 
   for (const [payer, transfers] of byPayer) {
     let total = 0n;
     const tokens = new Set<string>();
     const txHashes: string[] = [];
-    let payerTransfers: DepositCandidate[] = [];
+    const payerTransfers: DepositCandidate[] = [];
 
     for (const transfer of transfers) {
       total += toUsdMicros(transfer.amount, transfer.decimals);
@@ -134,49 +156,46 @@ export function matchPayment(
       // Funded: within tolerance (handles exact + near).
       const diff = total - expected;
       if (diff < 0n ? -diff <= tolerance : diff <= tolerance) {
-        winningPayer = payer;
-        winningTxHashes = txHashes;
-        winningTokens = tokens;
-        matched.push(...payerTransfers);
-        // Other payers' transfers are unmatched.
-        for (const [otherPayer, otherTransfers] of byPayer) {
-          if (otherPayer !== payer) unmatched.push(...otherTransfers);
-        }
+        const otherPayers = [...byPayer.entries()]
+          .filter(([p]) => p !== payer)
+          .flatMap(([, t]) => t);
         return {
           outcome: 'funded',
           payer,
           txHashes,
           token: stableTokenPreference(tokens),
           tokenSummary: Array.from(tokens).sort().join('+'),
-          unmatchedDeposits: unmatched,
-          matchedTransfers: matched,
+          chain: payerTransfers[0]?.chain,
+          unmatchedDeposits: otherPayers,
+          matchedTransfers: [...payerTransfers],
         };
       }
 
-      // Overpayment: beyond tolerance. The claim still funds (the sender
-      // clearly intended to pay); the excess is flagged for refund.
+      // Overpayment: beyond tolerance. ONLY accept when we know the
+      // expected payer (attended scan). Unattended scans must not
+      // consume a larger transfer from an unrelated wallet.
       if (total > expected + tolerance) {
-        winningPayer = payer;
-        winningTxHashes = txHashes;
-        winningTokens = tokens;
-        overpayUsd = microsToUsd(total - expected);
-        matched.push(...payerTransfers);
-        for (const [otherPayer, otherTransfers] of byPayer) {
-          if (otherPayer !== payer) unmatched.push(...otherTransfers);
+        if (!expectedPayer || payer !== expectedPayer.toLowerCase()) {
+          // Reject — treat this payer's transfers as unmatched.
+          break;
         }
+        const otherPayers = [...byPayer.entries()]
+          .filter(([p]) => p !== payer)
+          .flatMap(([, t]) => t);
         return {
           outcome: 'overpayment',
           payer,
           txHashes,
           token: stableTokenPreference(tokens),
           tokenSummary: Array.from(tokens).sort().join('+'),
-          overpayUsd,
-          unmatchedDeposits: unmatched,
-          matchedTransfers: matched,
+          overpayUsd: microsToUsd(total - expected),
+          chain: payerTransfers[0]?.chain,
+          unmatchedDeposits: otherPayers,
+          matchedTransfers: [...payerTransfers],
         };
       }
     }
-    // Underpayment from this payer — their transfers stay unmatched for now.
+    // Underpayment or rejected overpayment — stays unmatched.
     unmatched.push(...payerTransfers);
   }
 
@@ -266,6 +285,7 @@ export async function scanEvmChain(chainId: ChainId): Promise<EvmScanResult | nu
           token: token.symbol,
           blockNumber: log.blockNumber,
           logIndex: log.logIndex,
+          chain: chainId,
         });
 
         const usdMicros = toUsdMicros(value, token.decimals);
@@ -335,6 +355,7 @@ export async function scanAllEvmChains(): Promise<{ candidates: DepositCandidate
 export async function scanForAmount(
   expectedAmountUsd: number,
   preferredChain?: ChainId,
+  expectedPayer?: string,
 ): Promise<{ match: MatchResult; chains: ChainId[] }> {
   let candidates: DepositCandidate[] = [];
   const chains: ChainId[] = [];
@@ -343,8 +364,8 @@ export async function scanForAmount(
     const r = await scanEvmChain(preferredChain);
     if (r) { candidates = r.candidates; chains.push(r.chain); }
   }
-  // If preferred chain had no hit (or none given), merge all chains.
-  const match = matchPayment(expectedAmountUsd, candidates);
+  // If preferred chain had a hit, use it (the matched chain is authoritative).
+  const match = matchPayment(expectedAmountUsd, candidates, expectedPayer);
   if (match.outcome !== 'unmatched') {
     return { match, chains };
   }
@@ -353,7 +374,7 @@ export async function scanForAmount(
   const all = await scanAllEvmChains();
   candidates = preferredChain ? [...candidates, ...all.candidates] : all.candidates;
   chains.push(...all.chains);
-  const fullMatch = matchPayment(expectedAmountUsd, candidates);
+  const fullMatch = matchPayment(expectedAmountUsd, candidates, expectedPayer);
   return { match: fullMatch, chains };
 }
 

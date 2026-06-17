@@ -1821,7 +1821,7 @@
                 <td><span class="claims-wallet">${esc(d.from_address.slice(0, 14))}…</span></td>
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
-                <td><button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address }))}'>Refund</button></td>
+                <td><button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button></td>
               </tr>
             `).join('')}
           </tbody>
@@ -1862,17 +1862,20 @@
       el.refundConfirm.textContent = 'Sending…';
       try {
         const apiBase = state.apiBase || getApiBase();
-        const res = await fetch(`${apiBase}/api/admin/refund`, {
+        var isDeposit = !pendingRefund.code;
+        var endpoint = isDeposit ? '/api/admin/refund-deposit' : '/api/admin/refund';
+        var payload = isDeposit
+          ? { txHash: pendingRefund.txHash }
+          : { code: pendingRefund.code, recipientAddress: pendingRefund.recipient || pendingRefund.from };
+        const res = await fetch(apiBase + endpoint, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: state.authHeader },
-          body: JSON.stringify({
-            code: pendingRefund.code,
-            recipientAddress: pendingRefund.recipient || pendingRefund.from,
-          }),
+          body: JSON.stringify(payload),
         });
         const result = await res.json();
         if (res.ok && result.refunded) {
-          showToast('✓ Refund sent. Tx: ' + (result.txHashes || [''])[0].slice(0, 18) + '…');
+          var txLabel = result.refundTxHash || (result.txHashes || [''])[0] || '';
+          showToast('Refund sent. Tx: ' + String(txLabel).slice(0, 18) + '…');
           el.refundModal.classList.remove('show');
           pendingRefund = null;
           loadDeposits();
