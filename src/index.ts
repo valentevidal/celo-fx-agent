@@ -2003,12 +2003,32 @@ const server = createServer(async (req, res) => {
       claim = (await getClaim(code)) ?? claim;
     }
     res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-    res.end(JSON.stringify({ 
-      status: claim.status, 
+    res.end(JSON.stringify({
+      status: claim.status,
       sourceChain: claim.sourceChain,
       sourceToken: claim.sourceToken,
-      sourceTxHash: claim.sourceTxHash 
+      sourceTxHash: claim.sourceTxHash
     }));
+    return;
+  }
+
+  // Public FX rates for the landing-page estimator.
+  // Returns the 11 corridor currencies with USD rates from the same source
+  // the bot uses (live FX API → static fallback). One source of truth.
+  if (req.method === 'GET' && path === '/api/rates') {
+    const fetchedAt = Date.now();
+    const rates = await Promise.all(
+      Object.values(CURRENCIES).map(async (c) => {
+        try {
+          const { rate } = await estimateUsdToCurrency(c.code);
+          return { code: c.code, country: c.country, rate };
+        } catch {
+          return { code: c.code, country: c.country, rate: staticFallbackRates[c.code] ?? 0 };
+        }
+      })
+    );
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({ fetchedAt, base: 'USD', rates }));
     return;
   }
 
