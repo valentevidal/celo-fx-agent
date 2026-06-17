@@ -85,7 +85,7 @@ export const solanaChain: SolanaChainConfig = {
   rpc: SOLANA_RPC,
   escrowWallet: SOLANA_ESCROW,
   tokens: [
-    { address: 'Es9vMFrzaCERmJfrF4H2FYD4bK2kLm5Bz8R1v9eG' as Address, decimals: 6, symbol: 'USDT' },
+    { address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB' as Address, decimals: 6, symbol: 'USDT' },
     { address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' as Address, decimals: 6, symbol: 'USDC' },
   ],
 };

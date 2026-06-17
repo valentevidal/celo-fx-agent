@@ -4,7 +4,7 @@ import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './corridors';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
-import { scanAllChains } from './watcher';
+import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
   executeWalletPayout,
@@ -20,6 +20,7 @@ import {
   getSession, deleteSession, setClaim, getClaim, generateClaimCode,
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
   markClaimFundedFromPending, lockClaimForPayout, getSenderClaims,
+  getExpiredUnmatchedClaims, reviveExpiredToFunded,
   type Claim, type PayoutMethod, type ClaimStatus
 } from './state';
 import { createServer } from 'http';
@@ -1652,21 +1653,24 @@ bot.action('check_payment', async (ctx) => {
     detectedTokenSummary = pendingPaymentClaim.sourceToken;
     detectedTxHash = pendingPaymentClaim.sourceTxHash;
   } else {
-    const result = await scanAllChains(data.amountUsd, s.selectedChain);
-    if (result.found && result.chain && result.txHash) {
-      detectedChain = result.chain;
-      detectedToken = result.token || 'USDT';
-      detectedTokenSummary = result.tokenSummary || result.token || 'USDT';
-      detectedTxHash = result.txHash;
+    const scan = await scanForAmount(data.amountUsd, s.selectedChain);
+    const match = scan.match;
+    if ((match.outcome === 'funded' || match.outcome === 'overpayment') && match.payer && match.txHashes.length) {
+      detectedChain = scan.chains[0] || s.selectedChain;
+      detectedToken = match.token || 'USDT';
+      detectedTokenSummary = match.tokenSummary || detectedToken;
+      detectedTxHash = match.txHashes.join(',');
       const funded = await markClaimFundedFromPending(
         paymentReference,
         detectedChain,
         detectedToken,
         detectedTxHash,
         {
-          payer: result.payer || '',
-          tokenSummary: result.tokenSummary || result.token || detectedToken,
-          refundTransfers: JSON.stringify(result.refundTransfers || []),
+          payer: match.payer,
+          tokenSummary: detectedTokenSummary,
+          refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
+            token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
+          }))),
         },
       );
       if (!funded) {
@@ -1889,6 +1893,7 @@ bot.action(/^refund_payment_(PAY-.+)$/, async (ctx) => {
 
 setInterval(async () => {
   try {
+    // Phase 1: live pending claims — detect payment or expire the link.
     const pendingClaims = await getPendingClaims();
     for (const claim of pendingClaims) {
       if (!claim.code.startsWith('PAY-')) {
@@ -1897,7 +1902,7 @@ setInterval(async () => {
       if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
         await updateClaimStatus(claim.code, 'expired');
         try {
-          await bot.telegram.sendMessage(claim.senderChatId, `Your payment link for $${claim.amountUsd} has expired. Start a new transfer when you're ready.`);
+          await bot.telegram.sendMessage(claim.senderChatId, `Your payment link for ${claim.amountUsd} has expired. If you've already paid, we'll detect it shortly — no need to do anything.`);
         } catch (e) { /* ignore if user blocked bot */ }
         continue;
       }
@@ -1905,28 +1910,38 @@ setInterval(async () => {
         continue;
       }
 
-      const result = await scanAllChains(claim.amountUsd);
-      if (!result.found || !result.txHash || !result.chain) {
+      const scan = await scanForAmount(claim.amountUsd);
+      const match = scan.match;
+      if (match.outcome !== 'funded' && match.outcome !== 'overpayment') {
         continue;
       }
+      if (!match.payer || !match.txHashes.length) {
+        continue;
+      }
+      const resultChain = scan.chains[0] || claim.sourceChain;
+      const resultTxHash = match.txHashes.join(',');
+      const resultToken = match.token || 'USDT';
+      const resultTokenSummary = match.tokenSummary || resultToken;
 
       const freshClaim = await getClaim(claim.code);
       if (freshClaim?.status !== 'pending') {
         continue;
       }
-      if (freshClaim?.sourceTxHash === result.txHash) {
+      if (freshClaim?.sourceTxHash === resultTxHash) {
         continue;
       }
 
       const funded = await markClaimFundedFromPending(
         claim.code,
-        result.chain,
-        result.token || 'USDT',
-        result.txHash,
+        resultChain,
+        resultToken,
+        resultTxHash,
         {
-          payer: result.payer || '',
-          tokenSummary: result.tokenSummary || result.token || 'USDT',
-          refundTransfers: JSON.stringify(result.refundTransfers || []),
+          payer: match.payer,
+          tokenSummary: resultTokenSummary,
+          refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
+            token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
+          }))),
         },
       );
       if (!funded) {
@@ -1934,10 +1949,70 @@ setInterval(async () => {
       }
 
       try {
+        const overpayNote = match.outcome === 'overpayment' && match.overpayUsd
+          ? `\\n\\nYou sent ${(claim.amountUsd + match.overpayUsd).toFixed(2)} for a ${claim.amountUsd} transfer. The extra ${match.overpayUsd.toFixed(2)} can be refunded — tap below.\\n`
+          : '';
         await bot.telegram.sendMessage(
           claim.senderChatId,
-          `✅ Payment detected for ${claim.code}.\\n\\n` +
-          `Amount: $${claim.amountUsd} ${result.tokenSummary || result.token || 'USDT'} on ${chainLabel(result.chain)}.\\n\\n` +
+          `✅ Payment detected for ${claim.code}.${overpayNote}\\n\\n` +
+          `Amount: ${claim.amountUsd} ${resultTokenSummary} on ${chainLabel(resultChain)}.\\n\\n` +
+          `Generate the receiver claim code, or request a refund to the wallet that sent the payment.`,
+          Markup.inlineKeyboard([
+            [Markup.button.callback('Generate claim code', `recover_payment_${claim.code}`)],
+            [Markup.button.callback('Refund sender wallet', `refund_payment_${claim.code}`)],
+          ])
+        );
+      } catch (e) { /* ignore if user blocked bot */ }
+    }
+
+    // Phase 2: expired claims with no linked tx — a late payment may
+    // still arrive. Scan and revive to 'funded' so funds are never
+    // orphaned in escrow. Limited to claims expired in the last 24h.
+    const expiredClaims = await getExpiredUnmatchedClaims();
+    for (const claim of expiredClaims) {
+      const scan = await scanForAmount(claim.amountUsd);
+      const match = scan.match;
+      if (match.outcome !== 'funded' && match.outcome !== 'overpayment') {
+        continue;
+      }
+      if (!match.payer || !match.txHashes.length) {
+        continue;
+      }
+      const resultChain = scan.chains[0] || claim.sourceChain;
+      const resultTxHash = match.txHashes.join(',');
+      const resultToken = match.token || 'USDT';
+      const resultTokenSummary = match.tokenSummary || resultToken;
+
+      const freshClaim = await getClaim(claim.code);
+      if (!freshClaim || freshClaim.status !== 'expired') {
+        continue;
+      }
+      if (freshClaim.sourceTxHash === resultTxHash) {
+        continue;
+      }
+
+      const revived = await reviveExpiredToFunded(
+        claim.code,
+        resultChain,
+        resultToken,
+        resultTxHash,
+        {
+          payer: match.payer,
+          tokenSummary: resultTokenSummary,
+          refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
+            token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
+          }))),
+        },
+      );
+      if (!revived) {
+        continue;
+      }
+
+      try {
+        await bot.telegram.sendMessage(
+          claim.senderChatId,
+          `✅ Your payment for ${claim.code} arrived — we've picked it up.\\n\\n` +
+          `Amount: ${claim.amountUsd} ${resultTokenSummary} on ${chainLabel(resultChain)}.\\n\\n` +
           `Generate the receiver claim code, or request a refund to the wallet that sent the payment.`,
           Markup.inlineKeyboard([
             [Markup.button.callback('Generate claim code', `recover_payment_${claim.code}`)],
@@ -1950,6 +2025,58 @@ setInterval(async () => {
     console.error('Background payment watcher error:', error);
   }
 }, 10000); // Check every 10 seconds
+
+// ---------------------------------------------------------------------------
+// Reconciliation cron — resolve orphaned escrow deposits
+//
+// Runs every 60s. For every unmatched deposit in escrow:
+//   1. Link to the sender if their wallet matches a PAY- claim → fund it, DM them.
+//   2. Otherwise refund to the wallet that sent it (after a 90s grace period).
+//   3. If neither is possible, flag for admin.
+// ---------------------------------------------------------------------------
+setInterval(async () => {
+  try {
+    await reconcileDeposits({
+      notifySenderLinked: async (senderChatId, code, amountUsd, chain) => {
+        try {
+          await bot.telegram.sendMessage(
+            senderChatId,
+            `✅ We picked up your payment for ${code}.\\n\\n` +
+            `${amountUsd} on ${chain}.\\n\\n` +
+            `Generate the receiver claim code, or request a refund to the wallet that sent the payment.`,
+            Markup.inlineKeyboard([
+              [Markup.button.callback('Generate claim code', `recover_payment_${code}`)],
+              [Markup.button.callback('Refund sender wallet', `refund_payment_${code}`)],
+            ]),
+          );
+        } catch (e) { /* ignore if user blocked bot */ }
+      },
+      notifySenderRefunded: async (senderChatId, amountUsd, chain, txHash) => {
+        try {
+          await bot.telegram.sendMessage(
+            senderChatId,
+            `We couldn't match your ${amountUsd} payment to a transfer, so we've sent it back to your wallet on ${chain}.\\n\\n` +
+            `Refund tx: ${txHash}`,
+          );
+        } catch (e) { /* ignore if user blocked bot */ }
+      },
+      refundToWallet: async (chain, token, amountRaw, recipient) => {
+        // Reuse the proven escrow transfer primitive. The escrow wallet
+        // sends the exact deposited amount back to the originating address.
+        const chainConfig = ALL_CHAINS.find((c) => c.id === chain);
+        if (!chainConfig) throw new Error(`Unknown chain ${chain} for refund`);
+        const tokenConfig = chainConfig.tokens.find((t) => t.symbol === token);
+        if (!tokenConfig) throw new Error(`Unknown token ${token} on ${chain} for refund`);
+        const result = await executeEscrowTransferTo(
+          chain, token, recipient as `0x${string}`, amountRaw,
+        );
+        return result.txHash;
+      },
+    });
+  } catch (error) {
+    console.error('Reconciliation cron error:', error);
+  }
+}, 60000); // Check every 60 seconds
 
 // ---------------------------------------------------------------------------
 // HTTP server (Fly.io webhook + API)
@@ -2255,6 +2382,9 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`SettleySend listening on port ${PORT}`);
+  if (!process.env.SOLANA_ESCROW_WALLET) {
+    console.warn('⚠️  SOLANA_ESCROW_WALLET is not set — Solana payment detection is disabled.');
+  }
 });
 
 async function configureWebhook() {
