@@ -93,6 +93,15 @@ async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
 
 const bot = new Telegraf(TELEGRAM_BOT_TOKEN);
 
+let cachedBotUsername = '';
+async function getBotUsername(): Promise<string> {
+  if (!cachedBotUsername) {
+    const me = await bot.telegram.getMe();
+    cachedBotUsername = me.username;
+  }
+  return cachedBotUsername;
+}
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
@@ -2276,6 +2285,43 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Admin: raw claim list for the Claims tab — unlike /api/admin/users
+  // (which aggregates into senders/receivers), this returns each claim
+  // row so the dashboard can show a Refund action per claim.
+  if (req.method === 'GET' && path === '/api/admin/claims') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const status = (url.searchParams.get('status') || '').toLowerCase();
+    const limit = Number(url.searchParams.get('limit') || 200);
+
+    let claims = await getAllClaims();
+    if (status && isValidClaimStatus(status)) {
+      claims = claims.filter((claim) => claim.status === status);
+    }
+    claims = claims
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, Number.isFinite(limit) && limit > 0 ? limit : 200);
+
+    const rows = claims.map((claim) => ({
+      code: claim.code,
+      status: claim.status,
+      amountUsd: claim.amountUsd,
+      chain: claim.sourceChain,
+      token: claim.sourceToken,
+      payerWallet: claim.payoutDetails?.payer || '',
+      createdAt: claim.createdAt,
+      refundable: parseWalletTransferPlan(claim.payoutDetails).length > 0
+        && !['refunded', 'refund_pending', 'refunding'].includes(claim.status),
+    }));
+
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({ claims: rows, total: rows.length }));
+    return;
+  }
+
   // Admin: recover stuck claims — 'paying' without a deposit tx, plus
   // 'refunding' claims stuck for over an hour (refund failed mid-way).
   if (req.method === 'POST' && path === '/api/admin/recover-stuck') {
@@ -2491,6 +2537,90 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Admin: issue a brand-new claim code for an orphaned deposit (money
+  // already sitting in escrow with no claim attached). Uses the deposit's
+  // full recorded amount/chain/token. The new claim records the deposit's
+  // from_address as payer and a refund transfer plan, so it's refundable
+  // later through the same /api/admin/refund path if it goes unclaimed.
+  if (req.method === 'POST' && path === '/api/admin/deposits/issue-claim') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const rawBody = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+    let body: { txHash?: string };
+    try {
+      body = JSON.parse(rawBody.toString());
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      return;
+    }
+    if (!body.txHash) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'txHash is required' }));
+      return;
+    }
+
+    const { data: depositRow, error: lookupError } = await supabase()
+      .from('deposits')
+      .select('*')
+      .eq('tx_hash', body.txHash)
+      .is('matched_claim_code', null)
+      .limit(1)
+      .maybeSingle();
+    if (lookupError || !depositRow) {
+      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
+      return;
+    }
+
+    const code = await generateClaimCode();
+    const botUsername = await getBotUsername();
+    const claimLink = `https://t.me/${botUsername}?start=claim_${code}`;
+    const now = Date.now();
+
+    await setClaim(code, {
+      id: code,
+      code,
+      senderChatId: 0,
+      amountUsd: Number(depositRow.amount_usd),
+      sourceChain: depositRow.chain as ChainId,
+      sourceToken: depositRow.token,
+      sourceTxHash: depositRow.tx_hash,
+      currency: 'USD',
+      country: '',
+      expectedLocalAmount: Number(depositRow.amount_usd),
+      status: 'funded',
+      paymentLink: claimLink,
+      createdAt: now,
+      expiresAt: now + 30 * 24 * 60 * 60 * 1000,
+      payoutDetails: {
+        payer: depositRow.from_address,
+        refundTransfers: JSON.stringify([{ token: depositRow.token, amount: depositRow.amount_raw }]),
+        issuedFromDepositTxHash: depositRow.tx_hash,
+        issuedBy: 'admin',
+      },
+    });
+    await matchDeposit(depositRow.tx_hash, depositRow.log_index ?? null, code);
+
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({
+      issued: true,
+      code,
+      claimLink,
+      amountUsd: depositRow.amount_usd,
+      chain: depositRow.chain,
+    }));
+    return;
+  }
+
   // Switch payment webhook
   if (req.method === 'POST' && path === '/api/webhook/switch') {
     const rawBody = await new Promise<Buffer>((resolve, reject) => {
@@ -2637,7 +2767,24 @@ async function configureWebhook() {
   }
 }
 
+async function configureCommandMenu() {
+  try {
+    await bot.telegram.setMyCommands([
+      { command: 'start', description: 'Show the send / claim menu' },
+      { command: 'claim', description: 'Claim a code, e.g. /claim STL-XXXXXXXX' },
+      { command: 'mycodes', description: 'View the codes you have sent and their status' },
+      { command: 'currencies', description: 'See which countries/currencies are supported' },
+      { command: 'help', description: 'How sending and claiming works' },
+      { command: 'cancel', description: 'Cancel the current action and start over' },
+    ]);
+    console.log('Telegram command menu configured');
+  } catch (err: any) {
+    console.error(`Telegram command menu setup failed: ${err?.message || err}`);
+  }
+}
+
 configureWebhook();
+configureCommandMenu();
 
 function shutdown(signal: 'SIGINT' | 'SIGTERM') {
   console.log(`Received ${signal}, shutting down`);
