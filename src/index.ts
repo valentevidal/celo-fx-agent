@@ -170,6 +170,101 @@ function payoutMethodKeyboard() {
   ]);
 }
 
+// ---------------------------------------------------------------------------
+// Inline transfer form
+// ---------------------------------------------------------------------------
+
+function renderTransferFormSVG(draft: SendIntentDraft): string {
+  const countryLabel = draft.toCurrency
+    ? CURRENCIES[draft.toCurrency.toUpperCase()]?.country || 'Select country'
+    : 'Select a country';
+  const amountLabel = draft.amountUsd ? `$${draft.amountUsd}` : 'Enter amount';
+  const recipientLabel = draft.recipientName || 'Enter name';
+  
+  const countryFilled = !!draft.toCurrency;
+  const amountFilled = !!draft.amountUsd;
+  const recipientFilled = !!draft.recipientName;
+
+  return `<svg width="400" height="280" viewBox="0 0 400 280" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .title { font: 600 18px -apple-system, system-ui, sans-serif; fill: #1a1a1a; }
+    .label { font: 500 14px -apple-system, system-ui, sans-serif; fill: #666; }
+    .value { font: 400 15px -apple-system, system-ui, sans-serif; fill: #1a1a1a; }
+    .placeholder { font: 400 15px -apple-system, system-ui, sans-serif; fill: #999; font-style: italic; }
+    .icon { stroke: #666; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-filled { stroke: #0066ff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .row { fill: #f8f9fa; rx: 8; }
+    .row-filled { fill: #f0f7ff; rx: 8; }
+    .hint { font: 400 12px -apple-system, system-ui, sans-serif; fill: #999; }
+  </style>
+  
+  <rect width="400" height="280" fill="white" rx="12"/>
+  
+  <text x="24" y="36" class="title">New Transfer</text>
+  
+  <!-- To row -->
+  <rect x="16" y="56" width="368" height="52" class="${countryFilled ? 'row-filled' : 'row'}"/>
+  <g transform="translate(28, 74)" class="icon ${countryFilled ? 'icon-filled' : ''}">
+    <circle cx="8" cy="8" r="7"/>
+    <path d="M1 8H15"/>
+    <path d="M8 1C9.5 3 10 5.5 10 8C10 10.5 9.5 13 8 15C6.5 13 6 10.5 6 8C6 5.5 6.5 3 8 1Z"/>
+  </g>
+  <text x="56" y="76" class="label">To</text>
+  <text x="56" y="96" class="${countryFilled ? 'value' : 'placeholder'}">${countryLabel}</text>
+  
+  <!-- Amount row -->
+  <rect x="16" y="116" width="368" height="52" class="${amountFilled ? 'row-filled' : 'row'}"/>
+  <g transform="translate(28, 134)" class="icon ${amountFilled ? 'icon-filled' : ''}">
+    <path d="M8 1V15"/>
+    <path d="M11 4H6.5C5.67 4 5 4.67 5 5.5C5 6.33 5.67 7 6.5 7H9.5C10.33 7 11 7.67 11 8.5C11 9.33 10.33 10 9.5 10H5"/>
+  </g>
+  <text x="56" y="136" class="label">Amount</text>
+  <text x="56" y="156" class="${amountFilled ? 'value' : 'placeholder'}">${amountLabel}</text>
+  
+  <!-- Recipient row -->
+  <rect x="16" y="176" width="368" height="52" class="${recipientFilled ? 'row-filled' : 'row'}"/>
+  <g transform="translate(28, 194)" class="icon ${recipientFilled ? 'icon-filled' : ''}">
+    <path d="M13 15V13.5C13 12.7 12.68 11.93 12.12 11.37C11.56 10.81 10.8 10.5 10 10.5H4C3.2 10.5 2.44 10.81 1.88 11.37C1.32 11.93 1 12.7 1 13.5V15"/>
+    <circle cx="7" cy="5" r="3"/>
+  </g>
+  <text x="56" y="196" class="label">Recipient</text>
+  <text x="56" y="216" class="${recipientFilled ? 'value' : 'placeholder'}">${recipientLabel}</text>
+  
+  <text x="200" y="256" text-anchor="middle" class="hint">Tap each field to fill it in</text>
+</svg>`;
+}
+
+function transferFormKeyboard(draft: SendIntentDraft) {
+  const countryLabel = draft.toCurrency
+    ? CURRENCIES[draft.toCurrency.toUpperCase()]?.country || 'Select country'
+    : 'Select country';
+  const amountLabel = draft.amountUsd ? `$${draft.amountUsd}` : 'Enter amount';
+  const recipientLabel = draft.recipientName || 'Enter name';
+
+  const isComplete = draft.amountUsd && draft.toCurrency && draft.recipientName;
+
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(`→ To: ${countryLabel}`, 'form_country')],
+    [Markup.button.callback(`$ Amount: ${amountLabel}`, 'form_amount')],
+    [Markup.button.callback(`@ Recipient: ${recipientLabel}`, 'form_recipient')],
+    ...(isComplete ? [[Markup.button.callback('✓ Send Transfer', 'form_submit')]] : []),
+  ]);
+}
+
+async function showTransferForm(ctx: any, draft: SendIntentDraft = {}) {
+  const s = getSession(ctx.chat!.id);
+  s.pendingIntentData = draft;
+  s.stage = 'idle';
+  
+  const svg = renderTransferFormSVG(draft);
+  const svgBuffer = Buffer.from(svg, 'utf-8');
+  
+  await ctx.replyWithPhoto(
+    { source: svgBuffer },
+    { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+  );
+}
+
 function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botUsername?: string } = {}): string {
   const params = new URLSearchParams({ code, amount: String(amount) });
   if (opts.apiBase) params.set('api', opts.apiBase);
@@ -411,7 +506,7 @@ bot.start(async (ctx) => {
   if (payload === 'send') {
     const s = getSession(ctx.chat.id);
     s.stage = 'idle';
-    ctx.reply(await transferDetailsReply({ entrypoint: 'start_send' }));
+    await showTransferForm(ctx, {});
     return;
   }
 
@@ -446,7 +541,105 @@ bot.action('role_send', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession((ctx as any).chat.id);
   s.stage = 'idle';
-  ctx.reply(await transferDetailsReply({ entrypoint: 'send_button' }));
+  await showTransferForm(ctx, {});
+});
+
+// ---- Inline form callbacks ----
+
+bot.action('form_country', async (ctx) => {
+  await ctx.answerCbQuery();
+  const buttons: any[][] = [];
+  const entries = Object.entries(CURRENCIES);
+  for (let i = 0; i < entries.length; i += 2) {
+    const row: any[] = [];
+    for (let j = i; j < Math.min(i + 2, entries.length); j++) {
+      const [code, currency] = entries[j];
+      row.push(Markup.button.callback(currency.country, `form_set_country_${code}`));
+    }
+    buttons.push(row);
+  }
+  buttons.push([Markup.button.callback('Back', 'form_back')]);
+  ctx.reply('Select destination country:', Markup.inlineKeyboard(buttons));
+});
+
+async function updateTransferForm(ctx: any, draft: SendIntentDraft) {
+  const svg = renderTransferFormSVG(draft);
+  const svgBuffer = Buffer.from(svg, 'utf-8');
+  
+  try {
+    await ctx.editMessageMedia({
+      type: 'photo',
+      media: { source: svgBuffer },
+      caption: 'Tap a field below to fill it in.',
+      ...transferFormKeyboard(draft)
+    });
+  } catch {
+    // If edit fails, send a new message
+    await ctx.replyWithPhoto(
+      { source: svgBuffer },
+      { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+    );
+  }
+}
+
+for (const [code, currency] of Object.entries(CURRENCIES)) {
+  bot.action(`form_set_country_${code}`, async (ctx) => {
+    await ctx.answerCbQuery();
+    const s = getSession(ctx.chat!.id);
+    const draft = s.pendingIntentData || {};
+    draft.toCurrency = code;
+    s.pendingIntentData = draft;
+    
+    await updateTransferForm(ctx, draft);
+  });
+}
+
+bot.action('form_amount', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  s.stage = 'awaiting_form_amount';
+  ctx.reply('How much would you like to send (in USD)?\n\nExample: 50');
+});
+
+bot.action('form_recipient', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  s.stage = 'awaiting_form_recipient';
+  ctx.reply('What\'s the recipient\'s name?\n\nJust their first name or nickname is fine.');
+});
+
+bot.action('form_back', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  const draft = s.pendingIntentData || {};
+  s.stage = 'idle';
+  
+  await updateTransferForm(ctx, draft);
+});
+
+bot.action('form_submit', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  const draft = s.pendingIntentData;
+  
+  if (!draft?.amountUsd || !draft.toCurrency || !draft.recipientName) {
+    ctx.reply('Please fill in all fields first.');
+    return;
+  }
+  
+  const code = draft.toCurrency.toUpperCase();
+  const currency = CURRENCIES[code];
+  if (!currency) {
+    ctx.reply('Invalid currency selected. Please start over.');
+    s.pendingIntentData = undefined;
+    return;
+  }
+  
+  // Clear form state
+  s.pendingIntentData = undefined;
+  s.stage = 'idle';
+  
+  await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
 });
 
 bot.action('role_claim', async (ctx) => {
@@ -826,7 +1019,7 @@ bot.on('text', async (ctx) => {
     deleteSession(ctx.chat.id);
     const next = getSession(ctx.chat.id);
     next.stage = 'idle';
-    ctx.reply(await transferDetailsReply({ entrypoint: 'text_command' }));
+    await showTransferForm(ctx, {});
     return;
   }
 
@@ -853,6 +1046,7 @@ bot.on('text', async (ctx) => {
 
     s.senderName = senderName;
     const draft = s.pendingIntentData;
+    
     if (draft?.amountUsd && draft.amountUsd > 0 && draft.amountUsd <= MAX_USD) {
       const code = (draft.toCurrency || '').toUpperCase();
       const currency = CURRENCIES[code];
@@ -881,8 +1075,9 @@ bot.on('text', async (ctx) => {
       }
     }
 
+    // If draft is incomplete, start the inline form flow
     s.stage = 'idle';
-    ctx.reply(await transferDetailsReply({ senderName }));
+    await showTransferForm(ctx, draft || {});
     return;
   }
 
@@ -908,6 +1103,51 @@ bot.on('text', async (ctx) => {
     s.pendingIntentData = undefined;
 
     await processQuote(ctx, amount, code, recipientName);
+    return;
+  }
+
+  // --- Inline form input handlers ---
+  if (s.stage === 'awaiting_form_amount') {
+    const amountMatch = text.match(/\$?\s?(\d+(?:\.\d{1,2})?)/);
+    const amount = amountMatch ? parseFloat(amountMatch[1]) : NaN;
+    
+    if (isNaN(amount) || amount <= 0 || amount > MAX_USD) {
+      ctx.reply(`Please enter a valid amount between $1 and $${MAX_USD}.`);
+      return;
+    }
+    
+    const draft = s.pendingIntentData || {};
+    draft.amountUsd = amount;
+    s.pendingIntentData = draft;
+    s.stage = 'idle';
+    
+    const svg = renderTransferFormSVG(draft);
+    const svgBuffer = Buffer.from(svg, 'utf-8');
+    await ctx.replyWithPhoto(
+      { source: svgBuffer },
+      { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+    );
+    return;
+  }
+  
+  if (s.stage === 'awaiting_form_recipient') {
+    const recipientName = cleanName(text);
+    if (!recipientName) {
+      ctx.reply("That doesn't look like a valid name. Please try again.");
+      return;
+    }
+    
+    const draft = s.pendingIntentData || {};
+    draft.recipientName = recipientName;
+    s.pendingIntentData = draft;
+    s.stage = 'idle';
+    
+    const svg = renderTransferFormSVG(draft);
+    const svgBuffer = Buffer.from(svg, 'utf-8');
+    await ctx.replyWithPhoto(
+      { source: svgBuffer },
+      { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+    );
     return;
   }
 
