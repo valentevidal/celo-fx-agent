@@ -20,7 +20,8 @@ import {
   getSession, deleteSession, setClaim, getClaim, generateClaimCode,
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
   markClaimFundedFromPending, lockClaimForPayout, getSenderClaims,
-  getExpiredUnmatchedClaims, reviveExpiredToFunded, getUnmatchedDeposits,
+  getExpiredUnmatchedClaims, reviveExpiredToFunded, getUnmatchedDeposits, matchDeposit,
+  supabase,
   type Claim, type PayoutMethod, type ClaimStatus
 } from './state';
 import { createServer } from 'http';
@@ -1666,11 +1667,11 @@ bot.action('check_payment', async (ctx) => {
     detectedTokenSummary = pendingPaymentClaim.sourceToken;
     detectedTxHash = pendingPaymentClaim.sourceTxHash;
   } else {
-    const scan = await scanForAmount(data.amountUsd, s.selectedChain);
+    const scan = await scanForAmount(data.amountUsd, s.selectedChain, pendingPaymentClaim?.payoutDetails?.payer);
     lastScanMatch = scan.match;
     const match = scan.match;
     if ((match.outcome === 'funded' || match.outcome === 'overpayment') && match.payer && match.txHashes.length) {
-      detectedChain = scan.chains[0] || s.selectedChain;
+      detectedChain = match.chain || scan.chains[0] || s.selectedChain;
       detectedToken = match.token || 'USDT';
       detectedTokenSummary = match.tokenSummary || detectedToken;
       detectedTxHash = match.txHashes.join(',');
@@ -1687,6 +1688,13 @@ bot.action('check_payment', async (ctx) => {
           }))),
         },
       );
+      if (funded) {
+        // Mark the matched deposits so the reconciliation cron doesn't
+        // refund a payment that just funded a claim.
+        for (const t of match.matchedTransfers) {
+          await matchDeposit(t.txHash, t.logIndex ?? null, paymentReference);
+        }
+      }
       if (!funded) {
         const existingTxClaim = await getClaimBySourceTxHash(detectedTxHash);
         if (existingTxClaim && existingTxClaim.code !== paymentReference) {
@@ -1940,15 +1948,19 @@ setInterval(async () => {
         continue;
       }
 
+      // No expectedPayer — a pending claim hasn't been paid yet, so we
+      // don't know who will send. Overpayments are rejected by the
+      // matcher when expectedPayer is unset (avoids consuming unrelated
+      // larger transfers as overpayments for smaller claims).
       const scan = await scanForAmount(claim.amountUsd);
       const match = scan.match;
-      if (match.outcome !== 'funded' && match.outcome !== 'overpayment') {
+      if (match.outcome !== 'funded') {
         continue;
       }
       if (!match.payer || !match.txHashes.length) {
         continue;
       }
-      const resultChain = scan.chains[0] || claim.sourceChain;
+      const resultChain = match.chain || scan.chains[0] || claim.sourceChain;
       const resultTxHash = match.txHashes.join(',');
       const resultToken = match.token || 'USDT';
       const resultTokenSummary = match.tokenSummary || resultToken;
@@ -1977,14 +1989,15 @@ setInterval(async () => {
       if (!funded) {
         continue;
       }
+      // Mark matched deposits so the reconciliation cron won't refund them.
+      for (const t of match.matchedTransfers) {
+        await matchDeposit(t.txHash, t.logIndex ?? null, claim.code);
+      }
 
       try {
-        const overpayNote = match.outcome === 'overpayment' && match.overpayUsd
-          ? `\\n\\nYou sent ${(claim.amountUsd + match.overpayUsd).toFixed(2)} for a ${claim.amountUsd} transfer. The extra ${match.overpayUsd.toFixed(2)} can be refunded — tap below.\\n`
-          : '';
         await bot.telegram.sendMessage(
           claim.senderChatId,
-          `✅ Payment detected for ${claim.code}.${overpayNote}\\n\\n` +
+          `✅ Payment detected for ${claim.code}.\\n\\n` +
           `Amount: ${claim.amountUsd} ${resultTokenSummary} on ${chainLabel(resultChain)}.\\n\\n` +
           `Generate the receiver claim code, or request a refund to the wallet that sent the payment.`,
           Markup.inlineKeyboard([
@@ -2000,15 +2013,18 @@ setInterval(async () => {
     // orphaned in escrow. Limited to claims expired in the last 24h.
     const expiredClaims = await getExpiredUnmatchedClaims();
     for (const claim of expiredClaims) {
+      // Expired claims have no recorded payer (no tx linked), so we
+      // can't pass expectedPayer. Overpayments are rejected — only
+      // exact/near matches revive an expired claim.
       const scan = await scanForAmount(claim.amountUsd);
       const match = scan.match;
-      if (match.outcome !== 'funded' && match.outcome !== 'overpayment') {
+      if (match.outcome !== 'funded') {
         continue;
       }
       if (!match.payer || !match.txHashes.length) {
         continue;
       }
-      const resultChain = scan.chains[0] || claim.sourceChain;
+      const resultChain = match.chain || scan.chains[0] || claim.sourceChain;
       const resultTxHash = match.txHashes.join(',');
       const resultToken = match.token || 'USDT';
       const resultTokenSummary = match.tokenSummary || resultToken;
@@ -2036,6 +2052,10 @@ setInterval(async () => {
       );
       if (!revived) {
         continue;
+      }
+      // Mark matched deposits so the reconciliation cron won't refund them.
+      for (const t of match.matchedTransfers) {
+        await matchDeposit(t.txHash, t.logIndex ?? null, claim.code);
       }
 
       try {
@@ -2395,6 +2415,79 @@ const server = createServer(async (req, res) => {
     const deposits = await getUnmatchedDeposits(100);
     res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
     res.end(JSON.stringify({ deposits }));
+    return;
+  }
+
+  // Admin: refund a specific orphaned deposit by tx hash back to its sender.
+  // Unlike /api/admin/refund (which works by claim code), this operates on
+  // deposits that have no linked claim — cold sends to the escrow.
+  if (req.method === 'POST' && path === '/api/admin/refund-deposit') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const rawBody = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+    let body: { txHash?: string; logIndex?: number | null };
+    try {
+      body = JSON.parse(rawBody.toString());
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      return;
+    }
+    if (!body.txHash) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'txHash is required' }));
+      return;
+    }
+
+    // Look up the deposit from the ledger.
+    const { data: depositRow, error: lookupError } = await supabase()
+      .from('deposits')
+      .select('*')
+      .eq('tx_hash', body.txHash)
+      .is('matched_claim_code', null)
+      .limit(1)
+      .maybeSingle();
+    if (lookupError || !depositRow) {
+      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
+      return;
+    }
+
+    try {
+      const result = await executeEscrowTransferTo(
+        depositRow.chain as ChainId,
+        depositRow.token,
+        depositRow.from_address as `0x${string}`,
+        depositRow.amount_raw,
+      );
+      // Mark the deposit as refunded so it leaves the orphaned view.
+      await supabase()
+        .from('deposits')
+        .update({ matched_claim_code: `REFUND:${result.txHash}` })
+        .eq('tx_hash', body.txHash)
+        .is('matched_claim_code', null);
+      res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({
+        refunded: true,
+        txHash: body.txHash,
+        refundTxHash: result.txHash,
+        recipient: depositRow.from_address,
+        amount: depositRow.amount_usd,
+        chain: depositRow.chain,
+      }));
+    } catch (e: any) {
+      console.error(`Admin deposit refund failed for ${body.txHash}:`, e.shortMessage || e.message);
+      res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Refund execution failed', detail: e.shortMessage || e.message }));
+    }
     return;
   }
 

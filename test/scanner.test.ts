@@ -66,27 +66,39 @@ test('exactly at tolerance boundary funds the claim', () => {
 });
 
 // ─── Overpayment ─────────────────────────────────────────────────────
+// Overpayments are only accepted when expectedPayer matches. Without it
+// (unattended scan), overpay is rejected to avoid consuming unrelated transfers.
 
-test('overpay beyond tolerance is caught as overpayment, not silently dropped', () => {
-  const result = matchPayment(10, [cand(WALLET_A, 11)]);
+test('overpay beyond tolerance is caught as overpayment when expectedPayer matches', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 11)], WALLET_A);
   assert.equal(result.outcome, 'overpayment');
   assert.equal(result.payer, WALLET_A);
   assert.equal(result.overpayUsd, 1);
 });
 
-test('overpay from a larger amount is caught', () => {
-  const result = matchPayment(5, [cand(WALLET_A, 50)]);
+test('overpay from a larger amount is caught when expectedPayer matches', () => {
+  const result = matchPayment(5, [cand(WALLET_A, 50)], WALLET_A);
   assert.equal(result.outcome, 'overpayment');
   assert.equal(result.overpayUsd, 45);
 });
 
-test('split transfers that overshoot are caught as overpayment', () => {
+test('split transfers that overshoot are caught as overpayment with expectedPayer', () => {
   const result = matchPayment(10, [
     cand(WALLET_A, 6, { txHash: '0x1' }),
     cand(WALLET_A, 7, { txHash: '0x2' }),
-  ]);
+  ], WALLET_A);
   assert.equal(result.outcome, 'overpayment');
   assert.equal(result.overpayUsd, 3);
+});
+
+test('overpay without expectedPayer is rejected (not consumed by unattended scan)', () => {
+  const result = matchPayment(5, [cand(WALLET_A, 50)]);
+  assert.equal(result.outcome, 'unmatched');
+});
+
+test('overpay from wrong wallet is rejected even with expectedPayer', () => {
+  const result = matchPayment(10, [cand(WALLET_B, 50)], WALLET_A);
+  assert.equal(result.outcome, 'unmatched');
 });
 
 // ─── Underpayment ────────────────────────────────────────────────────
@@ -113,7 +125,7 @@ test('overpay still returns unmatched deposits from other wallets', () => {
   const result = matchPayment(10, [
     cand(WALLET_A, 11),
     cand(WALLET_B, 5),
-  ]);
+  ], WALLET_A);
   assert.equal(result.outcome, 'overpayment');
   assert.equal(result.unmatchedDeposits.length, 1);
   assert.equal(result.unmatchedDeposits[0].from, WALLET_B);

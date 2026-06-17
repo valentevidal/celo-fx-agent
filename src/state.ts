@@ -20,7 +20,7 @@ const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 let _supabase: any = null;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function supabase(): any {
+export function supabase(): any {
   if (!_supabase) {
     if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
       throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables are required');
