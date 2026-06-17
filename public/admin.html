@@ -939,7 +939,7 @@
       <div class="auth-gate" id="authGate">
         <div class="auth-gate-header">
           <h2>Sign in to continue</h2>
-          <p>Use your admin credentials to access live data.</p>
+          <p>Sign in with your admin credentials.</p>
         </div>
         <form id="authForm">
           <div class="auth-fields">
@@ -1264,7 +1264,7 @@
     function renderEscrowWallets(wallets) {
       const balances = (state.reconciliation && state.reconciliation.balances) || [];
       if (!wallets || !wallets.length) {
-        el.escrowWallets.innerHTML = `<div class="escrow-card"><div class="escrow-chain-name">Unavailable</div><div class="escrow-chain-addr">No wallet configuration returned.</div></div>`;
+        el.escrowWallets.innerHTML = `<div class="escrow-card"><div class="escrow-chain-name">Unavailable</div><div class="escrow-chain-addr">No wallets configured.</div></div>`;
         return;
       }
       el.escrowWallets.innerHTML = wallets.map((w) => {
@@ -1298,7 +1298,7 @@
       el.reconFoot.textContent =
         `Open receiver claims: ${money.format(r.openReceiverClaimsUsd || 0)} (${claimCodes}). ` +
         `Refundable payments: ${money.format(r.refundablePaymentsUsd || 0)} (${refundCodes}). ` +
-        `Orphaned generated codes: ${missingCodes}.`;
+        `Claim codes with no matching transfer: ${missingCodes}.`;
     }
 
     function renderUsers() {
@@ -1503,7 +1503,7 @@
           setTimeout(loadDashboard, 1200);
         }
       } catch (err) {
-        showToast('Recovery request failed. Check console.');
+        showToast('Recovery failed. Try again, or contact support.');
       } finally {
         el.sideRecoverBtn.style.opacity = '';
         el.sideRecoverBtn.style.pointerEvents = '';
