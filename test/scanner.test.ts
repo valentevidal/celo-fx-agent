@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseUnits } from 'viem';
+import { matchPayment, type DepositCandidate } from '../src/scanner';
+
+// Helpers
+function cand(
+  from: string,
+  amount: number,
+  opts: { txHash?: string; token?: string; blockNumber?: number; logIndex?: number } = {},
+): DepositCandidate {
+  return {
+    txHash: opts.txHash ?? '0xaaa',
+    from,
+    token: opts.token ?? 'USDC',
+    amount: parseUnits(String(amount), 6),
+    decimals: 6,
+    blockNumber: BigInt(opts.blockNumber ?? 10),
+    logIndex: opts.logIndex ?? 0,
+  };
+}
+
+const WALLET_A = '0x1111111111111111111111111111111111111111';
+const WALLET_B = '0x2222222222222222222222222222222222222222';
+
+// ─── Exact match (backward compatible) ───────────────────────────────
+
+test('exact amount funds the claim', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 10)]);
+  assert.equal(result.outcome, 'funded');
+  assert.equal(result.payer, WALLET_A);
+});
+
+test('split transfers from the same wallet summing to exact funds the claim', () => {
+  const result = matchPayment(10, [
+    cand(WALLET_A, 4, { txHash: '0x1' }),
+    cand(WALLET_A, 6, { txHash: '0x2' }),
+  ]);
+  assert.equal(result.outcome, 'funded');
+  assert.equal(result.txHashes.join(','), '0x1,0x2');
+});
+
+test('transfers from different wallets do not combine', () => {
+  const result = matchPayment(10, [
+    cand(WALLET_A, 5),
+    cand(WALLET_B, 5),
+  ]);
+  assert.equal(result.outcome, 'unmatched');
+});
+
+// ─── Tolerance / near match ──────────────────────────────────────────
+
+test('within ±$0.01 tolerance funds the claim (over by a fraction)', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 10.005)]);
+  assert.equal(result.outcome, 'funded');
+});
+
+test('within ±$0.01 tolerance funds the claim (under by a fraction)', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 9.996)]);
+  assert.equal(result.outcome, 'funded');
+});
+
+test('exactly at tolerance boundary funds the claim', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 10.01)]);
+  assert.equal(result.outcome, 'funded');
+});
+
+// ─── Overpayment ─────────────────────────────────────────────────────
+
+test('overpay beyond tolerance is caught as overpayment, not silently dropped', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 11)]);
+  assert.equal(result.outcome, 'overpayment');
+  assert.equal(result.payer, WALLET_A);
+  assert.equal(result.overpayUsd, 1);
+});
+
+test('overpay from a larger amount is caught', () => {
+  const result = matchPayment(5, [cand(WALLET_A, 50)]);
+  assert.equal(result.outcome, 'overpayment');
+  assert.equal(result.overpayUsd, 45);
+});
+
+test('split transfers that overshoot are caught as overpayment', () => {
+  const result = matchPayment(10, [
+    cand(WALLET_A, 6, { txHash: '0x1' }),
+    cand(WALLET_A, 7, { txHash: '0x2' }),
+  ]);
+  assert.equal(result.outcome, 'overpayment');
+  assert.equal(result.overpayUsd, 3);
+});
+
+// ─── Underpayment ────────────────────────────────────────────────────
+
+test('underpay below tolerance is unmatched (partial, waiting for more)', () => {
+  const result = matchPayment(10, [cand(WALLET_A, 3)]);
+  assert.equal(result.outcome, 'unmatched');
+});
+
+// ─── Unmatched deposits surface for ledger ───────────────────────────
+
+test('all candidates returned for the ledger regardless of match outcome', () => {
+  const result = matchPayment(10, [
+    cand(WALLET_A, 10),
+    cand(WALLET_B, 7),
+  ]);
+  // Wallet A funds; wallet B is an unmatched deposit to be ledgered.
+  assert.equal(result.outcome, 'funded');
+  assert.equal(result.unmatchedDeposits.length, 1);
+  assert.equal(result.unmatchedDeposits[0].from, WALLET_B);
+});
+
+test('overpay still returns unmatched deposits from other wallets', () => {
+  const result = matchPayment(10, [
+    cand(WALLET_A, 11),
+    cand(WALLET_B, 5),
+  ]);
+  assert.equal(result.outcome, 'overpayment');
+  assert.equal(result.unmatchedDeposits.length, 1);
+  assert.equal(result.unmatchedDeposits[0].from, WALLET_B);
+});
+
+test('empty candidates is unmatched', () => {
+  const result = matchPayment(10, []);
+  assert.equal(result.outcome, 'unmatched');
+  assert.equal(result.unmatchedDeposits.length, 0);
+});

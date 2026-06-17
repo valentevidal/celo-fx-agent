@@ -35,9 +35,39 @@
     }
 
     header {
-      padding: 28px 0 22px;
+      padding: 22px 0 22px;
       border-bottom: 1px solid var(--line);
     }
+
+    .legal-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 24px;
+    }
+
+    .legal-topbar img {
+      height: 36px;
+      width: auto;
+      outline: 1px solid rgba(0, 0, 0, 0.1);
+      outline-offset: -1px;
+      border-radius: 3px;
+    }
+
+    .legal-back {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      border-radius: 8px;
+      transition: background-color 150ms, color 150ms;
+    }
+
+    .legal-back:hover { background: rgba(0,0,0,0.04); color: var(--ink); text-decoration: none; }
 
     .back {
       display: inline-flex;
@@ -119,10 +149,17 @@
 <body>
   <header>
     <div class="shell">
-      <a class="back" href="index.html">Back to Settley Send</a>
+      <div class="legal-topbar">
+        <a href="index.html" aria-label="Settley Send home"><img src="assets/settleysend-logo.svg" alt="Settley Send" /></a>
+        <a class="legal-back" href="index.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          Back to Settley Send
+        </a>
+      </div>
       <h1>Trust & safety</h1>
       <p class="lead">How we protect transfers, handle your details, show costs, manage risk, and help when something goes wrong.</p>
       <nav aria-label="Legal sections">
+        <a href="trust.html">How money is protected</a>
         <a href="#terms">Terms</a>
         <a href="#privacy">Privacy</a>
         <a href="#fees-fx">Fees & FX</a>

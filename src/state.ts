@@ -237,6 +237,41 @@ export async function markClaimFundedFromPending(
   return (data?.length ?? 0) > 0;
 }
 
+/**
+ * Revive an expired payment claim to 'funded' when a matching onchain
+ * payment arrives after its link expired. Same tx-hash guard as
+ * markClaimFundedFromPending so a payment can't fund two claims.
+ */
+export async function reviveExpiredToFunded(
+  code: string,
+  sourceChain: ChainId,
+  sourceToken: string,
+  sourceTxHash: string,
+  payoutDetails: Record<string, string> = {},
+): Promise<boolean> {
+  const hashes = sourceTxHash.split(',').map((h) => h.trim()).filter(Boolean);
+  for (const hash of hashes) {
+    const existing = await getClaimBySourceTxHash(hash);
+    if (existing && existing.code !== code) return false;
+  }
+
+  const { data, error } = await supabase()
+    .from('claims')
+    .update({
+      status: 'funded',
+      source_chain: sourceChain,
+      source_token: sourceToken,
+      source_tx_hash: sourceTxHash,
+      payout_details: Object.keys(payoutDetails).length ? payoutDetails : null,
+    })
+    .eq('code', code)
+    .in('status', ['expired'])
+    .select('code');
+
+  if (error) { console.error('reviveExpiredToFunded error:', error.message); return false; }
+  return (data?.length ?? 0) > 0;
+}
+
 export async function lockClaimForPayout(
   code: string,
   payoutMethod: PayoutMethod,
@@ -265,6 +300,47 @@ export async function getPendingClaims(): Promise<Claim[]> {
     .order('created_at', { ascending: true });
   if (error) { console.error('getPendingClaims error:', error.message); return []; }
   return (data || []).map(mapClaimRow);
+}
+
+/**
+ * Expired PAY- claims that have no linked transaction hash yet.
+ * These are candidates for revival: a late payment may still arrive.
+ * Limited to recent expiry (last 24h) to avoid scanning stale claims.
+ */
+export async function getExpiredUnmatchedClaims(): Promise<Claim[]> {
+  const sinceMs = Date.now() - 24 * 60 * 60 * 1000;
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .eq('status', 'expired')
+    .like('code', 'PAY-%')
+    .or('source_tx_hash.is.null,source_tx_hash.eq.')
+    .gte('created_at', new Date(sinceMs).toISOString())
+    .order('created_at', { ascending: true });
+  if (error) { console.error('getExpiredUnmatchedClaims error:', error.message); return []; }
+  return (data || []).map(mapClaimRow);
+}
+
+/**
+ * Find a recent PAY- claim whose recorded payer wallet matches the given
+ * address. Used by the reconciliation cron to link an unmatched deposit
+ * back to the sender who made it. Looks back 48h.
+ */
+export async function findClaimByPayerWallet(walletAddress: string): Promise<Claim | undefined> {
+  const sinceMs = Date.now() - 48 * 60 * 60 * 1000;
+  const { data, error } = await supabase()
+    .from('claims')
+    .select('*')
+    .like('code', 'PAY-%')
+    .in('status', ['pending', 'expired'])
+    .ilike('payout_details->>payer', `%${walletAddress.toLowerCase()}%`)
+    .gte('created_at', new Date(sinceMs).toISOString())
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) { console.error('findClaimByPayerWallet error:', error.message); return undefined; }
+  if (!data) return undefined;
+  return mapClaimRow(data);
 }
 
 export async function getAllClaims(): Promise<Claim[]> {
@@ -444,4 +520,94 @@ function saveSession(chatId: number, s: Session): void {
 
 export function deleteSession(chatId: number): void {
   db.prepare('DELETE FROM sessions WHERE chat_id = ?').run(chatId);
+}
+
+// ---------------------------------------------------------------------------
+// Scan cursors (Supabase) — replaces the file-based last_blocks.json.
+// Atomic UPSERT, no lost updates across concurrent scans.
+// ---------------------------------------------------------------------------
+
+export async function getScanCursor(chain: string): Promise<bigint> {
+  const { data, error } = await supabase()
+    .from('scan_cursors')
+    .select('last_block')
+    .eq('chain', chain)
+    .maybeSingle();
+  if (error) { console.error(`getScanCursor(${chain}) error:`, error.message); return 0n; }
+  if (!data?.last_block) return 0n;
+  return BigInt(data.last_block);
+}
+
+export async function setScanCursor(chain: string, lastBlock: bigint): Promise<void> {
+  const { error } = await supabase()
+    .from('scan_cursors')
+    .upsert({ chain, last_block: lastBlock.toString(), updated_at: new Date().toISOString() }, { onConflict: 'chain' });
+  if (error) console.error(`setScanCursor(${chain}) error:`, error.message);
+}
+
+// ---------------------------------------------------------------------------
+// Deposits ledger (Supabase) — every inbound escrow transfer, matched or not.
+// ---------------------------------------------------------------------------
+
+export interface DepositRow {
+  chain: string;
+  token: string;
+  amountRaw: string;
+  amountUsd: number;
+  fromAddress: string;
+  txHash: string;
+  logIndex: number | null;
+  detectedAt: number;
+}
+
+/**
+ * Record a batch of deposits idempotently. Uses onConflict to skip
+ * already-seen transfers (tx_hash + log_index unique for EVM;
+ * tx_hash + chain unique for Solana).
+ */
+export async function recordDeposits(rows: DepositRow[]): Promise<void> {
+  if (!rows.length) return;
+  const { error } = await supabase()
+    .from('deposits')
+    .upsert(rows, {
+      onConflict: 'tx_hash,log_index',
+      ignoreDuplicates: true,
+    });
+  if (error) console.error('recordDeposits error:', error.message);
+}
+
+/**
+ * Mark a deposit as matched to a claim (so it leaves the "orphaned" view).
+ */
+export async function matchDeposit(
+  txHash: string,
+  logIndex: number | null,
+  claimCode: string,
+): Promise<void> {
+  const query = supabase()
+    .from('deposits')
+    .update({ matched_claim_code: claimCode })
+    .eq('tx_hash', txHash);
+  if (logIndex === null) {
+    query.is('log_index', null);
+  } else {
+    query.eq('log_index', logIndex);
+  }
+  const { error } = await query;
+  if (error) console.error('matchDeposit error:', error.message);
+}
+
+/**
+ * Unmatched deposits — money in escrow with no linked claim.
+ * These are the admin's "orphaned funds" reconciliation view.
+ */
+export async function getUnmatchedDeposits(limit = 50): Promise<any[]> {
+  const { data, error } = await supabase()
+    .from('deposits')
+    .select('*')
+    .is('matched_claim_code', null)
+    .order('detected_at', { ascending: false })
+    .limit(limit);
+  if (error) { console.error('getUnmatchedDeposits error:', error.message); return []; }
+  return data || [];
 }

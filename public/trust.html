@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settley Send — How your money is protected</title>
+  <meta name="description" content="How Settley Send protects your transfer: onchain escrow, verified payments, payment-link expiry, and exact-amount matching.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --color-ink: #111111;
+      --color-muted: #6b6b6b;
+      --color-paper: #ffffff;
+      --color-accent: #0f6b4b;
+      --color-accent-dark: #084b35;
+      --color-accent-tint: #f2f8f5;
+      --color-line: rgba(0, 0, 0, 0.08);
+      --shadow-card: 0 0 0 1px rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.06), 0 20px 64px rgba(0,0,0,0.09);
+      --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --font-display: Georgia, "Times New Roman", serif;
+      --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; }
+
+    html, body {
+      background: var(--color-paper);
+      color: var(--color-ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.6;
+    }
+
+    a { color: var(--color-accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .shell {
+      width: min(840px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    /* ── Header ── */
+    .trust-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 0;
+    }
+
+    .trust-header img {
+      height: 36px;
+      width: auto;
+      outline: 1px solid rgba(0, 0, 0, 0.1);
+      outline-offset: -1px;
+      border-radius: 3px;
+    }
+
+    .back-link {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-muted);
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      border-radius: 8px;
+      transition-property: background-color, color;
+      transition-duration: 150ms;
+      transition-timing-function: var(--ease-out);
+    }
+
+    .back-link:hover { background: rgba(0,0,0,0.04); color: var(--color-ink); text-decoration: none; }
+
+    /* ── Hero ── */
+    .trust-hero {
+      padding: 28px 0 48px;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .trust-hero h1 {
+      font-family: var(--font-display);
+      font-size: clamp(40px, 6vw, 68px);
+      line-height: 0.98;
+      letter-spacing: 0;
+      text-wrap: balance;
+    }
+
+    .trust-hero p {
+      max-width: 620px;
+      margin: 18px 0 0;
+      color: var(--color-muted);
+      font-size: 18px;
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+
+    /* ── Protection cards ── */
+    main { padding: 48px 0 56px; }
+
+    .protect-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .protect-card {
+      padding: 26px;
+      border-radius: 14px;
+      background: var(--color-paper);
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      transition-property: box-shadow, transform;
+      transition-duration: 180ms;
+      transition-timing-function: var(--ease-out);
+    }
+
+    .protect-card:hover {
+      box-shadow: inset 0 0 0 1px var(--color-accent), 0 6px 20px rgba(15, 107, 75, 0.08);
+      transform: translateY(-2px);
+    }
+
+    .protect-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--color-accent-tint);
+      color: var(--color-accent);
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+    }
+
+    .protect-icon svg { width: 22px; height: 22px; }
+
+    .protect-card h2 {
+      font-size: 19px;
+      line-height: 1.2;
+      margin: 0 0 8px;
+    }
+
+    .protect-card p {
+      color: var(--color-muted);
+      font-size: 14.5px;
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+
+    .protect-card .proof {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: var(--color-accent);
+      background: var(--color-accent-tint);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-weight: 800;
+    }
+
+    /* ── Disclosure ── */
+    .disclosure {
+      margin-top: 40px;
+      padding: 20px 24px;
+      border-radius: 12px;
+      background: #fafaf8;
+      border: 1px solid var(--color-line);
+      color: var(--color-muted);
+      font-size: 13.5px;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+
+    .disclosure strong { color: var(--color-ink); }
+
+    .disclosure a { font-weight: 700; }
+
+    /* ── Footer ── */
+    .trust-footer {
+      padding: 28px 0;
+      border-top: 1px solid var(--color-line);
+      color: var(--color-muted);
+      font-size: 13px;
+    }
+
+    .trust-footer a { font-weight: 700; }
+
+    @media (max-width: 680px) {
+      .protect-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="trust-header">
+      <a href="index.html" aria-label="Settley Send home"><img src="assets/settleysend-logo.svg" alt="Settley Send" /></a>
+      <a class="back-link" href="index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Back to Settley Send
+      </a>
+    </header>
+
+    <section class="trust-hero">
+      <h1>How your money is protected.</h1>
+      <p>When you send with Settley, your money doesn't sit in someone's account. It sits on the blockchain until the person you're sending to claims it. Here's how that works.</p>
+    </section>
+
+    <main>
+      <div class="protect-grid">
+        <article class="protect-card">
+          <div class="protect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7v10c0 5.5 10 9 10 9s10-3.5 10-9V7l-10-5z"/></svg>
+          </div>
+          <h2>Held safely onchain until claimed</h2>
+          <p>Your payment goes to a settlement wallet and stays there until your recipient collects it. It isn't mixed with anyone else's money.</p>
+          <span class="proof">onchain escrow</span>
+        </article>
+
+        <article class="protect-card">
+          <div class="protect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <h2>Every payment is onchain-verified</h2>
+          <p>We confirm your payment by reading the blockchain directly. You and your recipient can both track it on a public explorer.</p>
+          <span class="proof">blockchain-verified</span>
+        </article>
+
+        <article class="protect-card">
+          <div class="protect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <h2>Payment links expire in 5 minutes</h2>
+          <p>Every payment link works for 5 minutes. After that it closes, and you make a new one in Telegram.</p>
+          <span class="proof">5:00 expiry</span>
+        </article>
+
+        <article class="protect-card">
+          <div class="protect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="20" y2="12"/><circle cx="20" cy="12" r="2" fill="currentColor"/><circle cx="4" cy="12" r="2" fill="currentColor"/></svg>
+          </div>
+          <h2>Exact-amount matching</h2>
+          <p>Only the exact amount shown confirms a payment. If you send less, it stays pending. If you send more, it goes to review instead of completing on its own.</p>
+          <span class="proof">exact match enforced</span>
+        </article>
+
+        <article class="protect-card">
+          <div class="protect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3"/></svg>
+          </div>
+          <h2>No double-claiming</h2>
+          <p>Each payment has its own transaction ID. We check it, so the same payment can't be used twice to claim money.</p>
+          <span class="proof">tx-hash tracked</span>
+        </article>
+
+        <article class="protect-card">
+          <div class="protect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+          </div>
+          <h2>The receiver chooses when to act</h2>
+          <p>Money only moves when your recipient claims it and picks how to receive. It doesn't go anywhere on its own.</p>
+          <span class="proof">receiver-initiated</span>
+        </article>
+      </div>
+
+      <div class="disclosure">
+        <strong>What this is, and isn't.</strong> These protections are built into the software. But stablecoins are digital assets, not bank deposits — they aren't government-insured, and blockchain transfers can't always be reversed. Bank payouts run through third-party partners. Read the full <a href="legal.html#risk">Risk Disclosure</a> and <a href="legal.html#licenses">Regulatory Status</a>.
+      </div>
+    </main>
+
+    <footer class="trust-footer">
+      Questions or something looks wrong? <a href="https://t.me/FxCeloBot?start=send">Reach support in Telegram</a> or read our full <a href="legal.html">Trust &amp; safety policies</a>.
+    </footer>
+  </div>
+</body>
+</html>

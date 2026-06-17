@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settley Send — Send funds. They choose how they’re paid.</title>
-  <meta name="description" content="Send funds to a person. They choose bank, airtime, card, or wallet when they claim.">
+  <meta name="description" content="Send stablecoins to anyone, anywhere. They choose how they're paid — bank or wallet — when they claim.">
   <script>
     if (
       window.location.hostname === 'admin.settleysend.com' &&
@@ -28,11 +28,13 @@
       --color-line: rgba(0, 0, 0, 0.08);
       --color-accent: #0f6b4b;
       --color-accent-dark: #084b35;
+      --color-accent-tint: #f2f8f5;
       --color-gold: #0f6b4b;
       --color-ngn: #0f6b4b;
       --color-warn: #a64623;
       --shadow-soft: 0 18px 60px rgba(0, 0, 0, 0.08);
       --shadow-tight: 0 8px 28px rgba(0, 0, 0, 0.06);
+      --shadow-demo: 0 24px 70px rgba(15, 60, 40, 0.10), 0 6px 20px rgba(0, 0, 0, 0.04);
       --font-display: Georgia, "Times New Roman", serif;
       --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
@@ -81,7 +83,7 @@
 
     @keyframes dot-blink {
       0%, 100% { opacity: 1; }
-      50%      { opacity: 0.3; }
+      50% { opacity: 0.3; }
     }
 
     @keyframes code-reveal {
@@ -123,6 +125,10 @@
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
       }
+      .flow-line.draw { stroke-dashoffset: 0 !important; }
+      .flow-node { opacity: 1 !important; }
+      .flow-node-pulse { display: none !important; }
+      .corridor-track { animation: none !important; }
     }
 
     .is-visible {
@@ -250,7 +256,7 @@
     }
 
     .button:active {
-      transform: translateY(0) scale(0.97);
+      transform: translateY(0) scale(0.96);
     }
 
     .button:focus-visible {
@@ -373,48 +379,6 @@
       gap: 6px;
     }
 
-    .flow-strip {
-      margin-top: 24px;
-      padding: 14px;
-      border-radius: 12px;
-      background: #f8f8f8;
-      border: 1px solid var(--color-line);
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    .flow-step {
-      font-size: 13px;
-      color: var(--color-muted);
-      line-height: 1.45;
-    }
-
-    .flow-step strong {
-      color: var(--color-ink);
-      display: block;
-      margin-bottom: 2px;
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    .hero-proof {
-      margin-top: 16px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      color: var(--color-muted);
-      font-size: 13px;
-      font-weight: 650;
-    }
-
-    .hero-proof strong {
-      color: var(--color-ink);
-      margin-right: 4px;
-      font-weight: 820;
-    }
-
     /* --- Transfer board (animated demo) --- */
 
     .transfer-board {
@@ -428,7 +392,9 @@
     .demo {
       padding: 22px;
       border-radius: 18px;
-      background: var(--color-panel);
+      background: var(--color-accent-tint);
+      border: 1px solid var(--color-line);
+      box-shadow: var(--shadow-demo);
       min-height: 420px;
       display: flex;
       flex-direction: column;
@@ -453,7 +419,9 @@
       font-size: 13px;
       font-weight: 800;
       white-space: nowrap;
-      transition: all 0.4s var(--ease-out);
+      transition-property: background-color, color;
+      transition-duration: 0.4s;
+      transition-timing-function: var(--ease-out);
     }
 
     .demo-role.sender {
@@ -554,7 +522,8 @@
     .send-recipient {
       padding: 14px 16px;
       border-radius: 12px;
-      background: #f5f5f5;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       display: flex;
       align-items: center;
       gap: 12px;
@@ -603,7 +572,7 @@
     }
 
     .send-btn:hover { background: var(--color-accent-dark); }
-    .send-btn:active { transform: scale(0.97); }
+    .send-btn:active { transform: scale(0.96); }
 
     .send-btn.sent {
       background: var(--color-accent);
@@ -634,7 +603,8 @@
     }
 
     .tg-msg.incoming {
-      background: #f0f0f0;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       border-bottom-left-radius: 4px;
       align-self: flex-start;
     }
@@ -823,15 +793,17 @@
     .delivery-opt {
       padding: 10px 14px;
       border-radius: 10px;
-      background: #f5f5f5;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       font-size: 13px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       cursor: pointer;
-      transition: all 0.2s var(--ease-out);
-      box-shadow: inset 0 0 0 1px var(--color-line);
+      transition-property: border-color, box-shadow, color, opacity;
+      transition-duration: 0.2s;
+      transition-timing-function: var(--ease-out);
       opacity: 0;
     }
 
@@ -841,12 +813,13 @@
     }
 
     .delivery-opt:hover {
-      box-shadow: inset 0 0 0 1.5px var(--color-accent);
+      border-color: var(--color-accent);
     }
 
     .delivery-opt.selected {
       background: rgba(15, 107, 75, 0.08);
-      box-shadow: inset 0 0 0 2px var(--color-accent);
+      border-color: var(--color-accent);
+      box-shadow: inset 0 0 0 1.5px var(--color-accent);
       color: var(--color-accent);
     }
 
@@ -863,18 +836,21 @@
     .entry-opt {
       padding: 10px 14px;
       border-radius: 10px;
-      background: #f5f5f5;
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
-      box-shadow: inset 0 0 0 1px var(--color-line);
-      transition: all 0.2s var(--ease-out);
+      transition-property: border-color, box-shadow, color, opacity;
+      transition-duration: 0.2s;
+      transition-timing-function: var(--ease-out);
       opacity: 0;
     }
 
     .entry-opt.selected {
       background: rgba(15, 107, 75, 0.08);
-      box-shadow: inset 0 0 0 2px var(--color-accent);
+      border-color: var(--color-accent);
+      box-shadow: inset 0 0 0 1.5px var(--color-accent);
       color: var(--color-accent);
     }
 
@@ -968,19 +944,22 @@
     .pick-option {
       padding: 14px;
       border-radius: 12px;
-      background: #f5f5f5;
-      box-shadow: inset 0 0 0 1px var(--color-line);
+      background: #ffffff;
+      border: 1px solid var(--color-line);
       cursor: pointer;
-      transition: all 0.3s var(--ease-out);
+      transition-property: border-color, box-shadow, transform;
+      transition-duration: 0.3s;
+      transition-timing-function: var(--ease-out);
     }
 
     .pick-option:hover {
-      box-shadow: inset 0 0 0 1.5px var(--color-accent);
+      border-color: var(--color-accent);
       transform: translateY(-2px);
     }
 
     .pick-option.selected {
       background: rgba(15, 107, 75, 0.08);
+      border-color: var(--color-accent);
       box-shadow: inset 0 0 0 2px var(--color-accent);
     }
 
@@ -1049,6 +1028,572 @@
       opacity: 1;
     }
 
+    /* --- Network / token credibility strip --- */
+
+    .net-strip {
+      border-top: 1px solid var(--color-line);
+      border-bottom: 1px solid var(--color-line);
+      padding: 20px 0;
+      background: #fcfcfc;
+    }
+
+    .net-strip-inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+    }
+
+    .net-strip-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-muted);
+      margin-right: 4px;
+    }
+
+    .net-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--color-ink);
+      letter-spacing: -0.01em;
+    }
+
+    .net-logo {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      display: block;
+    }
+
+    .net-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--color-line);
+    }
+
+    /* --- Corridor marquee --- */
+
+    .corridor-strip {
+      border-bottom: 1px solid var(--color-line);
+      background: var(--color-paper);
+      overflow: hidden;
+      padding: 16px 0;
+    }
+
+    .corridor-rail {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+      mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    }
+
+    .corridor-track {
+      display: inline-flex;
+      align-items: center;
+      gap: 22px;
+      white-space: nowrap;
+      will-change: transform;
+      animation: corridor-scroll 42s linear infinite;
+    }
+
+    .corridor-strip:hover .corridor-track {
+      animation-play-state: paused;
+    }
+
+    @keyframes corridor-scroll {
+      from { transform: translateX(0); }
+      to   { transform: translateX(-50%); }
+    }
+
+    .corridor-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-muted);
+    }
+
+    .corridor-item {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-ink);
+      letter-spacing: -0.01em;
+    }
+
+    .corridor-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--color-line);
+      flex-shrink: 0;
+    }
+
+    /* --- Money-flow route diagram --- */
+
+    .flow-diagram {
+      position: relative;
+      width: 100%;
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 14px 0 8px;
+    }
+
+    .flow-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+
+    .flow-line {
+      stroke: var(--color-line);
+      stroke-width: 2;
+      fill: none;
+      stroke-linecap: round;
+    }
+
+    .flow-line.draw {
+      stroke: var(--color-accent);
+      stroke-width: 2.5;
+      stroke-dasharray: 1400;
+      stroke-dashoffset: 1400;
+    }
+
+    .flow-diagram.in-view .flow-line.draw {
+      animation: flow-draw 1.6s var(--ease-out) forwards;
+    }
+
+    @keyframes flow-draw {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .flow-node {
+      opacity: 0;
+      transition: opacity 0.5s var(--ease-out);
+    }
+
+    .flow-diagram.in-view .flow-node {
+      opacity: 1;
+    }
+
+    .flow-diagram.in-view .flow-node:nth-child(2) { transition-delay: 0.2s; }
+    .flow-diagram.in-view .flow-node:nth-child(3) { transition-delay: 0.6s; }
+    .flow-diagram.in-view .flow-node:nth-child(4) { transition-delay: 1.0s; }
+    .flow-diagram.in-view .flow-node:nth-child(5) { transition-delay: 1.4s; }
+
+    .flow-node-circle {
+      fill: #ffffff;
+      stroke: var(--color-accent);
+      stroke-width: 2;
+    }
+
+    .flow-node-pulse {
+      fill: none;
+      stroke: var(--color-accent);
+      stroke-width: 2;
+      opacity: 0;
+      transform-origin: center;
+    }
+
+    .flow-diagram.in-view .flow-node-pulse.pulse-escrow {
+      animation: flow-pulse 2.4s var(--ease-out) 1.2s infinite;
+    }
+
+    @keyframes flow-pulse {
+      0%   { opacity: 0.5; r: 26; }
+      100% { opacity: 0; r: 40; }
+    }
+
+    .flow-node-label {
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 800;
+      fill: var(--color-ink);
+      text-anchor: middle;
+    }
+
+    .flow-node-sub {
+      font-family: var(--font-body);
+      font-size: 11px;
+      font-weight: 600;
+      fill: var(--color-muted);
+      text-anchor: middle;
+    }
+
+    .flow-tick {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      fill: var(--color-accent);
+    }
+
+    @media (max-width: 680px) {
+      .flow-diagram { display: none; }
+    }
+
+    /* --- Honest stat band --- */
+
+    .stat-band {
+      border-top: 1px solid var(--color-line);
+      border-bottom: 1px solid var(--color-line);
+      padding: 56px 0;
+      background: var(--color-accent-tint);
+    }
+
+    .stat-head {
+      text-align: center;
+      max-width: 640px;
+      margin: 0 auto 34px;
+    }
+
+    .stat-head h2 {
+      font-size: clamp(28px, 4vw, 44px);
+    }
+
+    .stat-head p {
+      margin: 12px 0 0;
+      color: var(--color-muted);
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .stat-cell {
+      text-align: center;
+      padding: 22px 14px;
+      border-radius: 14px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+    }
+
+    .stat-value {
+      font-family: var(--font-display);
+      font-size: clamp(32px, 4.5vw, 46px);
+      font-weight: 900;
+      line-height: 1;
+      color: var(--color-accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-value .unit {
+      font-size: 0.5em;
+      color: var(--color-muted);
+      font-weight: 700;
+      margin-left: 1px;
+    }
+
+    .stat-label {
+      margin-top: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-muted);
+      line-height: 1.4;
+    }
+
+    /* --- Send estimator --- */
+
+    .estimator {
+      padding: 72px 0;
+      border-top: 1px solid var(--color-line);
+    }
+
+    .estimator-card {
+      max-width: 640px;
+      margin: 36px auto 0;
+      padding: 28px;
+      border-radius: 18px;
+      background: var(--color-paper);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.06), 0 12px 40px rgba(0, 0, 0, 0.06);
+    }
+
+    .est-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .est-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .est-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-muted);
+    }
+
+    .est-input,
+    .est-select {
+      min-height: 48px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--color-line);
+      background: #fafaf8;
+      font-family: var(--font-body);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--color-ink);
+      font-variant-numeric: tabular-nums;
+      transition-property: border-color, box-shadow;
+      transition-duration: 150ms;
+      transition-timing-function: var(--ease-out);
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .est-input:focus,
+    .est-select:focus {
+      outline: none;
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 3px rgba(15, 107, 75, 0.14);
+    }
+
+    .est-result {
+      padding: 18px;
+      border-radius: 12px;
+      background: var(--color-accent-tint);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .est-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 14px;
+      color: var(--color-muted);
+    }
+
+    .est-line strong {
+      font-family: var(--font-body);
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      color: var(--color-ink);
+    }
+
+    .est-line.receive {
+      padding-top: 8px;
+      margin-top: 4px;
+      border-top: 1px solid rgba(15, 107, 75, 0.15);
+      font-size: 13px;
+    }
+
+    .est-line.receive strong {
+      font-size: 22px;
+      color: var(--color-accent);
+    }
+
+    .est-disclaimer {
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--color-muted);
+      text-align: center;
+      line-height: 1.45;
+      text-wrap: pretty;
+    }
+
+    @media (max-width: 680px) {
+      .est-row { grid-template-columns: 1fr; }
+    }
+
+    /* --- FAQ --- */
+
+    .faq-band {
+      padding: 72px 0;
+      border-top: 1px solid var(--color-line);
+      background: #fcfcfc;
+    }
+
+    .faq-grid {
+      max-width: 760px;
+      margin: 32px auto 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .faq-item {
+      background: var(--color-paper);
+      border-radius: 14px;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      overflow: hidden;
+    }
+
+    .faq-q {
+      width: 100%;
+      min-height: 44px;
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      text-align: left;
+      font-family: var(--font-body);
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--color-ink);
+      transition-property: background-color;
+      transition-duration: 150ms;
+      transition-timing-function: var(--ease-out);
+    }
+
+    .faq-q:hover { background: rgba(0, 0, 0, 0.02); }
+    .faq-q:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+
+    .faq-chev {
+      flex-shrink: 0;
+      color: var(--color-muted);
+      transition-property: transform;
+      transition-duration: 200ms;
+      transition-timing-function: var(--ease-out);
+    }
+
+    .faq-item.open .faq-chev { transform: rotate(180deg); }
+
+    .faq-a {
+      max-height: 0;
+      overflow: hidden;
+      transition-property: max-height;
+      transition-duration: 280ms;
+      transition-timing-function: var(--ease-out);
+    }
+
+    .faq-a-inner {
+      padding: 0 22px 18px;
+      color: var(--color-muted);
+      font-size: 15px;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+
+    @media (max-width: 680px) {
+      .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    /* --- Rail card icons --- */
+
+    .rail-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--color-accent-tint);
+      color: var(--color-accent);
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+    }
+
+    .rail-icon svg { width: 20px; height: 20px; }
+
+    /* --- Demo onchain proof --- */
+
+    .paid-proof {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--color-muted);
+      background: rgba(15, 107, 75, 0.06);
+      border: 1px solid var(--color-line);
+      border-radius: 8px;
+      padding: 8px 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .paid-proof-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      flex-shrink: 0;
+    }
+
+    /* --- How it works band --- */
+
+    .how-band {
+      padding: 80px 0;
+    }
+
+    .how-head {
+      max-width: 760px;
+      margin-bottom: 36px;
+    }
+
+    .how-head p {
+      margin: 14px 0 0;
+      color: var(--color-muted);
+      font-size: 17px;
+      line-height: 1.56;
+    }
+
+    .how-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .how-card {
+      padding: 26px;
+      border-radius: 14px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px var(--color-line);
+      transition: box-shadow var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+    }
+
+    .how-card:hover {
+      box-shadow: inset 0 0 0 1px var(--color-accent), 0 6px 20px rgba(15, 107, 75, 0.08);
+      transform: translateY(-2px);
+    }
+
+    .how-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--color-accent);
+      color: #fff;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 900;
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+    }
+
+    .how-card h3 {
+      margin: 0 0 8px;
+      font-size: 19px;
+      line-height: 1.2;
+    }
+
+    .how-card p {
+      margin: 0;
+      color: var(--color-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
     /* --- Sections --- */
 
     .band {
@@ -1091,7 +1636,7 @@
 
     .rails {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
     }
 
@@ -1152,14 +1697,6 @@
       transform: translateY(-2px);
     }
 
-    .rail-card:first-child {
-      grid-column: span 2;
-    }
-
-    .rail-card:last-child {
-      grid-column: span 2;
-    }
-
     .rail-badge {
       display: inline-flex;
       align-items: center;
@@ -1171,6 +1708,11 @@
       font-size: 12px;
       font-weight: 800;
       margin-bottom: 14px;
+    }
+
+    .rail-badge.soon {
+      background: rgba(0, 0, 0, 0.06);
+      color: var(--color-muted);
     }
 
     .rail-card h3 {
@@ -1187,12 +1729,30 @@
       line-height: 1.5;
     }
 
+    .rail-speed {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--color-accent-tint);
+      color: var(--color-accent);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .rail-speed.soon {
+      background: rgba(0, 0, 0, 0.05);
+      color: var(--color-muted);
+    }
+
     /* --- CTA --- */
 
     .cta-band {
       padding: 80px 0;
-      color: var(--color-panel);
-      background: var(--color-ink);
+      color: #ffffff;
+      background: var(--color-accent);
     }
 
     .cta-panel {
@@ -1208,15 +1768,15 @@
 
     .cta-panel p {
       max-width: 640px;
-      color: rgba(255, 255, 255, 0.68);
+      color: rgba(255, 255, 255, 0.85);
       font-size: 17px;
       line-height: 1.55;
     }
 
     .cta-panel .button.primary {
-      background: var(--color-panel);
-      color: var(--color-ink);
-      box-shadow: none;
+      background: #ffffff;
+      color: var(--color-accent-dark);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
     }
 
     .cta-panel .button.primary:hover {
@@ -1259,7 +1819,7 @@
 
     .footer-columns {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 18px;
     }
 
@@ -1275,17 +1835,35 @@
     .footer-col-links {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 4px;
     }
 
     .footer-col-links a {
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
       color: rgba(255, 255, 255, 0.72);
       font-weight: 650;
-      transition: color 180ms var(--ease-out);
+      padding: 0 6px;
+      margin: 0 -6px;
+      border-radius: 8px;
+      transition-property: background-color, color, transform;
+      transition-duration: 150ms;
+      transition-timing-function: var(--ease-out);
     }
 
     .footer-col-links a:hover {
+      background: rgba(255, 255, 255, 0.08);
       color: #ffffff;
+    }
+
+    .footer-col-links a:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    .footer-col-links a:active {
+      transform: scale(0.96);
     }
 
     .footer-bottom {
@@ -1345,19 +1923,16 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      .rail-card:first-child,
-      .rail-card:last-child {
-        grid-column: span 1;
-      }
-
-      .route-strip {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
       .trust-grid,
       .footer-columns {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+
+      .how-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .net-sep { display: none; }
     }
 
     @media (max-width: 680px) {
@@ -1429,13 +2004,9 @@
       }
 
       .trust-grid,
-      .footer-columns {
+      .footer-columns,
+      .how-grid {
         grid-template-columns: 1fr;
-      }
-
-      .rail-card:first-child,
-      .rail-card:last-child {
-        grid-column: span 1;
       }
 
       .band-rails {
@@ -1450,10 +2021,6 @@
         width: 100%;
       }
 
-      .flow-strip {
-        grid-template-columns: 1fr;
-      }
-
       .footer {
         padding-top: 42px;
       }
@@ -1465,6 +2032,39 @@
   </style>
 </head>
 <body>
+  <!-- Brand logo sprite (real marks in official colors) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <!-- Tether (USDT) — brand green #26A17B -->
+      <symbol id="logo-usdt" viewBox="0 0 24 24">
+        <path d="M12 0c6.627 0 12 5.373 12 12s-5.373 12-12 12S0 18.627 0 12 5.373 0 12 0z" fill="#26A17B"/>
+        <path fill="#fff" d="M16.94 10.07c0-.69-1.66-1.32-3.79-1.46V7.24h2.66V4.96H8.2v2.28h2.66v1.38C8.72 8.76 7.06 9.38 7.06 10.07s1.66 1.31 3.8 1.46v5.17h2.28v-5.17c2.13-.15 3.8-.77 3.8-1.46zm-3.8.78c-1.82-.1-3.06-.5-3.06-.95s1.24-.85 3.06-.95zm0-2.23c-.07 0-.34.02-.94.02-.51 0-.87-.02-.94-.02V6.62h1.88zm1.52 1.28c0 .45-1.24.85-3.06.95v-1.9c1.82.1 3.06.5 3.06.95z"/>
+      </symbol>
+      <!-- USD Coin (USDC) — official geometry, Circle Blue #2775CA -->
+      <symbol id="logo-usdc" viewBox="0 0 96 96">
+        <path d="M48 95C73.9574 95 95 73.9574 95 48C95 22.0426 73.9574 1 48 1C22.0426 1 1 22.0426 1 48C1 73.9574 22.0426 95 48 95Z" fill="#2775CA"/>
+        <path d="M56.4609 13.7778V19.8291C68.5341 23.4716 77.3759 34.6928 77.3759 47.9997C77.3759 61.3066 68.5341 72.5278 56.4609 76.1703V82.2216C71.8534 78.4616 83.2509 64.5672 83.2509 47.9997C83.2509 31.4322 71.8534 17.5378 56.4609 13.7778Z" fill="white"/>
+        <path d="M18.625 47.9997C18.625 34.6928 27.4669 23.4716 39.54 19.8291V13.7778C24.1475 17.5378 12.75 31.4322 12.75 47.9997C12.75 64.5672 24.1475 78.4616 39.54 82.2216V76.1703C27.4669 72.5572 18.625 61.3066 18.625 47.9997Z" fill="white"/>
+        <path d="M60.6319 54.5506C60.6319 42.5362 41.8025 47.4713 41.8025 40.8325C41.8025 38.4531 43.7119 36.9256 47.3544 36.9256C51.7019 36.9256 53.2 39.0406 53.67 41.89H59.6625C59.1279 36.5426 56.0588 33.1662 50.9382 32.1604V27.4375H45.0632V31.9918C39.4534 32.7062 35.9275 35.973 35.9275 40.8325C35.9275 52.9056 54.7863 48.3819 54.7863 54.9031C54.7863 57.3706 52.4069 59.0156 48.3825 59.0156C43.1244 59.0156 41.3913 56.695 40.745 53.4931H34.8994C35.2781 59.3502 38.8897 63.0159 45.0632 63.9307V68.5625H50.9382V63.9923C56.9633 63.2139 60.6319 59.7089 60.6319 54.5506Z" fill="white"/>
+      </symbol>
+      <!-- Celo — brand gold #FBCC5C with the Celo circle mark -->
+      <symbol id="logo-celo" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="12" fill="#FBCC5C"/>
+        <path d="M9 5.2C6.6 6.4 5 8.95 5 12c0 3.05 1.6 5.6 4 6.8v-2.3c-1.4-.95-2.3-2.6-2.3-4.5 0-1.9.9-3.55 2.3-4.5z" fill="#35D07F"/>
+        <path d="M15 5.2v2.3c1.4.95 2.3 2.6 2.3 4.5 0 1.9-.9 3.55-2.3 4.5v2.3c2.4-1.2 4-3.75 4-6.8 0-3.05-1.6-5.6-4-6.8z" fill="#35D07F"/>
+      </symbol>
+      <!-- Arbitrum — brand dark #2D374B badge with cyan A -->
+      <symbol id="logo-arbitrum" viewBox="0 0 24 24">
+        <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0z" fill="#2D374B"/>
+        <path d="M12 5.5l5 11.2h-2.1l-.9-2.2H10l-.9 2.2H7l5-11.2zm0 3.9l-1.3 3.1h2.6L12 9.4z" fill="#28A0F0"/>
+      </symbol>
+      <!-- Base — Coinbase Base, brand blue #0052FF -->
+      <symbol id="logo-base" viewBox="0 0 24 24">
+        <path d="M12 0c6.627 0 12 5.373 12 12s-5.373 12-12 12S0 18.627 0 12 5.373 0 12 0z" fill="#0052FF"/>
+        <path d="M12 16.5c-2.485 0-4.5-2.015-4.5-4.5S9.515 7.5 12 7.5c2.06 0 3.792 1.386 4.314 3.275h2.286C18.027 7.66 15.275 5.5 12 5.5c-3.866 0-7 3.134-7 7s3.134 7 7 7c3.275 0 6.027-2.16 6.6-5.275h-2.286C15.792 15.114 14.06 16.5 12 16.5z" fill="#fff"/>
+      </symbol>
+    </defs>
+  </svg>
   <main class="page">
     <header class="shell topbar">
       <a class="brand" href="#">
@@ -1472,7 +2072,7 @@
       </a>
       <div class="nav-right">
         <div class="nav-links" id="navMenu">
-          <a href="#trust" onclick="document.getElementById('navMenu').classList.remove('is-open')">How it works</a>
+          <a href="#how" onclick="document.getElementById('navMenu').classList.remove('is-open')">How it works</a>
           <a href="#rails" onclick="document.getElementById('navMenu').classList.remove('is-open')">Payout options</a>
           <a class="button secondary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
         </div>
@@ -1487,26 +2087,16 @@
           <span class="hero-headline-sub">They choose how they’re paid.</span>
         </h1>
         <p class="lead">
-          Send USDT or USDC in Telegram with a clear quote before payment. Recipients can claim to bank or wallet today, with airtime and card rails rolling out next.
+          Send money to anyone, anywhere. They get it in seconds, then choose how to receive it — their bank account or a crypto wallet.
         </p>
         <div class="hero-actions">
-          <a class="button primary" href="https://t.me/FxCeloBot?start=send">Start transfer in Telegram</a>
-          <a class="button secondary" href="#rails">Payout options</a>
+          <a class="button primary" href="https://t.me/FxCeloBot?start=send">I'm sending money</a>
+          <a class="button secondary" href="https://t.me/FxCeloBot?start=claim">I have a claim code</a>
         </div>
         <div class="hero-trust" aria-label="Trust markers">
           <span class="trust-pill">Live FX estimate before you pay</span>
           <span class="trust-pill">Payment link expires in 5 minutes</span>
-          <span class="trust-pill">Receiver chooses payout rail</span>
-        </div>
-        <div class="flow-strip" aria-label="How it works">
-          <div class="flow-step"><strong>Step 1</strong>Start in Telegram and confirm your quote.</div>
-          <div class="flow-step"><strong>Step 2</strong>Pay from your wallet on your preferred chain.</div>
-          <div class="flow-step"><strong>Step 3</strong>Share the claim code. Receiver picks payout.</div>
-        </div>
-        <div class="hero-proof" aria-label="Trust and proof">
-          <span><strong>Real-time:</strong> Onchain payment checks</span>
-          <span><strong>Control:</strong> 5-minute payment link expiry</span>
-          <span><strong>Support:</strong> Telegram-first guided flow</span>
+          <span class="trust-pill">They choose how they're paid</span>
         </div>
       </div>
 
@@ -1702,6 +2292,10 @@
                 <div class="paid-amount">$50 &rarr; ~78,500 NGN</div>
                 <div class="paid-detail">GTBank &middot; Adaeze Okafor &middot; ****6789</div>
                 <div class="paid-detail" style="margin-top: 4px;">Payout confirmed</div>
+                <div class="paid-proof">
+                  <span class="paid-proof-dot"></span>
+                  <span>0x4a2c&hellip;f91c &middot; verified onchain</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1711,24 +2305,198 @@
       </aside>
     </section>
 
+    <section class="net-strip">
+      <div class="shell net-strip-inner">
+        <span class="net-strip-label">Send and receive on</span>
+        <span class="net-item"><svg class="net-logo" role="img" aria-label="USDT"><use href="#logo-usdt"/></svg>USDT</span>
+        <span class="net-item"><svg class="net-logo" role="img" aria-label="USDC"><use href="#logo-usdc"/></svg>USDC</span>
+        <span class="net-sep"></span>
+        <span class="net-item"><svg class="net-logo" role="img" aria-label="Celo"><use href="#logo-celo"/></svg>Celo</span>
+        <span class="net-item"><svg class="net-logo" role="img" aria-label="Arbitrum"><use href="#logo-arbitrum"/></svg>Arbitrum</span>
+        <span class="net-item"><svg class="net-logo" role="img" aria-label="Base"><use href="#logo-base"/></svg>Base</span>
+      </div>
+    </section>
+
+    <section class="corridor-strip" aria-label="Supported corridors">
+      <div class="corridor-rail">
+        <div class="corridor-track">
+          <span class="corridor-label">Sending to</span>
+          <span class="corridor-item">🇳🇬 Nigeria · NGN</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇰🇪 Kenya · KES</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇬🇭 Ghana · GHS</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇿🇦 South Africa · ZAR</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇨🇮 West Africa · XOF</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇨🇴 Colombia · COP</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇧🇷 Brazil · BRL</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇪🇺 Eurozone · EUR</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇦🇺 Australia · AUD</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇨🇦 Canada · CAD</span>
+          <span class="corridor-dot"></span>
+          <span class="corridor-item">🇵🇭 Philippines · PHP</span>
+          <span class="corridor-dot"></span>
+          <!-- duplicate for seamless loop -->
+          <span class="corridor-label" aria-hidden="true">Sending to</span>
+          <span class="corridor-item" aria-hidden="true">🇳🇬 Nigeria · NGN</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇰🇪 Kenya · KES</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇬🇭 Ghana · GHS</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇿🇦 South Africa · ZAR</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇨🇮 West Africa · XOF</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇨🇴 Colombia · COP</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇧🇷 Brazil · BRL</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇪🇺 Eurozone · EUR</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇦🇺 Australia · AUD</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇨🇦 Canada · CAD</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+          <span class="corridor-item" aria-hidden="true">🇵🇭 Philippines · PHP</span>
+          <span class="corridor-dot" aria-hidden="true"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="estimator" id="estimator">
+      <div class="shell">
+        <div class="how-head" style="text-align:center;">
+          <h2>See what they’ll get.</h2>
+          <p>Pick an amount and a country. The fee is fixed. The rate is locked in Telegram before you pay.</p>
+        </div>
+        <div class="estimator-card">
+          <div class="est-row">
+            <div class="est-field">
+              <label class="est-label" for="estAmount">You send (USD)</label>
+              <input class="est-input" id="estAmount" type="number" inputmode="decimal" min="1" step="1" value="50" aria-label="Amount to send in USD" />
+            </div>
+            <div class="est-field">
+              <label class="est-label" for="estCorridor">They receive in</label>
+              <select class="est-select" id="estCorridor" aria-label="Destination country"></select>
+            </div>
+          </div>
+          <div class="est-result">
+            <div class="est-line"><span>You send</span><strong id="estSend">$50.00</strong></div>
+            <div class="est-line"><span>Settley fee</span><strong>&lt; $0.01</strong></div>
+            <div class="est-line"><span>Receiver pays</span><strong>$0.00</strong></div>
+            <div class="est-line receive"><span>They receive (illustrative)</span><strong id="estReceive">—</strong></div>
+          </div>
+          <p class="est-disclaimer">Estimate only — the exact rate is locked in Telegram before you pay. Bank payout depends on the country; wallet works everywhere.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="how-band" id="how">
+      <div class="shell">
+        <div class="how-head">
+          <h2>How your money moves.</h2>
+          <p>You pay from your wallet. They get it in seconds, then choose how to receive it.</p>
+        </div>
+
+        <div class="flow-diagram" id="flowDiagram" aria-label="How a transfer moves from sender to receiver">
+          <svg class="flow-svg" viewBox="0 0 920 200" role="img" aria-label="Transfer route diagram">
+            <!-- base connecting line -->
+            <path class="flow-line" d="M130 100 L790 100" />
+            <!-- animated accent line -->
+            <path class="flow-line draw" d="M130 100 L790 100" />
+
+            <!-- Node 1: Sender wallet -->
+            <g class="flow-node">
+              <circle class="flow-node-circle" cx="130" cy="100" r="26" />
+              <svg x="114" y="84" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0f6b4b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="20" height="14" rx="2"/>
+                <path d="M2 10h20"/>
+              </svg>
+              <text class="flow-node-label" x="130" y="155">Your wallet</text>
+              <text class="flow-node-sub" x="130" y="172">Celo · Arbitrum · Base</text>
+            </g>
+
+            <!-- Node 2: Escrow (held safely) -->
+            <g class="flow-node">
+              <circle class="flow-node-pulse pulse-escrow" cx="350" cy="100" r="26" />
+              <circle class="flow-node-circle" cx="350" cy="100" r="26" />
+              <svg x="334" y="84" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0f6b4b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="10" width="16" height="11" rx="2"/>
+                <path d="M8 10V7a4 4 0 018 0v3"/>
+              </svg>
+              <text class="flow-node-label" x="350" y="155">Held safely</text>
+              <text class="flow-node-sub" x="350" y="172">onchain until claimed</text>
+              <text class="flow-tick" x="350" y="62">✓ settled</text>
+            </g>
+
+            <!-- Node 3: Claim code -->
+            <g class="flow-node">
+              <circle class="flow-node-circle" cx="570" cy="100" r="26" />
+              <svg x="554" y="84" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0f6b4b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+              </svg>
+              <text class="flow-node-label" x="570" y="155">Claim code</text>
+              <text class="flow-node-sub" x="570" y="172">share with recipient</text>
+            </g>
+
+            <!-- Node 4: They pick payout -->
+            <g class="flow-node">
+              <circle class="flow-node-circle" cx="790" cy="100" r="26" />
+              <svg x="774" y="84" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0f6b4b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 6L9 17l-5-5"/>
+              </svg>
+              <text class="flow-node-label" x="790" y="155">They pick payout</text>
+              <text class="flow-node-sub" x="790" y="172">bank · wallet · more</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="how-grid">
+          <article class="how-card">
+            <div class="how-num">1</div>
+            <h3>Get your quote in Telegram</h3>
+            <p>Tell the bot what to send and where. You see the rate and what they'll get before you pay.</p>
+          </article>
+          <article class="how-card">
+            <div class="how-num">2</div>
+            <h3>Pay from your own wallet</h3>
+            <p>Open the link and send USDT or USDC on Celo, Arbitrum, or Base. The link expires after 5 minutes.</p>
+          </article>
+          <article class="how-card">
+            <div class="how-num">3</div>
+            <h3>Share the code, they choose</h3>
+            <p>Send them the claim code. They open it and pick how to receive — straight to their bank account or wallet.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="trust-band" id="trust">
       <div class="shell">
         <div class="trust-head">
-          <h2>Built for confidence at every step.</h2>
-          <p>Fast matters. Clarity matters more. Settley Send is built so users always know what happens next.</p>
+          <h2>See the price before you pay.</h2>
+          <p>You see the amount, the rate, and the fee before you send. Nothing changes after that.</p>
         </div>
         <div class="trust-grid">
           <article class="trust-card">
-            <h3>Transparent before payment</h3>
-            <p>See what you send, what they receive, and the rate before any payment is made.</p>
+            <h3>See the price first</h3>
+            <p>What you send, what they receive, and the rate — all shown before you pay.</p>
           </article>
           <article class="trust-card">
-            <h3>Explicit payment status</h3>
-            <p>From payment link to confirmation, every step is visible with clear wait and expiry states.</p>
+            <h3>Know where it is</h3>
+            <p>From payment link to confirmation, you can see every step.</p>
           </article>
           <article class="trust-card">
-            <h3>Honest rail availability</h3>
-            <p>Live rails are marked live. New rails are marked coming soon. No fake “all rails live” claims.</p>
+            <h3>What works, today</h3>
+            <p>Bank and wallet payouts are live now. Airtime and card are on the way.</p>
           </article>
         </div>
       </div>
@@ -1737,30 +2505,169 @@
     <section class="band band-rails" id="rails">
       <div class="shell">
         <div class="rails-head">
-          <h2>Payout rails, clearly marked.</h2>
-          <p>Choose what fits the recipient. What works now is marked live. What is next is marked coming soon.</p>
+          <h2>Choose how they receive it.</h2>
+          <p>What works today is marked live. What's next is marked coming soon.</p>
         </div>
         <div class="rails">
           <article class="rail-card">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 21h18"/><path d="M4 10c0-3 2-6 8-6s8 3 8 6"/><path d="M2 10h20"/><path d="M5 10v11"/><path d="M19 10v11"/>
+              </svg>
+            </div>
             <span class="rail-badge">Live now</span>
-            <h3>Local currency to any bank</h3>
-            <p>Live for supported NGN bank transfers via provider-confirmed payout.</p>
+            <h3>Paid to their bank account</h3>
+            <p>Money lands in their bank account, in local currency. Available in supported countries across Africa, Latin America, and more.</p>
+            <span class="rail-speed"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Minutes to hours · depends on country</span>
           </article>
           <article class="rail-card">
-            <span class="rail-badge">Coming soon</span>
-            <h3>Airtime and data</h3>
-            <p>Airtime and data rail in active rollout.</p>
-          </article>
-          <article class="rail-card">
-            <span class="rail-badge">Coming soon</span>
-            <h3>Virtual Visa card</h3>
-            <p>Virtual card payout rail in active rollout.</p>
-          </article>
-          <article class="rail-card">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><circle cx="17" cy="15" r="1" fill="currentColor"/>
+              </svg>
+            </div>
             <span class="rail-badge">Live now</span>
-            <h3>Send to a wallet</h3>
-            <p>Onchain wallet payout is live for supported EVM flows.</p>
+            <h3>Sent to their wallet</h3>
+            <p>They receive USDT or USDC to any crypto wallet, anywhere, in seconds.</p>
+            <span class="rail-speed"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Seconds · anywhere</span>
           </article>
+          <article class="rail-card">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 20h2a2 2 0 002-2V9a2 2 0 00-2-2H2z"/><path d="M22 20h-2a2 2 0 01-2-2V9a2 2 0 012-2h2z"/><path d="M5 11a14 14 0 0114 0"/>
+              </svg>
+            </div>
+            <span class="rail-badge soon">Coming soon</span>
+            <h3>Airtime top-up</h3>
+            <p>Phone credit and data, sent straight to their number. Coming soon.</p>
+            <span class="rail-speed soon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Coming soon</span>
+          </article>
+          <article class="rail-card">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>
+              </svg>
+            </div>
+            <span class="rail-badge soon">Coming soon</span>
+            <h3>Virtual card</h3>
+            <p>A virtual Visa they can spend online, anywhere cards are accepted. Coming soon.</p>
+            <span class="rail-speed soon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Coming soon</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="stat-band">
+      <div class="shell">
+        <div class="stat-head">
+          <h2>What a transfer looks like.</h2>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-cell">
+            <div class="stat-value"><span class="stat-count" data-target="2">0</span><span class="unit">s</span></div>
+            <div class="stat-label">To reach their wallet</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-value">&lt;<span class="unit" style="font-size:0.62em;color:var(--color-accent)">$</span><span class="stat-count" data-target="0.01" data-decimals="2">0.00</span></div>
+            <div class="stat-label">Fee per send</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-value"><span class="stat-count" data-target="5">0</span><span class="unit">min</span></div>
+            <div class="stat-label">To pay once you start</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq-band" id="faq">
+      <div class="shell">
+        <div class="how-head" style="text-align:center;">
+          <h2>Questions, answered.</h2>
+        </div>
+        <div class="faq-grid">
+          <div class="faq-item">
+            <button class="faq-q" aria-expanded="false">Do I need a crypto wallet to send?
+              <svg class="faq-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="faq-a"><div class="faq-a-inner">Yes, for now. You pay with USDT or USDC from a wallet on Celo, Arbitrum, or Base. Paying straight from a bank account is coming soon.</div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" aria-expanded="false">Does my recipient need crypto?
+              <svg class="faq-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="faq-a"><div class="faq-a-inner">No. When they claim, they choose how to receive — their bank account or a crypto wallet. They don't need to set anything up first.</div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" aria-expanded="false">What happens if they don’t claim?
+              <svg class="faq-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="faq-a"><div class="faq-a-inner">Your money stays onchain until they claim it. No one else holds it. If something goes wrong, come back to Telegram to sort it out.</div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" aria-expanded="false">Can I cancel a transfer?
+              <svg class="faq-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="faq-a"><div class="faq-a-inner">Yes, until they've been paid out. Come back to Telegram to pause or fix a transfer. Once they're paid, it's done.</div></div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" aria-expanded="false">What if I send the wrong amount?
+              <svg class="faq-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="faq-a"><div class="faq-a-inner">Only the exact amount confirms a payment — anything else stays pending. If you overpay or use the wrong network, come back to Telegram and we'll help sort it.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="trust-band" id="legitimacy">
+      <div class="shell">
+        <div class="trust-head">
+          <h2>The boring, important stuff.</h2>
+          <p>Policies and controls that matter when you're moving money. Each one links to the full detail.</p>
+        </div>
+        <div class="trust-grid">
+          <a class="trust-card" href="legal.html#aml-cft" style="text-decoration:none;color:inherit;transition-property:box-shadow,transform;transition-duration:180ms;transition-timing-function:var(--ease-out);">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>AML &amp; sanctions screening</h3>
+            <p>We check users, wallets, and transactions to stop fraud and blocked activity. <span style="color:var(--color-accent);font-weight:800;">Read more →</span></p>
+          </a>
+          <a class="trust-card" href="legal.html#kyc-cdd" style="text-decoration:none;color:inherit;transition-property:box-shadow,transform;transition-duration:180ms;transition-timing-function:var(--ease-out);">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </div>
+            <h3>KYC &amp; onboarding</h3>
+            <p>We verify identity and source of funds where the amount or country calls for it. <span style="color:var(--color-accent);font-weight:800;">Read more →</span></p>
+          </a>
+          <a class="trust-card" href="legal.html#licenses" style="text-decoration:none;color:inherit;transition-property:box-shadow,transform;transition-duration:180ms;transition-timing-function:var(--ease-out);">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+            </div>
+            <h3>Regulatory status</h3>
+            <p>Bank payouts run through licensed partners. We're clear about what we hold and what we don't. <span style="color:var(--color-accent);font-weight:800;">Read more →</span></p>
+          </a>
+          <a class="trust-card" href="legal.html#fees-fx" style="text-decoration:none;color:inherit;transition-property:box-shadow,transform;transition-duration:180ms;transition-timing-function:var(--ease-out);">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+            </div>
+            <h3>Fees &amp; FX</h3>
+            <p>The fee is under a cent. The rate is shown before you pay. <span style="color:var(--color-accent);font-weight:800;">Read more →</span></p>
+          </a>
+          <a class="trust-card" href="legal.html#complaints" style="text-decoration:none;color:inherit;transition-property:box-shadow,transform;transition-duration:180ms;transition-timing-function:var(--ease-out);">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
+            </div>
+            <h3>Complaints &amp; errors</h3>
+            <p>Something wrong? Tell us in Telegram. We log it, investigate, and get back to you. <span style="color:var(--color-accent);font-weight:800;">Read more →</span></p>
+          </a>
+          <a class="trust-card" href="trust.html" style="text-decoration:none;color:inherit;transition-property:box-shadow,transform;transition-duration:180ms;transition-timing-function:var(--ease-out);">
+            <div class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+            </div>
+            <h3>How your money is protected</h3>
+            <p>Your money sits onchain until they claim it — no one else holds it. <span style="color:var(--color-accent);font-weight:800;">See how →</span></p>
+          </a>
         </div>
       </div>
     </section>
@@ -1769,7 +2676,7 @@
       <div class="shell cta-panel">
         <div>
           <h2>Send without the back-and-forth.</h2>
-          <p>Typical transfer range is $1 to $2,000 per send.</p>
+          <p>Send $1 to $2,000. See the fee and the rate before you pay.</p>
         </div>
         <a class="button primary" href="https://t.me/FxCeloBot?start=send">Send with Settley</a>
       </div>
@@ -1787,18 +2694,28 @@
           <p class="footer-col-title">Product</p>
           <nav class="footer-col-links" aria-label="Product links">
             <a href="https://t.me/FxCeloBot?start=send">Start transfer</a>
-            <a href="#trust">How it works</a>
+            <a href="#how">How it works</a>
             <a href="#rails">Payout rails</a>
+            <a href="#faq">FAQ</a>
           </nav>
         </div>
         <div>
-          <p class="footer-col-title">Policy & support</p>
-          <nav class="footer-col-links" aria-label="Policy links">
+          <p class="footer-col-title">Trust &amp; legal</p>
+          <nav class="footer-col-links" aria-label="Trust and legal links">
+            <a href="trust.html">How your money is protected</a>
             <a href="legal.html#fees-fx">Fees &amp; FX</a>
             <a href="legal.html#terms">Terms</a>
             <a href="legal.html#privacy">Privacy</a>
-            <a href="legal.html#aml-cft">Risk controls</a>
-            <a href="legal.html#support">Support</a>
+            <a href="legal.html#aml-cft">AML &amp; sanctions</a>
+            <a href="legal.html#licenses">Regulatory status</a>
+          </nav>
+        </div>
+        <div>
+          <p class="footer-col-title">Support</p>
+          <nav class="footer-col-links" aria-label="Support links">
+            <a href="https://t.me/FxCeloBot?start=claim">Claim a code</a>
+            <a href="legal.html#complaints">Report an issue</a>
+            <a href="https://t.me/FxCeloBot?start=send">Get help in Telegram</a>
           </nav>
         </div>
       </div>
@@ -2072,4 +2989,181 @@
 
     const railsGrid = document.querySelector('.rails');
     if (railsGrid) railObserver.observe(railsGrid);
+
+    // Stagger how-it-works cards on scroll
+    const howObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const cards = entry.target.querySelectorAll('.how-card');
+          cards.forEach((card, i) => {
+            card.style.opacity = '0';
+            card.style.transform = 'translateY(16px)';
+            card.style.transition = 'opacity 0.5s cubic-bezier(0.2, 0, 0, 1) ' + (i * 0.1) + 's, transform 0.5s cubic-bezier(0.2, 0, 0, 1) ' + (i * 0.1) + 's';
+            requestAnimationFrame(() => {
+              card.style.opacity = '1';
+              card.style.transform = 'translateY(0)';
+            });
+          });
+          howObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15 });
+
+    const howGrid = document.querySelector('.how-grid');
+    if (howGrid) howObserver.observe(howGrid);
+
+    // --- Money-flow route diagram: trigger draw on scroll ---
+    const flowDiagram = document.getElementById('flowDiagram');
+    if (flowDiagram) {
+      const flowObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in-view');
+            flowObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.3 });
+      flowObserver.observe(flowDiagram);
+    }
+
+    // --- Honest stat band: count-up on scroll ---
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function animateCount(el) {
+      const target = parseFloat(el.dataset.target);
+      const decimals = parseInt(el.dataset.decimals || '0', 10);
+      const suffix = el.dataset.suffix || '';
+      if (reduceMotion) {
+        el.textContent = target.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + suffix;
+        return;
+      }
+      const duration = 1200;
+      const start = performance.now();
+      function tick(now) {
+        const p = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const val = target * eased;
+        el.textContent = val.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + suffix;
+        if (p < 1) requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    const statObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.querySelectorAll('.stat-count').forEach(animateCount);
+          statObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.4 });
+
+    const statBand = document.querySelector('.stat-band');
+    if (statBand) statObserver.observe(statBand);
+
+    // Reduced-motion: skip the draw animation, show the line immediately
+    if (reduceMotion && flowDiagram) {
+      flowDiagram.classList.add('in-view');
+    }
+
+    // --- Send estimator: live rates via /api/rates, static fallback embedded ---
+    const FALLBACK_RATES = {
+      AUD: { country: 'Australia', rate: 1.42 },
+      BRL: { country: 'Brazil', rate: 5.08 },
+      CAD: { country: 'Canada', rate: 1.4 },
+      COP: { country: 'Colombia', rate: 3500 },
+      EUR: { country: 'Eurozone', rate: 0.86 },
+      GHS: { country: 'Ghana', rate: 11.1 },
+      KES: { country: 'Kenya', rate: 129 },
+      NGN: { country: 'Nigeria', rate: 1360 },
+      PHP: { country: 'Philippines', rate: 60.8 },
+      XOF: { country: 'West Africa (CFA)', rate: 566 },
+      ZAR: { country: 'South Africa', rate: 16.2 },
+    };
+
+    const estAmount = document.getElementById('estAmount');
+    const estCorridor = document.getElementById('estCorridor');
+    const estSend = document.getElementById('estSend');
+    const estReceive = document.getElementById('estReceive');
+    let RATES = FALLBACK_RATES;
+
+    function populateCorridors() {
+      estCorridor.innerHTML = Object.keys(RATES).map((code) => {
+        const c = RATES[code];
+        return '<option value="' + code + '">' + c.country + ' · ' + code + '</option>';
+      }).join('');
+    }
+
+    function renderEstimate() {
+      var amount = Math.max(0, parseFloat(estAmount.value) || 0);
+      var code = estCorridor.value || 'NGN';
+      var rate = RATES[code] ? RATES[code].rate : 0;
+      estSend.textContent = '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (amount > 0 && rate > 0) {
+        var received = amount * rate;
+        estReceive.textContent = '~' + Math.round(received).toLocaleString('en-US') + ' ' + code;
+      } else {
+        estReceive.textContent = '—';
+      }
+    }
+
+    // Populate corridors and render immediately from the embedded
+    // fallback rates so the estimate shows on load without waiting
+    // for the network. Live rates update it if they arrive.
+    populateCorridors();
+    estCorridor.value = 'NGN';
+    renderEstimate();
+
+    function estApiBase() {
+      var host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
+      if (host.endsWith('pages.dev') || host.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
+      return window.location.origin;
+    }
+
+    var ratesController = new AbortController();
+    var ratesTimeout = setTimeout(function () { ratesController.abort(); }, 3000);
+    fetch(estApiBase() + '/api/rates', { signal: ratesController.signal })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('rates http ' + r.status)); })
+      .then(function (data) {
+        clearTimeout(ratesTimeout);
+        if (data && Array.isArray(data.rates) && data.rates.length) {
+          var live = {};
+          data.rates.forEach(function (r) {
+            if (r.code && Number.isFinite(r.rate) && r.rate > 0) {
+              live[r.code] = { country: r.country || r.code, rate: r.rate };
+            }
+          });
+          if (Object.keys(live).length) {
+            RATES = live;
+            var prev = estCorridor.value || 'NGN';
+            populateCorridors();
+            estCorridor.value = Object.keys(RATES).indexOf(prev) !== -1 ? prev : Object.keys(RATES)[0];
+          }
+        }
+        renderEstimate();
+      })
+      .catch(function () { clearTimeout(ratesTimeout); renderEstimate(); });
+
+    estAmount.addEventListener('input', renderEstimate);
+    estCorridor.addEventListener('change', renderEstimate);
+
+    // --- FAQ accordion ---
+    document.querySelectorAll('.faq-q').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var item = btn.parentElement;
+        var answer = item.querySelector('.faq-a');
+        var isOpen = item.classList.contains('open');
+        document.querySelectorAll('.faq-item').forEach(function (i) {
+          i.classList.remove('open');
+          i.querySelector('.faq-a').style.maxHeight = '0';
+          i.querySelector('.faq-q').setAttribute('aria-expanded', 'false');
+        });
+        if (!isOpen) {
+          item.classList.add('open');
+          answer.style.maxHeight = answer.scrollHeight + 'px';
+          btn.setAttribute('aria-expanded', 'true');
+        }
+      });
+    });
   </script>
