@@ -75,10 +75,10 @@ test('send entrypoints collect transfer details before sender display name', () 
   );
 
   assert.match(roleSendBlock, /s\.stage = 'idle';/);
-  assert.match(roleSendBlock, /transferDetailsReply/);
+  assert.match(roleSendBlock, /showTransferForm/);
   assert.doesNotMatch(roleSendBlock, /awaiting_sender_name/);
   assert.match(textSendBlock, /next\.stage = 'idle';/);
-  assert.match(textSendBlock, /transferDetailsReply/);
+  assert.match(textSendBlock, /transferDetailsReply|showTransferForm/);
   assert.doesNotMatch(textSendBlock, /awaiting_sender_name/);
 });
 

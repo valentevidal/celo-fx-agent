@@ -398,7 +398,9 @@ export type Stage =
   | 'awaiting_recipient_claim'
   | 'awaiting_payout_details'
   | 'awaiting_bank_confirmation'
-  | 'awaiting_resend_email';
+  | 'awaiting_resend_email'
+  | 'awaiting_form_amount'
+  | 'awaiting_form_recipient';
 
 export interface Session {
   stage: Stage;
