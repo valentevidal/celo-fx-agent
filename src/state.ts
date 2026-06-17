@@ -569,9 +569,20 @@ export interface DepositRow {
  */
 export async function recordDeposits(rows: DepositRow[]): Promise<void> {
   if (!rows.length) return;
+  // Map camelCase to snake_case for DB
+  const dbRows = rows.map(r => ({
+    chain: r.chain,
+    token: r.token,
+    amount_raw: r.amountRaw,
+    amount_usd: r.amountUsd,
+    from_address: r.fromAddress,
+    tx_hash: r.txHash,
+    log_index: r.logIndex,
+    detected_at: r.detectedAt,
+  }));
   const { error } = await supabase()
     .from('deposits')
-    .upsert(rows, {
+    .upsert(dbRows, {
       onConflict: 'tx_hash,log_index',
       ignoreDuplicates: true,
     });
