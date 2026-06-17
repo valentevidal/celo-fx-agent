@@ -3090,129 +3090,71 @@
     function populateCorridors() {
       estCorridor.innerHTML = Object.keys(RATES).map((code) => {
         const c = RATES[code];
-        return `<option value="${code}">${c.country} · ${code}</option>`;
+        return '<option value="' + code + '">' + c.country + ' · ' + code + '</option>';
       }).join('');
     }
 
     function renderEstimate() {
-      const amount = Math.max(0, parseFloat(estAmount.value) || 0);
-      const code = estCorridor.value;
-      const rate = RATES[code] ? RATES[code].rate : 0;
-      estSend.textContent = '
-
-    populateCorridors();
-
-    // Resolve API base the same way pay.html does
-    function estApiBase() {
-      const host = window.location.hostname;
-      if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
-      if (host.endsWith('pages.dev') || host.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
-      return window.location.origin;
-    }
-
-    // Try live rates, fall back to embedded static table
-    const ratesController = new AbortController();
-    const ratesTimeout = setTimeout(() => ratesController.abort(), 3000);
-    fetch(estApiBase() + '/api/rates', { signal: ratesController.signal })
-      .then((r) => r.ok ? r.json() : Promise.reject(new Error('rates http ' + r.status)))
-      .then((data) => {
-        clearTimeout(ratesTimeout);
-        if (data && Array.isArray(data.rates) && data.rates.length) {
-          const live = {};
-          data.rates.forEach((r) => {
-            if (r.code && Number.isFinite(r.rate) && r.rate > 0) {
-              live[r.code] = { country: r.country || r.code, rate: r.rate };
-            }
-          });
-          if (Object.keys(live).length) {
-            RATES = live;
-            const prev = estCorridor.value || 'NGN';
-            populateCorridors();
-            estCorridor.value = Object.keys(RATES).includes(prev) ? prev : Object.keys(RATES)[0];
-          }
-        }
-        renderEstimate();
-      })
-      .catch(() => { clearTimeout(ratesTimeout); renderEstimate(); });
-
-    estAmount.addEventListener('input', renderEstimate);
-    estCorridor.addEventListener('change', renderEstimate);
-
-    // --- FAQ accordion ---
-    document.querySelectorAll('.faq-q').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const item = btn.parentElement;
-        const answer = item.querySelector('.faq-a');
-        const isOpen = item.classList.contains('open');
-        // close all, then open the clicked one
-        document.querySelectorAll('.faq-item').forEach((i) => {
-          i.classList.remove('open');
-          i.querySelector('.faq-a').style.maxHeight = '0';
-          i.querySelector('.faq-q').setAttribute('aria-expanded', 'false');
-        });
-        if (!isOpen) {
-          item.classList.add('open');
-          answer.style.maxHeight = answer.scrollHeight + 'px';
-          btn.setAttribute('aria-expanded', 'true');
-        }
-      });
-    });
-  </script>
- + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var amount = Math.max(0, parseFloat(estAmount.value) || 0);
+      var code = estCorridor.value || 'NGN';
+      var rate = RATES[code] ? RATES[code].rate : 0;
+      estSend.textContent = '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (amount > 0 && rate > 0) {
-        const received = amount * rate;
+        var received = amount * rate;
         estReceive.textContent = '~' + Math.round(received).toLocaleString('en-US') + ' ' + code;
       } else {
         estReceive.textContent = '—';
       }
     }
 
+    // Populate corridors and render immediately from the embedded
+    // fallback rates so the estimate shows on load without waiting
+    // for the network. Live rates update it if they arrive.
     populateCorridors();
+    estCorridor.value = 'NGN';
+    renderEstimate();
 
-    // Resolve API base the same way pay.html does
     function estApiBase() {
-      const host = window.location.hostname;
+      var host = window.location.hostname;
       if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
       if (host.endsWith('pages.dev') || host.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
       return window.location.origin;
     }
 
-    // Try live rates, fall back to embedded static table
-    const ratesController = new AbortController();
-    const ratesTimeout = setTimeout(() => ratesController.abort(), 3000);
+    var ratesController = new AbortController();
+    var ratesTimeout = setTimeout(function () { ratesController.abort(); }, 3000);
     fetch(estApiBase() + '/api/rates', { signal: ratesController.signal })
-      .then((r) => r.ok ? r.json() : Promise.reject(new Error('rates http ' + r.status)))
-      .then((data) => {
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('rates http ' + r.status)); })
+      .then(function (data) {
         clearTimeout(ratesTimeout);
         if (data && Array.isArray(data.rates) && data.rates.length) {
-          const live = {};
-          data.rates.forEach((r) => {
+          var live = {};
+          data.rates.forEach(function (r) {
             if (r.code && Number.isFinite(r.rate) && r.rate > 0) {
               live[r.code] = { country: r.country || r.code, rate: r.rate };
             }
           });
           if (Object.keys(live).length) {
             RATES = live;
-            const prev = estCorridor.value || 'NGN';
+            var prev = estCorridor.value || 'NGN';
             populateCorridors();
-            estCorridor.value = Object.keys(RATES).includes(prev) ? prev : Object.keys(RATES)[0];
+            estCorridor.value = Object.keys(RATES).indexOf(prev) !== -1 ? prev : Object.keys(RATES)[0];
           }
         }
         renderEstimate();
       })
-      .catch(() => { clearTimeout(ratesTimeout); renderEstimate(); });
+      .catch(function () { clearTimeout(ratesTimeout); renderEstimate(); });
 
     estAmount.addEventListener('input', renderEstimate);
     estCorridor.addEventListener('change', renderEstimate);
 
     // --- FAQ accordion ---
-    document.querySelectorAll('.faq-q').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const item = btn.parentElement;
-        const answer = item.querySelector('.faq-a');
-        const isOpen = item.classList.contains('open');
-        // close all, then open the clicked one
-        document.querySelectorAll('.faq-item').forEach((i) => {
+    document.querySelectorAll('.faq-q').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var item = btn.parentElement;
+        var answer = item.querySelector('.faq-a');
+        var isOpen = item.classList.contains('open');
+        document.querySelectorAll('.faq-item').forEach(function (i) {
           i.classList.remove('open');
           i.querySelector('.faq-a').style.maxHeight = '0';
           i.querySelector('.faq-q').setAttribute('aria-expanded', 'false');
