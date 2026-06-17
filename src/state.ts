@@ -315,7 +315,7 @@ export async function getExpiredUnmatchedClaims(): Promise<Claim[]> {
     .eq('status', 'expired')
     .like('code', 'PAY-%')
     .or('source_tx_hash.is.null,source_tx_hash.eq.')
-    .gte('created_at', new Date(sinceMs).toISOString())
+    .gte('created_at', sinceMs)
     .order('created_at', { ascending: true });
   if (error) { console.error('getExpiredUnmatchedClaims error:', error.message); return []; }
   return (data || []).map(mapClaimRow);
