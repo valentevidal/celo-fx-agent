@@ -1313,6 +1313,7 @@ bot.on('text', async (ctx) => {
     if (claim) await updateClaimStatus(claimCode, 'delivering');
     // Return to delivery menu so user can also copy link or send another email
     s.stage = 'awaiting_delivery_choice';
+    await saveSession(ctx.chat!.id, s);
     return;
   }
 
@@ -1322,6 +1323,7 @@ bot.on('text', async (ctx) => {
     if (!claim) {
       ctx.reply('Session expired. Please start over with /claim <CODE>.');
       s.stage = 'idle';
+      await saveSession(ctx.chat!.id, s);
       return;
     }
 
@@ -1331,6 +1333,7 @@ bot.on('text', async (ctx) => {
       ctx.reply("❌ This claim has expired. Please ask the sender to generate a new one.");
       s.stage = 'idle';
       s.pendingClaimCode = undefined;
+      await saveSession(ctx.chat!.id, s);
       return;
     }
 
@@ -1430,6 +1433,7 @@ bot.on('text', async (ctx) => {
         accountName: resolvedName || (parsedDetails as ParsedBankDetails).accountName || '',
       };
       s.stage = 'awaiting_bank_confirmation';
+      await saveSession(ctx.chat!.id, s);
 
       const lastFour = (parsedDetails as ParsedBankDetails).accountNumber.slice(-4);
       if (resolvedName) {
@@ -1474,6 +1478,7 @@ bot.on('text', async (ctx) => {
         s.stage = 'idle';
         s.pendingClaimCode = undefined;
         s.payoutMethod = undefined;
+        await saveSession(ctx.chat!.id, s);
         return;
       }
       try {
@@ -1495,6 +1500,7 @@ bot.on('text', async (ctx) => {
           s.stage = 'idle';
           s.pendingClaimCode = undefined;
           s.payoutMethod = undefined;
+          await saveSession(ctx.chat!.id, s);
 
           ctx.reply(
             `✅ **Paid onchain.**\n\n` +
@@ -1521,6 +1527,7 @@ bot.on('text', async (ctx) => {
         s.stage = 'idle';
         s.pendingClaimCode = undefined;
         s.payoutMethod = undefined;
+        await saveSession(ctx.chat!.id, s);
 
         const txUrl = txExplorerUrl(payout.chain, payout.txHash);
         ctx.reply(
@@ -1580,6 +1587,7 @@ bot.on('text', async (ctx) => {
       s.pendingIntentData = preSenderDraft;
     }
     s.stage = 'awaiting_sender_name';
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(await senderNameReply({ capturedTransferDraft: preSenderDraft }));
     return;
   }
@@ -1591,6 +1599,7 @@ bot.on('text', async (ctx) => {
   s.pendingIntentData = draft;
 
   if (!draft.amountUsd) {
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
     return;
   }
@@ -1603,6 +1612,7 @@ bot.on('text', async (ctx) => {
   if (!currency) {
     if (code) {
       s.pendingIntentData = { ...draft, toCurrency: undefined };
+      await saveSession(ctx.chat!.id, s);
       ctx.reply(
         `I can't send to ${code} just yet. Right now I support:\n\n${supportedCurrencyList()}.\n\n` +
           'Want to send to one of those instead?'
@@ -1619,6 +1629,7 @@ bot.on('text', async (ctx) => {
     s.currencyCode = code;
     s.country = currency.country;
     s.pendingIntentData = { ...draft, toCurrency: code, recipientName: undefined };
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
     return;
   }
@@ -1629,6 +1640,7 @@ bot.on('text', async (ctx) => {
   s.amountUsd = undefined;
   s.currencyCode = undefined;
   s.country = undefined;
+  await saveSession(ctx.chat!.id, s);
   if (intent.greeting && !intent.needsHelp) {
     await ctx.reply(intent.greeting);
   }
@@ -1666,6 +1678,7 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
     senderName: s.senderName,
     recipientName,
   };
+  await saveSession(ctx.chat!.id, s);
 
   ctx.reply(
     `Here's your transfer summary:\n\n` +
@@ -1694,6 +1707,7 @@ bot.action('confirm_payment', async (ctx) => {
       existingPaymentClaim = await getClaim(existingReference);
       s.stage = 'idle';
       s.pendingPaymentData = undefined;
+      await saveSession(ctx.chat!.id, s);
       ctx.reply('❌ Your previous payment link has expired. Please confirm the estimate again to create a new payment link.');
       return;
     }
@@ -1739,6 +1753,7 @@ bot.action('confirm_payment', async (ctx) => {
   s.stage = 'awaiting_payment';
   s.pendingVerificationData = undefined;
   s.pendingPaymentData = data;
+  await saveSession(ctx.chat!.id, s);
 
   const paymentLink = paymentUrl(paymentReference, data.amountUsd, {
     apiBase: PAY_API_BASE_URL,
@@ -1785,6 +1800,7 @@ bot.action('change_details', async (ctx) => {
   s.pendingIntentData = undefined;
   s.pendingVerificationData = undefined;
   s.pendingPaymentData = undefined;
+  await saveSession(ctx.chat!.id, s);
   ctx.reply(await transferDetailsReply({ reason: 'sender_changing_transfer_details' }));
 });
 
@@ -1808,14 +1824,16 @@ bot.action('delivery_link', async (ctx) => {
   );
   // Keep stage and pendingClaimCode alive so user can also send email
   s.stage = 'awaiting_delivery_choice';
+  await saveSession(ctx.chat!.id, s);
 });
 
 bot.action('delivery_email', async (ctx) => {
   await ctx.answerCbQuery();
   const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
-  
+
   s.stage = 'awaiting_email_input';
+  await saveSession(ctx.chat!.id, s);
   ctx.reply("Enter the receiver's email address:");
 });
 
@@ -1829,11 +1847,13 @@ bot.action(/^alt_currency_(.+)/, async (ctx) => {
   const recipientName = s.pendingVerificationData?.recipientName;
   if (!amount) {
     s.stage = 'idle';
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(await transferDetailsReply({ missing: ['amountUsd'] }));
     return;
   }
   if (!recipientName) {
     s.stage = 'idle';
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(await transferDetailsReply({ amountUsd: amount, missing: ['recipientName'] }));
     return;
   }
@@ -1905,6 +1925,7 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Claim | un
   s.stage = 'awaiting_delivery_choice';
   s.pendingClaimCode = claimCode;
   s.pendingPaymentData = undefined;
+  await saveSession(ctx.chat!.id, s);
 }
 
 // ---- Check payment ---------------------------------------------------------
@@ -1925,6 +1946,7 @@ bot.action('check_payment', async (ctx) => {
   if (!paymentReference) {
     s.stage = 'idle';
     s.pendingPaymentData = undefined;
+    await saveSession(ctx.chat!.id, s);
     ctx.reply('Session is missing the payment reference. Please start a new transfer.');
     return;
   }
@@ -1933,6 +1955,7 @@ bot.action('check_payment', async (ctx) => {
     await updateClaimStatus(paymentReference, 'expired');
     s.stage = 'idle';
     s.pendingPaymentData = undefined;
+    await saveSession(ctx.chat!.id, s);
     ctx.reply('❌ This payment link has expired. Please start a new transfer.');
     return;
   }
@@ -2035,8 +2058,9 @@ bot.action('deliver_email', async (ctx) => {
   await ctx.answerCbQuery();
   const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
-  ctx.reply("📧 Please enter the recipient's email address:");
   s.stage = 'awaiting_email_input';
+  await saveSession(ctx.chat!.id, s);
+  ctx.reply("📧 Please enter the recipient's email address:");
 });
 
 bot.action('deliver_telegram', async (ctx) => {
@@ -2056,6 +2080,7 @@ bot.action('deliver_telegram', async (ctx) => {
   if (claim) await updateClaimStatus(s.pendingClaimCode, 'delivering');
   s.stage = 'idle';
   s.pendingClaimCode = undefined;
+  await saveSession(ctx.chat!.id, s);
 });
 
 bot.action('deliver_copy', async (ctx) => {
@@ -2072,6 +2097,7 @@ bot.action('deliver_copy', async (ctx) => {
   if (claim) await updateClaimStatus(s.pendingClaimCode, 'delivering');
   s.stage = 'idle';
   s.pendingClaimCode = undefined;
+  await saveSession(ctx.chat!.id, s);
 });
 
 // ---- Restart ----------------------------------------------------------------
