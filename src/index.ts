@@ -10,6 +10,7 @@ import {
 } from './llm';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { fmt, txExplorerUrl } from './format';
+import { estimateUsdToCurrency, staticFallbackRates } from './fx';
 import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
@@ -113,8 +114,6 @@ const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
 const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
 const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
-const FX_API_URL = process.env.FX_API_URL || 'https://open.er-api.com/v6/latest/USD';
-const FX_CACHE_MS = Number(process.env.FX_CACHE_MS || 30 * 60 * 1000);
 const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
 const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
 const SWITCH_WEBHOOK_SECRET = (process.env.SWITCH_WEBHOOK_SECRET || '').trim();
@@ -291,63 +290,6 @@ function isAuthorizedAdminRequest(authHeader?: string): boolean {
   const parsed = parseBasicAuthHeader(authHeader);
   if (!parsed) return false;
   return parsed.username === ADMIN_USERNAME && parsed.password === ADMIN_PASSWORD;
-}
-
-const staticFallbackRates: Record<string, number> = {
-  AUD: 1.42,
-  BRL: 5.08,
-  CAD: 1.4,
-  COP: 3500,
-  EUR: 0.86,
-  GHS: 11.1,
-  KES: 129,
-  MWK: 1735,
-  NAD: 18,
-  NGN: 1360,
-  PHP: 60.8,
-  RWF: 1445,
-  SZL: 18,
-  TZS: 2600,
-  UGX: 3600,
-  XOF: 566,
-  ZAR: 16.2,
-  ZMW: 22.6,
-};
-
-let fxCache: { fetchedAt: number; rates: Record<string, number> } | undefined;
-
-async function getUsdRate(code: string): Promise<{ rate: number; source: string }> {
-  const now = Date.now();
-  if (!fxCache || now - fxCache.fetchedAt > FX_CACHE_MS) {
-    const response = await fetch(FX_API_URL);
-    if (!response.ok) throw new Error(`FX API HTTP ${response.status}`);
-
-    const payload = await response.json() as {
-      result?: string;
-      conversion_rates?: Record<string, number>;
-      rates?: Record<string, number>;
-    };
-    const rates = payload.conversion_rates || payload.rates;
-    if (payload.result && payload.result !== 'success') throw new Error(`FX API result ${payload.result}`);
-    if (!rates || typeof rates !== 'object') throw new Error('FX API response missing rates');
-
-    fxCache = { fetchedAt: now, rates };
-  }
-
-  const rate = fxCache.rates[code];
-  if (!Number.isFinite(rate) || rate <= 0) throw new Error(`FX API missing ${code}`);
-  return { rate, source: 'ExchangeRate-API (https://www.exchangerate-api.com)' };
-}
-
-async function estimateUsdToCurrency(code: string): Promise<{ rate: number; source: string }> {
-  try {
-    return await getUsdRate(code);
-  } catch (error) {
-    console.warn('FX API quote failed, using static fallback:', error);
-    const rate = staticFallbackRates[code];
-    if (!Number.isFinite(rate) || rate <= 0) throw new Error(`No fallback FX rate for ${code}`);
-    return { rate, source: 'fallback estimate' };
-  }
 }
 
 async function sendEmail(to: string, subject: string, text: string, html?: string): Promise<boolean> {
