@@ -1,5 +1,4 @@
 import { randomBytes } from 'crypto';
-import Database from 'better-sqlite3';
 import { createClient } from '@supabase/supabase-js';
 import ws from 'ws';
 import { type ChainId } from './chains';
@@ -33,49 +32,10 @@ export function supabase(): any {
 }
 
 // ---------------------------------------------------------------------------
-// SQLite (ephemeral session state)
+// Sessions (Supabase) — ephemeral per-chat state.
+// Previously a local SQLite file; now Supabase so state survives Fly redeploys
+// and there is a single source of truth. See AGENTS.md: no local database.
 // ---------------------------------------------------------------------------
-
-const DB_PATH = process.env.DB_PATH || (require('fs').existsSync('/data') ? '/data/settley.db' : 'settley.db');
-const db = new Database(DB_PATH);
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS sessions (
-    chat_id INTEGER PRIMARY KEY,
-    stage TEXT NOT NULL,
-    language TEXT,
-    amount_usd REAL,
-    amount_in TEXT,
-    min_out TEXT,
-    expected_out REAL,
-    currency_code TEXT,
-    c_token TEXT,
-    country TEXT,
-    token_out TEXT,
-    exchange_provider TEXT,
-    exchange_id TEXT,
-    sender_name TEXT,
-    selected_chain TEXT,
-    pending_claim_code TEXT,
-    payout_method TEXT,
-    pending_intent_data TEXT,
-    pending_verification_data TEXT,
-    pending_payment_data TEXT
-  );
-`);
-
-function ensureColumn(table: string, column: string, definition: string): void {
-  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  if (!rows.some((row) => row.name === column)) {
-    db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
-  }
-}
-
-ensureColumn('sessions', 'pending_verification_data', 'TEXT');
-ensureColumn('sessions', 'pending_payment_data', 'TEXT');
-ensureColumn('sessions', 'pending_intent_data', 'TEXT');
-ensureColumn('sessions', 'sender_name', 'TEXT');
-ensureColumn('sessions', 'pending_bank_details', 'TEXT');
 
 // ---------------------------------------------------------------------------
 // Claim types
@@ -399,6 +359,7 @@ export type Stage =
   | 'awaiting_payout_details'
   | 'awaiting_bank_confirmation'
   | 'awaiting_resend_email'
+  | 'awaiting_claim_pin'
   | 'awaiting_form_amount'
   | 'awaiting_form_recipient';
 
@@ -449,17 +410,49 @@ export interface Session {
     accountName: string;
   };
   referredBy?: string;
+  verifiedClaimPin?: string;
 }
 
-export function getSession(chatId: number): Session {
-  const row = db.prepare('SELECT * FROM sessions WHERE chat_id = ?').get(chatId) as any;
-  const base: Session = row ? {
-    stage: row.stage,
+// ---------------------------------------------------------------------------
+// Session persistence (async, Supabase)
+// ---------------------------------------------------------------------------
+
+// Row shape in the `sessions` table (snake_case). bigint values are stored as
+// text and (de)serialized via BigInt.
+interface SessionRow {
+  chat_id: number;
+  stage: string;
+  language: string | null;
+  amount_usd: number | null;
+  amount_in: string | null;
+  min_out: string | null;
+  expected_out: number | null;
+  currency_code: string | null;
+  c_token: string | null;
+  country: string | null;
+  token_out: string | null;
+  exchange_provider: string | null;
+  exchange_id: string | null;
+  sender_name: string | null;
+  selected_chain: string | null;
+  pending_claim_code: string | null;
+  payout_method: string | null;
+  pending_intent_data: unknown;
+  pending_verification_data: unknown;
+  pending_payment_data: unknown;
+  pending_bank_details: unknown;
+  referred_by: string | null;
+  verified_claim_pin: string | null;
+}
+
+function mapSessionRow(row: SessionRow): Session {
+  return {
+    stage: (row.stage as Stage) || 'idle',
     language: row.language || undefined,
-    amountUsd: row.amount_usd || undefined,
+    amountUsd: row.amount_usd != null ? Number(row.amount_usd) : undefined,
     amountIn: row.amount_in ? BigInt(row.amount_in) : undefined,
     minOut: row.min_out ? BigInt(row.min_out) : undefined,
-    expectedOut: row.expected_out || undefined,
+    expectedOut: row.expected_out != null ? Number(row.expected_out) : undefined,
     currencyCode: row.currency_code || undefined,
     cToken: row.c_token || undefined,
     country: row.country || undefined,
@@ -467,62 +460,80 @@ export function getSession(chatId: number): Session {
     exchangeProvider: row.exchange_provider || undefined,
     exchangeId: row.exchange_id || undefined,
     senderName: row.sender_name || undefined,
-    selectedChain: row.selected_chain || undefined,
+    selectedChain: (row.selected_chain as ChainId) || undefined,
     pendingClaimCode: row.pending_claim_code || undefined,
-    payoutMethod: row.payout_method || undefined,
-    pendingIntentData: row.pending_intent_data ? JSON.parse(row.pending_intent_data) : undefined,
-    pendingVerificationData: row.pending_verification_data ? JSON.parse(row.pending_verification_data) : undefined,
-    pendingPaymentData: row.pending_payment_data ? JSON.parse(row.pending_payment_data) : undefined,
-    pendingBankDetails: row.pending_bank_details ? JSON.parse(row.pending_bank_details) : undefined,
-  } : { stage: 'idle' };
-
-  if (!row) saveSession(chatId, base);
-
-  return new Proxy(base, {
-    set(target, prop, value) {
-      (target as any)[prop] = value;
-      saveSession(chatId, target);
-      return true;
-    },
-  }) as Session;
+    payoutMethod: (row.payout_method as PayoutMethod) || undefined,
+    pendingIntentData: (row.pending_intent_data as Session['pendingIntentData']) || undefined,
+    pendingVerificationData: (row.pending_verification_data as Session['pendingVerificationData']) || undefined,
+    pendingPaymentData: (row.pending_payment_data as Session['pendingPaymentData']) || undefined,
+    pendingBankDetails: (row.pending_bank_details as Session['pendingBankDetails']) || undefined,
+    referredBy: row.referred_by || undefined,
+    verifiedClaimPin: row.verified_claim_pin || undefined,
+  };
 }
 
-function saveSession(chatId: number, s: Session): void {
-  db.prepare(`
-    INSERT OR REPLACE INTO sessions (
-      chat_id, stage, language, amount_usd, amount_in, min_out, expected_out,
-      currency_code, c_token, country, token_out, exchange_provider, exchange_id,
-      sender_name, selected_chain, pending_claim_code, payout_method,
-      pending_intent_data, pending_verification_data, pending_payment_data,
-      pending_bank_details
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    chatId,
-    s.stage,
-    s.language || null,
-    s.amountUsd || null,
-    s.amountIn ? s.amountIn.toString() : null,
-    s.minOut ? s.minOut.toString() : null,
-    s.expectedOut || null,
-    s.currencyCode || null,
-    s.cToken || null,
-    s.country || null,
-    s.tokenOut || null,
-    s.exchangeProvider || null,
-    s.exchangeId || null,
-    s.senderName || null,
-    s.selectedChain || null,
-    s.pendingClaimCode || null,
-    s.payoutMethod || null,
-    s.pendingIntentData ? JSON.stringify(s.pendingIntentData) : null,
-    s.pendingVerificationData ? JSON.stringify(s.pendingVerificationData) : null,
-    s.pendingPaymentData ? JSON.stringify(s.pendingPaymentData) : null,
-    s.pendingBankDetails ? JSON.stringify(s.pendingBankDetails) : null,
-  );
+function sessionToRow(chatId: number, s: Session) {
+  return {
+    chat_id: chatId,
+    stage: s.stage,
+    language: s.language ?? null,
+    amount_usd: s.amountUsd ?? null,
+    amount_in: s.amountIn ? s.amountIn.toString() : null,
+    min_out: s.minOut ? s.minOut.toString() : null,
+    expected_out: s.expectedOut ?? null,
+    currency_code: s.currencyCode ?? null,
+    c_token: s.cToken ?? null,
+    country: s.country ?? null,
+    token_out: s.tokenOut ?? null,
+    exchange_provider: s.exchangeProvider ?? null,
+    exchange_id: s.exchangeId ?? null,
+    sender_name: s.senderName ?? null,
+    selected_chain: s.selectedChain ?? null,
+    pending_claim_code: s.pendingClaimCode ?? null,
+    payout_method: s.payoutMethod ?? null,
+    pending_intent_data: s.pendingIntentData ?? null,
+    pending_verification_data: s.pendingVerificationData ?? null,
+    pending_payment_data: s.pendingPaymentData ?? null,
+    pending_bank_details: s.pendingBankDetails ?? null,
+    referred_by: s.referredBy ?? null,
+    verified_claim_pin: s.verifiedClaimPin ?? null,
+  };
 }
 
-export function deleteSession(chatId: number): void {
-  db.prepare('DELETE FROM sessions WHERE chat_id = ?').run(chatId);
+/**
+ * Load the session for a chat, creating an `idle` row if none exists yet.
+ * Returns a plain object — mutate it, then call `await saveSession(chatId, s)`
+ * to persist. There is no auto-save: every write is explicit.
+ */
+export async function getSession(chatId: number): Promise<Session> {
+  const { data, error } = await supabase()
+    .from('sessions')
+    .select('*')
+    .eq('chat_id', chatId)
+    .maybeSingle();
+  if (error) { console.error('getSession error:', error.message); }
+  if (data) return mapSessionRow(data as SessionRow);
+
+  // No row yet — seed an idle session so the next write can upsert cleanly.
+  const base: Session = { stage: 'idle' };
+  await saveSession(chatId, base);
+  return base;
+}
+
+/** Upsert a session row. Safe to call after every mutation. */
+export async function saveSession(chatId: number, s: Session): Promise<void> {
+  const { error } = await supabase()
+    .from('sessions')
+    .upsert(sessionToRow(chatId, s), { onConflict: 'chat_id' });
+  if (error) console.error('saveSession error:', error.message);
+}
+
+export async function deleteSession(chatId: number): Promise<void> {
+  const { error } = await supabase()
+    .from('sessions')
+    .delete()
+    .eq('chat_id', chatId);
+  if (error) console.error('deleteSession error:', error.message);
 }
 
 // ---------------------------------------------------------------------------

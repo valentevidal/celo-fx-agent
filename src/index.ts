@@ -26,7 +26,7 @@ import {
   findUnmatchedDeposit, RefundValidationError,
 } from './recovery';
 import {
-  getSession, deleteSession, setClaim, getClaim, generateClaimCode,
+  getSession, deleteSession, saveSession, setClaim, getClaim, generateClaimCode,
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
   markClaimFundedFromPending, lockClaimForPayout, getSenderClaims,
   getExpiredUnmatchedClaims, reviveExpiredToFunded, getUnmatchedDeposits, matchDeposit,
@@ -252,13 +252,14 @@ function transferFormKeyboard(draft: SendIntentDraft) {
 }
 
 async function showTransferForm(ctx: any, draft: SendIntentDraft = {}) {
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.pendingIntentData = draft;
   s.stage = 'idle';
-  
+  await saveSession(ctx.chat!.id, s);
+
   const svg = renderTransferFormSVG(draft);
   const svgBuffer = Buffer.from(svg, 'utf-8');
-  
+
   await ctx.replyWithDocument(
     { source: svgBuffer, filename: 'transfer-form.svg' },
     { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
@@ -485,14 +486,15 @@ function buildClaimEmail(payload: {
 // ---------------------------------------------------------------------------
 
 bot.start(async (ctx) => {
-  deleteSession(ctx.chat.id);
+  await deleteSession(ctx.chat.id);
   const payload = (ctx as any).startPayload;
-  const s = getSession(ctx.chat.id);
+  const s = await getSession(ctx.chat.id);
 
   // Referral tracking: ?start=ref_REF-XXXX — lightweight, no rewards yet.
   // Stored on session so attribution is wired when rewards launch later.
   if (typeof payload === 'string' && payload.startsWith('ref_')) {
     s.referredBy = payload.slice('ref_'.length).toUpperCase();
+    await saveSession(ctx.chat.id, s);
   }
 
   // Receiver onboarding (via deep link)
@@ -525,8 +527,8 @@ bot.start(async (ctx) => {
   );
 });
 
-bot.command('cancel', (ctx) => {
-  deleteSession(ctx.chat.id);
+bot.command('cancel', async (ctx) => {
+  await deleteSession(ctx.chat.id);
   ctx.reply("All cleared. When you're ready, choose what you want to do.", onboardingKeyboard());
 });
 
@@ -545,7 +547,7 @@ bot.command('help', (ctx) => {
 
 bot.action('role_send', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession((ctx as any).chat.id);
+  const s = await getSession((ctx as any).chat.id);
   s.stage = 'idle';
   await showTransferForm(ctx, {});
 });
@@ -591,75 +593,83 @@ async function updateTransferForm(ctx: any, draft: SendIntentDraft) {
 for (const [code, currency] of Object.entries(CURRENCIES)) {
   bot.action(`form_set_country_${code}`, async (ctx) => {
     await ctx.answerCbQuery();
-    const s = getSession(ctx.chat!.id);
+    const s = await getSession(ctx.chat!.id);
     const draft = s.pendingIntentData || {};
     draft.toCurrency = code;
     s.pendingIntentData = draft;
-    
+    await saveSession(ctx.chat!.id, s);
+
     await updateTransferForm(ctx, draft);
   });
 }
 
 bot.action('form_amount', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.stage = 'awaiting_form_amount';
+  await saveSession(ctx.chat!.id, s);
   ctx.reply('How much would you like to send (in USD)?\n\nExample: 50');
 });
 
 bot.action('form_recipient', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.stage = 'awaiting_form_recipient';
+  await saveSession(ctx.chat!.id, s);
   ctx.reply('What\'s the recipient\'s name?\n\nJust their first name or nickname is fine.');
 });
 
 bot.action('form_back', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   const draft = s.pendingIntentData || {};
   s.stage = 'idle';
-  
+  await saveSession(ctx.chat!.id, s);
+
   await updateTransferForm(ctx, draft);
 });
 
 bot.action('form_submit', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   const draft = s.pendingIntentData;
-  
+
   if (!draft?.amountUsd || !draft.toCurrency || !draft.recipientName) {
     ctx.reply('Please fill in all fields first.');
     return;
   }
-  
+
   const code = draft.toCurrency.toUpperCase();
   const currency = CURRENCIES[code];
   if (!currency) {
     ctx.reply('Invalid currency selected. Please start over.');
     s.pendingIntentData = undefined;
+    await saveSession(ctx.chat!.id, s);
     return;
   }
-  
+
   // Check if sender name is set
   if (!s.senderName) {
     // Transition to sender name prompt, preserving the draft
     s.stage = 'awaiting_sender_name';
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(await senderNameReply({ capturedTransferDraft: draft }));
     return;
   }
-  
+
   // Clear form state
   s.pendingIntentData = undefined;
   s.stage = 'idle';
-  
+  await saveSession(ctx.chat!.id, s);
+
   await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
 });
 
 bot.action('role_claim', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession((ctx as any).chat.id);
+  const s = await getSession((ctx as any).chat.id);
   s.stage = 'idle';
+  await saveSession((ctx as any).chat.id, s);
   ctx.reply(
     "Got it! Let's get your funds to you. 🎫\n\n" +
     "Please type your claim code below, or use the command:\n" +
@@ -724,9 +734,10 @@ async function processClaim(ctx: any, code: string) {
     return;
   }
 
-  const s = getSession((ctx as any).chat.id);
+  const s = await getSession((ctx as any).chat.id);
   s.stage = 'awaiting_recipient_claim';
   s.pendingClaimCode = code;
+  await saveSession((ctx as any).chat.id, s);
 
   const estimatedLocal = claim.expectedLocalAmount ?? claim.amountUsd;
   const senderLine = claim.senderName ? `From: ${claim.senderName}\n` : '';
@@ -891,9 +902,10 @@ bot.action(/^resend_email_(STL-.+)$/, async (ctx) => {
     ctx.reply('Claim not found. It may have expired.');
     return;
   }
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.pendingClaimCode = code;
   s.stage = 'awaiting_email_input';
+  await saveSession(ctx.chat!.id, s);
   ctx.reply(`📧 What email should I resend the claim code \`${code}\` to?`);
 });
 
@@ -910,7 +922,7 @@ bot.action(/^claim_btn_(.+)/, async (ctx) => {
 function payoutHandler(method: PayoutMethod, prompt: string) {
   return async (ctx: any) => {
     await ctx.answerCbQuery();
-    const s = getSession(ctx.chat!.id);
+    const s = await getSession(ctx.chat!.id);
     
     // Only require pendingClaimCode, allow switching methods even if already in awaiting_payout_details
     if (!s.pendingClaimCode) {
@@ -920,6 +932,7 @@ function payoutHandler(method: PayoutMethod, prompt: string) {
     
     s.payoutMethod = method;
     s.stage = 'awaiting_payout_details';
+    await saveSession(ctx.chat!.id, s);
     ctx.reply(prompt);
   };
 }
@@ -945,7 +958,7 @@ function toFriendlyBankError(error: unknown): string {
 
 bot.action('confirm_bank_payout', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
 
   if (!s.pendingClaimCode || !s.pendingBankDetails) {
     ctx.reply('Session expired. Please start over with /claim <CODE>.');
@@ -956,6 +969,7 @@ bot.action('confirm_bank_payout', async (ctx) => {
   if (!claim) {
     ctx.reply('Session expired. Please start over with /claim <CODE>.');
     s.stage = 'idle';
+    await saveSession(ctx.chat!.id, s);
     return;
   }
 
@@ -965,6 +979,7 @@ bot.action('confirm_bank_payout', async (ctx) => {
     s.stage = 'idle';
     s.pendingClaimCode = undefined;
     s.pendingBankDetails = undefined;
+    await saveSession(ctx.chat!.id, s);
     return;
   }
 
@@ -984,6 +999,7 @@ bot.action('confirm_bank_payout', async (ctx) => {
       s.pendingClaimCode = undefined;
       s.pendingBankDetails = undefined;
       s.payoutMethod = undefined;
+      await saveSession(ctx.chat!.id, s);
     }
     return;
   }
@@ -1027,6 +1043,7 @@ bot.action('confirm_bank_payout', async (ctx) => {
     s.pendingClaimCode = undefined;
     s.pendingBankDetails = undefined;
     s.payoutMethod = undefined;
+    await saveSession(ctx.chat!.id, s);
 
     ctx.reply(
       `✅ **Transfer on its way.**\n\n` +
@@ -1039,6 +1056,7 @@ bot.action('confirm_bank_payout', async (ctx) => {
     s.pendingClaimCode = undefined;
     s.pendingBankDetails = undefined;
     s.payoutMethod = undefined;
+    await saveSession(ctx.chat!.id, s);
     console.error('Bank payout failed:', error);
     ctx.reply(
       `Something went wrong.\n\n${toFriendlyBankError(error)}`,
@@ -1052,9 +1070,10 @@ bot.action('confirm_bank_payout', async (ctx) => {
 
 bot.action('reenter_bank_details', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.pendingBankDetails = undefined;
   s.stage = 'awaiting_payout_details';
+  await saveSession(ctx.chat!.id, s);
   ctx.reply(
     'No problem — please enter your bank name and account number.\n\nExample: `GTBank, 0123456789`'
   );
@@ -1074,16 +1093,16 @@ bot.on('text', async (ctx) => {
   }
 
   if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText)) {
-    deleteSession(ctx.chat.id);
-    const next = getSession(ctx.chat.id);
+    await deleteSession(ctx.chat.id);
+    const next = await getSession(ctx.chat.id);
     next.stage = 'idle';
     await showTransferForm(ctx, {});
     return;
   }
 
   if (/^(claim|claim money|receive|receive money)$/i.test(normalizedText)) {
-    deleteSession(ctx.chat.id);
-    const next = getSession(ctx.chat.id);
+    await deleteSession(ctx.chat.id);
+    const next = await getSession(ctx.chat.id);
     next.stage = 'idle';
     ctx.reply(
       "Paste your claim code and I'll help you choose where the money lands.\n\n" +
@@ -1092,7 +1111,7 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  const s = getSession(ctx.chat.id);
+  const s = await getSession(ctx.chat.id);
 
   // --- Sender onboarding input ---
   if (s.stage === 'awaiting_sender_name') {
@@ -1104,7 +1123,7 @@ bot.on('text', async (ctx) => {
 
     s.senderName = senderName;
     const draft = s.pendingIntentData;
-    
+
     if (draft?.amountUsd && draft.amountUsd > 0 && draft.amountUsd <= MAX_USD) {
       const code = (draft.toCurrency || '').toUpperCase();
       const currency = CURRENCIES[code];
@@ -1114,6 +1133,7 @@ bot.on('text', async (ctx) => {
         s.currencyCode = undefined;
         s.country = undefined;
         s.pendingIntentData = undefined;
+        await saveSession(ctx.chat!.id, s);
         await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
         return;
       }
@@ -1123,6 +1143,7 @@ bot.on('text', async (ctx) => {
         s.currencyCode = code;
         s.country = currency.country;
         s.pendingIntentData = { ...draft, toCurrency: code, recipientName: undefined };
+        await saveSession(ctx.chat!.id, s);
         ctx.reply(await transferDetailsReply({
           senderName,
           amountUsd: draft.amountUsd,
@@ -1135,6 +1156,7 @@ bot.on('text', async (ctx) => {
 
     // If draft is incomplete, start the inline form flow
     s.stage = 'idle';
+    await saveSession(ctx.chat!.id, s);
     await showTransferForm(ctx, draft || {});
     return;
   }
@@ -1159,6 +1181,7 @@ bot.on('text', async (ctx) => {
     s.currencyCode = undefined;
     s.country = undefined;
     s.pendingIntentData = undefined;
+    await saveSession(ctx.chat!.id, s);
 
     await processQuote(ctx, amount, code, recipientName);
     return;
@@ -1178,7 +1201,8 @@ bot.on('text', async (ctx) => {
     draft.amountUsd = amount;
     s.pendingIntentData = draft;
     s.stage = 'idle';
-    
+    await saveSession(ctx.chat!.id, s);
+
     const svg = renderTransferFormSVG(draft);
     const svgBuffer = Buffer.from(svg, 'utf-8');
     await ctx.replyWithPhoto(
@@ -1187,19 +1211,20 @@ bot.on('text', async (ctx) => {
     );
     return;
   }
-  
+
   if (s.stage === 'awaiting_form_recipient') {
     const recipientName = cleanName(text);
     if (!recipientName) {
       ctx.reply("That doesn't look like a valid name. Please try again.");
       return;
     }
-    
+
     const draft = s.pendingIntentData || {};
     draft.recipientName = recipientName;
     s.pendingIntentData = draft;
     s.stage = 'idle';
-    
+    await saveSession(ctx.chat!.id, s);
+
     const svg = renderTransferFormSVG(draft);
     const svgBuffer = Buffer.from(svg, 'utf-8');
     await ctx.replyWithPhoto(
@@ -1219,6 +1244,28 @@ bot.on('text', async (ctx) => {
       ])
     );
     return;
+  }
+
+  // --- Claim PIN verification (opt-in 2FA) ---
+  if (s.stage === 'awaiting_claim_pin' && s.pendingClaimCode) {
+    const pin = text.trim();
+    const claim = await getClaim(s.pendingClaimCode);
+    const expectedPin = claim?.payoutDetails?.claimPin as string | undefined;
+    if (pin === expectedPin) {
+      s.verifiedClaimPin = s.pendingClaimCode;
+      s.stage = 'idle';
+      await saveSession(ctx.chat!.id, s);
+      await processClaim(ctx, s.pendingClaimCode);
+      return;
+    } else {
+      ctx.reply(
+        "That PIN doesn't match. Try again, or ask the sender for the correct PIN.",
+        Markup.inlineKeyboard([
+          [Markup.button.callback("I don't have a PIN", 'cancel_claim')],
+        ])
+      );
+      return;
+    }
   }
 
   // --- Email delivery input ---
@@ -1591,7 +1638,7 @@ bot.on('text', async (ctx) => {
 // ---- Reusable Quote & Verification Logic ------------------------------------
 
 async function processQuote(ctx: any, amount: number, code: string, recipientName: string) {
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   const currency = CURRENCIES[code];
   
   if (!currency) {
@@ -1638,7 +1685,7 @@ async function processQuote(ctx: any, amount: number, code: string, recipientNam
 
 bot.action('confirm_payment', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   const existingReference = s.stage === 'awaiting_payment' ? s.pendingPaymentData?.paymentReference : undefined;
   if (existingReference) {
     let existingPaymentClaim = await getClaim(existingReference);
@@ -1730,7 +1777,7 @@ bot.action('confirm_payment', async (ctx) => {
 
 bot.action('change_details', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.stage = 'idle';
   s.amountUsd = undefined;
   s.currencyCode = undefined;
@@ -1743,7 +1790,7 @@ bot.action('change_details', async (ctx) => {
 
 bot.action('delivery_link', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
   
   const claim = await getClaim(s.pendingClaimCode);
@@ -1765,7 +1812,7 @@ bot.action('delivery_link', async (ctx) => {
 
 bot.action('delivery_email', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
   
   s.stage = 'awaiting_email_input';
@@ -1774,7 +1821,7 @@ bot.action('delivery_email', async (ctx) => {
 
 bot.action(/^alt_currency_(.+)/, async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   const newCode = ctx.match[1];
   
   // Re-use the amount from the previous intent if available, otherwise prompt
@@ -1854,7 +1901,7 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Claim | un
     ])
   );
 
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   s.stage = 'awaiting_delivery_choice';
   s.pendingClaimCode = claimCode;
   s.pendingPaymentData = undefined;
@@ -1864,7 +1911,7 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Claim | un
 
 bot.action('check_payment', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
 
   if (s.stage !== 'awaiting_payment' || !s.pendingPaymentData) {
     ctx.reply('Session expired. Please start a new transfer.');
@@ -1986,7 +2033,7 @@ bot.action('check_payment', async (ctx) => {
 
 bot.action('deliver_email', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
   ctx.reply("📧 Please enter the recipient's email address:");
   s.stage = 'awaiting_email_input';
@@ -1994,7 +2041,7 @@ bot.action('deliver_email', async (ctx) => {
 
 bot.action('deliver_telegram', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
 
   const claim = await getClaim(s.pendingClaimCode);
@@ -2013,7 +2060,7 @@ bot.action('deliver_telegram', async (ctx) => {
 
 bot.action('deliver_copy', async (ctx) => {
   await ctx.answerCbQuery();
-  const s = getSession(ctx.chat!.id);
+  const s = await getSession(ctx.chat!.id);
   if (!s.pendingClaimCode) return;
 
   ctx.reply(
@@ -2031,8 +2078,18 @@ bot.action('deliver_copy', async (ctx) => {
 
 bot.action('restart', async (ctx) => {
   await ctx.answerCbQuery('No problem');
-  deleteSession(ctx.chat!.id);
+  await deleteSession(ctx.chat!.id);
   ctx.reply(await transferDetailsReply({ reason: 'sender_started_over' }));
+});
+
+bot.action('cancel_claim', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = await getSession(ctx.chat!.id);
+  s.stage = 'idle';
+  s.pendingClaimCode = undefined;
+  s.verifiedClaimPin = undefined;
+  await saveSession(ctx.chat!.id, s);
+  ctx.reply('No problem. Ask the sender for the PIN, then come back anytime.');
 });
 
 bot.action(/^recover_payment_(PAY-.+)$/, async (ctx) => {

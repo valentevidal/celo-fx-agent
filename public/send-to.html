@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title id="pageTitle">Send money with Settley Send</title>
+  <meta name="description" id="pageDesc" content="Send stablecoins to anyone, anywhere. They choose how to receive — bank or wallet.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #0f172a; --muted: #475569; --paper: #fff; --canvas: #eef2f6;
+      --line: #cbd5e1; --accent: #0f766e; --accent-dark: #115e59;
+      --accent-soft: #ecfdf5; --danger-ink: #991b1b; --radius: 8px;
+      --font-body: "Inter", system-ui, sans-serif;
+      --font-mono: "SF Mono", Consolas, monospace;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: var(--font-body); background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; }
+    a { color: var(--accent); text-decoration: none; }
+    .shell { width: min(860px, calc(100% - 40px)); margin: 0 auto; }
+
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .topbar img { height: 36px; outline: 1px solid rgba(0,0,0,0.1); outline-offset: -1px; border-radius: 3px; }
+    .back-link { font-size: 14px; font-weight: 700; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+
+    .hero { padding: 28px 0 48px; border-bottom: 1px solid var(--line); }
+    .hero h1 { font-size: clamp(36px, 5vw, 56px); font-weight: 800; line-height: 1.02; letter-spacing: -0.03em; max-width: 700px; }
+    .hero h1 .accent { color: var(--accent); }
+    .hero p { max-width: 580px; margin: 16px 0 0; color: var(--muted); font-size: 18px; line-height: 1.55; }
+
+    main { padding: 48px 0 56px; }
+
+    .compare-card {
+      background: var(--paper); border-radius: 12px; border: 1px solid var(--line);
+      padding: 32px; margin-bottom: 24px;
+    }
+    .compare-card h2 { font-size: 22px; font-weight: 800; margin-bottom: 20px; }
+
+    .compare-row {
+      display: grid; grid-template-columns: 1fr auto auto; gap: 16px;
+      padding: 14px 0; border-bottom: 1px solid var(--line); align-items: center;
+    }
+    .compare-row:last-child { border-bottom: 0; }
+    .compare-row.settley { background: var(--accent-soft); border-radius: var(--radius); padding: 14px 16px; margin: 8px -16px; border-bottom: 0; }
+    .compare-row .name { font-weight: 700; font-size: 15px; }
+    .compare-row .name .badge { font-size: 11px; font-weight: 800; color: var(--accent); margin-left: 8px; }
+    .compare-row .fee { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 700; }
+    .compare-row .time { font-size: 13px; color: var(--muted); }
+    .compare-row.settley .fee { color: var(--accent); }
+
+    .rate-box {
+      display: flex; flex-direction: column; gap: 8px; padding: 20px;
+      background: var(--accent-soft); border-radius: var(--radius); margin-bottom: 24px;
+    }
+    .rate-line { display: flex; justify-content: space-between; font-size: 15px; }
+    .rate-line span { color: var(--muted); }
+    .rate-line strong { font-variant-numeric: tabular-nums; }
+
+    .cta-row { display: flex; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
+    .button {
+      min-height: 44px; display: inline-flex; align-items: center; gap: 8px;
+      padding: 0 20px; border-radius: var(--radius); font-weight: 700; font-size: 15px;
+      transition: transform 120ms ease; cursor: pointer; border: none;
+    }
+    .button:active { transform: scale(0.96); }
+    .button.primary { background: var(--accent); color: #fff; }
+    .button.secondary { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+
+    .corridor-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
+    .corridor-links a {
+      padding: 8px 14px; border-radius: var(--radius); background: var(--paper);
+      border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--ink);
+    }
+    .corridor-links a:hover { border-color: var(--accent); color: var(--accent); }
+
+    footer { padding: 28px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a href="index.html"><img src="assets/settleysend-logo.svg" alt="Settley Send" /></a>
+      <a class="back-link" href="index.html">← All corridors</a>
+    </header>
+
+    <section class="hero">
+      <h1 id="heroTitle">Send money <span class="accent">they'll actually receive.</span></h1>
+      <p id="heroSub">Cheapest way to send stablecoins. They choose bank or wallet. Settles in seconds.</p>
+    </section>
+
+    <main>
+      <div class="compare-card">
+        <h2>How much does it cost to send?</h2>
+        <div class="compare-row settley">
+          <div class="name">Settley Send <span class="badge">CHEAPEST</span></div>
+          <div class="fee">&lt;$0.01</div>
+          <div class="time">~2 seconds</div>
+        </div>
+        <div class="compare-row">
+          <div class="name">Wise</div>
+          <div class="fee">$3–6</div>
+          <div class="time">1–2 days</div>
+        </div>
+        <div class="compare-row">
+          <div class="name">Western Union</div>
+          <div class="fee">$5–12</div>
+          <div class="time">Hours–days</div>
+        </div>
+        <div class="compare-row">
+          <div class="name">WorldRemit</div>
+          <div class="fee">$4–9</div>
+          <div class="time">Minutes–hours</div>
+        </div>
+      </div>
+
+      <div class="rate-box">
+        <div class="rate-line"><span>Live rate</span><strong id="rateLine">1 USD = —</strong></div>
+        <div class="rate-line"><span>You send $50</span><strong id="receiveLine">They get —</strong></div>
+      </div>
+
+      <div class="cta-row">
+        <a class="button primary" id="sendCta" href="https://t.me/Settleysendbot?start=send">Start in Telegram</a>
+        <a class="button secondary" href="index.html">See how it works</a>
+      </div>
+
+      <h2 style="font-size:18px;font-weight:800;margin-top:40px;margin-bottom:12px;">Other corridors</h2>
+      <div class="corridor-links" id="corridorLinks"></div>
+    </main>
+
+    <footer>
+      Settley Send — send money, they choose how it lands. Fees shown for comparison; actual rates confirmed in Telegram before you pay.
+    </footer>
+  </div>
+
+  <script>
+    var CORRIDORS = {
+      nigeria: { code: 'NGN', country: 'Nigeria', flag: '🇳🇬', rate: 1360, incumbents: 'Western Union and WorldRemit' },
+      kenya: { code: 'KES', country: 'Kenya', flag: '🇰🇪', rate: 129, incumbents: 'Wise and WorldRemit' },
+      ghana: { code: 'GHS', country: 'Ghana', flag: '🇬🇭', rate: 11.1, incumbents: 'WorldRemit and Sendwave' },
+      'south-africa': { code: 'ZAR', country: 'South Africa', flag: '🇿🇦', rate: 16.2, incumbents: 'Wise and Western Union' },
+      'west-africa': { code: 'XOF', country: 'West Africa (CFA)', flag: '🇨🇮', rate: 566, incumbents: 'WorldRemit' },
+      colombia: { code: 'COP', country: 'Colombia', flag: '🇨🇴', rate: 3500, incumbents: 'Wise and WorldRemit' },
+      brazil: { code: 'BRL', country: 'Brazil', flag: '🇧🇷', rate: 5.08, incumbents: 'Wise and Remitly' },
+      eurozone: { code: 'EUR', country: 'Eurozone', flag: '🇪🇺', rate: 0.86, incumbents: 'Wise and Revolut' },
+      australia: { code: 'AUD', country: 'Australia', flag: '🇦🇺', rate: 1.42, incumbents: 'Wise' },
+      canada: { code: 'CAD', country: 'Canada', flag: '🇨🇦', rate: 1.4, incumbents: 'Wise' },
+      philippines: { code: 'PHP', country: 'Philippines', flag: '🇵🇭', rate: 60.8, incumbents: 'WorldRemit and Remitly' },
+    };
+
+    var slug = new URLSearchParams(window.location.search).get('country') || 'nigeria';
+    var c = CORRIDORS[slug] || CORRIDORS.nigeria;
+    var rate = c.rate;
+
+    // Try live rate, fall back to static
+    function apiBase() {
+      var h = window.location.hostname;
+      if (h === 'localhost' || h === '127.0.0.1') return window.location.origin;
+      if (h.endsWith('pages.dev') || h.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
+      return window.location.origin;
+    }
+    var ctrl = new AbortController();
+    var timeout = setTimeout(function() { ctrl.abort(); }, 3000);
+    fetch(apiBase() + '/api/rates', { signal: ctrl.signal })
+      .then(function(r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function(data) {
+        clearTimeout(timeout);
+        if (data && data.rates) {
+          var match = data.rates.find(function(r) { return r.code === c.code; });
+          if (match && match.rate > 0) rate = match.rate;
+        }
+        render();
+      })
+      .catch(function() { clearTimeout(timeout); render(); });
+
+    function render() {
+      var country = c.country;
+      var code = c.code;
+      document.getElementById('heroTitle').innerHTML = 'Send money to ' + country + ' <span class="accent">they actually receive.</span>';
+      document.getElementById('heroSub').textContent = 'The cheapest way to send stablecoins to ' + country + '. They choose bank or wallet. Settles in seconds, costs less than a cent.';
+      document.getElementById('pageTitle').textContent = 'Send money to ' + country + ' — Settley Send | ' + code + ' at the real rate';
+      document.getElementById('pageDesc').setAttribute('content', 'Send money to ' + country + ' with Settley Send. Fee under $0.01. Settles in seconds. They choose bank or wallet. Cheaper than ' + c.incumbents + '.');
+      document.getElementById('rateLine').textContent = '1 USD = ' + rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + code;
+      document.getElementById('receiveLine').textContent = '~' + Math.round(50 * rate).toLocaleString('en-US') + ' ' + code;
+
+      // Corridor links
+      var links = document.getElementById('corridorLinks');
+      links.innerHTML = Object.keys(CORRIDORS).map(function(k) {
+        var cc = CORRIDORS[k];
+        var active = k === slug ? 'border-color: var(--accent); color: var(--accent);' : '';
+        return '<a href="send-to.html?country=' + k + '" style="' + active + '">' + cc.flag + ' ' + cc.country + '</a>';
+      }).join('');
+    }
+
+    render();
+  </script>
+</body>
+</html>
