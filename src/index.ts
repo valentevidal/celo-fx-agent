@@ -2340,14 +2340,15 @@ setInterval(async () => {
         } catch (e) { /* ignore if user blocked bot */ }
       },
       refundToWallet: async (chain, token, amountRaw, recipient) => {
-        // Reuse the proven escrow transfer primitive. The escrow wallet
-        // sends the exact deposited amount back to the originating address.
+        // Convert raw base units to display amount — executeEscrowTransferTo
+        // calls parseUnits() internally, so passing raw units would over-transfer.
         const chainConfig = ALL_CHAINS.find((c) => c.id === chain);
         if (!chainConfig) throw new Error(`Unknown chain ${chain} for refund`);
         const tokenConfig = chainConfig.tokens.find((t) => t.symbol === token);
         if (!tokenConfig) throw new Error(`Unknown token ${token} on ${chain} for refund`);
+        const displayAmount = formatUnits(BigInt(amountRaw), tokenConfig.decimals);
         const result = await executeEscrowTransferTo(
-          chain, token, recipient as `0x${string}`, amountRaw,
+          chain, token, recipient as `0x${string}`, displayAmount,
         );
         return result.txHash;
       },
@@ -2688,6 +2689,7 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
+
 
   // Admin: issue a brand-new claim code for an orphaned deposit (money
   // already sitting in escrow with no claim attached). Uses the deposit's

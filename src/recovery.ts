@@ -104,16 +104,26 @@ export async function refundDepositToSender(
   depositRow: RawDepositRow,
   opts: { source: string },
 ): Promise<{ refundTxHash: string; recipient: string; amount: number; chain: string }> {
+  // Convert amount_raw (base units) to display amount — executeEscrowTransferTo
+  // calls parseUnits() internally, so passing raw units would over-transfer.
+  const chain = getEvmChain(depositRow.chain as ChainId);
+  if (!chain) throw new Error(`Unknown chain ${depositRow.chain} for refund`);
+  const token = chain.tokens.find((t) => t.symbol === depositRow.token);
+  if (!token) throw new Error(`Unknown token ${depositRow.token} on ${depositRow.chain} for refund`);
+  const displayAmount = formatUnits(BigInt(depositRow.amount_raw), token.decimals);
+  
   const result = await executeEscrowTransferTo(
     depositRow.chain as ChainId,
     depositRow.token,
     depositRow.from_address as `0x${string}`,
-    depositRow.amount_raw,
+    displayAmount,
   );
+  // Filter by both tx_hash AND log_index to avoid marking sibling deposits.
   await supabase()
     .from('deposits')
     .update({ matched_claim_code: `REFUND:${result.txHash}:${opts.source}` })
     .eq('tx_hash', depositRow.tx_hash)
+    .eq('log_index', depositRow.log_index)
     .is('matched_claim_code', null);
   return {
     refundTxHash: result.txHash,
@@ -155,7 +165,12 @@ export async function issueClaimFromDeposit(
     expiresAt: now + 30 * 24 * 60 * 60 * 1000,
     payoutDetails: {
       payer: depositRow.from_address,
-      refundTransfers: JSON.stringify([{ token: depositRow.token, amount: depositRow.amount_raw }]),
+      refundTransfers: JSON.stringify([{
+        token: depositRow.token,
+        amount: depositRow.amount_raw,
+        decimals: getEvmChain(depositRow.chain as ChainId)?.tokens.find(t => t.symbol === depositRow.token)?.decimals ?? 6,
+        txHash: depositRow.tx_hash,
+      }]),
       issuedFromDepositTxHash: depositRow.tx_hash,
       issuedBy: opts.source,
     },
