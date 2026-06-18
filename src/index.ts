@@ -17,6 +17,7 @@ import {
   isAuthorizedAdminRequest, readBody, sendJson, requireAdmin,
 } from './http-helpers';
 import { processSwitchWebhook } from './http/switch-webhook';
+import { handlePublicRoute } from './http/public-routes';
 import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
@@ -2221,59 +2222,7 @@ const server = createServer(async (req, res) => {
   }
 
   // Health check
-  if (req.method === 'GET' && (path === '/' || path === '/healthz')) {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, service: 'settley-send' }));
-    return;
-  }
-
-  // API endpoint for frontend payment page polling
-  if (req.method === 'GET' && path === '/api/status') {
-    const code = url.searchParams.get('code');
-    if (!code) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Missing code parameter' }));
-      return;
-    }
-    let claim = await getClaim(code);
-    if (!claim) {
-      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Claim not found' }));
-      return;
-    }
-    if (claim.status === 'pending' && claim.expiresAt < Date.now()) {
-      await updateClaimStatus(code, 'expired');
-      claim = (await getClaim(code)) ?? claim;
-    }
-    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-    res.end(JSON.stringify({
-      status: claim.status,
-      sourceChain: claim.sourceChain,
-      sourceToken: claim.sourceToken,
-      sourceTxHash: claim.sourceTxHash
-    }));
-    return;
-  }
-
-  // Public FX rates for the landing-page estimator.
-  // Returns the 11 corridor currencies with USD rates from the same source
-  // the bot uses (live FX API → static fallback). One source of truth.
-  if (req.method === 'GET' && path === '/api/rates') {
-    const fetchedAt = Date.now();
-    const rates = await Promise.all(
-      Object.values(CURRENCIES).map(async (c) => {
-        try {
-          const { rate } = await estimateUsdToCurrency(c.code);
-          return { code: c.code, country: c.country, rate };
-        } catch {
-          return { code: c.code, country: c.country, rate: staticFallbackRates[c.code] ?? 0 };
-        }
-      })
-    );
-    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-    res.end(JSON.stringify({ fetchedAt, base: 'USD', rates }));
-    return;
-  }
+  if (await handlePublicRoute(req, res, path, url)) return;
 
   if (req.method === 'GET' && path === '/api/admin/users') {
     if (!ADMIN_AUTH_CONFIGURED) {
