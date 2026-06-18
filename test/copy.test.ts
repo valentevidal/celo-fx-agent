@@ -116,7 +116,7 @@ test('claim delivery email is branded html with text fallback', () => {
 });
 
 test('funded payment references can recover claim code or refund sender wallet', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.equal(source.includes('`recover_payment_${claim.code}`'), true);
   assert.equal(source.includes('`refund_payment_${claim.code}`'), true);
