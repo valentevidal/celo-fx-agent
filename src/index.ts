@@ -9,12 +9,9 @@ import {
 } from './llm';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { fmt, txExplorerUrl } from './format';
-import { estimateUsdToCurrency, staticFallbackRates } from './fx';
+import { estimateUsdToCurrency } from './fx';
 import { sendEmail, buildClaimEmail } from './email';
-import {
-  paymentUrl, createPaymentReference,
-  isAuthorizedAdminRequest, readBody, sendJson, requireAdmin,
-} from './http-helpers';
+import { paymentUrl, createPaymentReference } from './http-helpers';
 import { processSwitchWebhook } from './http/switch-webhook';
 import { handlePublicRoute } from './http/public-routes';
 import { handleAdminRoute } from './http/admin-routes';
@@ -29,20 +26,19 @@ import {
   parseWalletTransferPlan,
   pendingRefundTransfers,
 } from './payout';
-import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from './admin';
+import { type AdminEscrowBalance } from './admin';
 import {
   refundClaimToPayer, refundDepositToSender, issueClaimFromDeposit,
-  findUnmatchedDeposit, RefundValidationError,
+  findUnmatchedDeposit,
 } from './recovery';
 import {
   getSession, deleteSession, saveSession, setClaim, getClaim, generateClaimCode,
-  updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
+  updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash,
   markClaimFundedFromPending, lockClaimForPayout, getSenderClaims,
   getExpiredUnmatchedClaims, reviveExpiredToFunded, getUnmatchedDeposits, matchDeposit,
-  supabase,
   type Claim, type PayoutMethod, type ClaimStatus
 } from './state';
-import { config, ADMIN_AUTH_CONFIGURED, ERC20_BALANCE_ABI } from './config';
+import { config, ERC20_BALANCE_ABI } from './config';
 import { startServer } from './server';
 
 dotenv.config();
