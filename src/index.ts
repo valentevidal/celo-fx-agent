@@ -1,47 +1,17 @@
 import { Telegraf, Markup } from 'telegraf';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
-import { CURRENCIES, supportedCurrencyList } from './corridors';
-import {
-  cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
-  senderNameReply, transferDetailsReply,
-  type SendIntentDraft,
-} from './llm';
-import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
-import { fmt, txExplorerUrl } from './format';
-import { estimateUsdToCurrency } from './fx';
-import { sendEmail, buildClaimEmail } from './email';
-import { paymentUrl, createPaymentReference } from './http-helpers';
-import { processSwitchWebhook } from './http/switch-webhook';
-import { handlePublicRoute } from './http/public-routes';
-import { handleAdminRoute } from './http/admin-routes';
+import { ALL_CHAINS, chainLabel } from './chains';
 import { scanForAmount, reconcileDeposits } from './scanner';
-import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
-import {
-  executeWalletPayout,
-  executeWalletPayoutPlan,
-  executeWalletRefundPlan,
-  executeEscrowTransferTo,
-  parseCompletedRefundSourceTxHashes,
-  parseWalletTransferPlan,
-  pendingRefundTransfers,
-} from './payout';
+import { executeEscrowTransferTo } from './payout';
 import { type AdminEscrowBalance } from './admin';
 import {
-  refundClaimToPayer, refundDepositToSender, issueClaimFromDeposit,
-  findUnmatchedDeposit,
-} from './recovery';
-import {
-  getSession, deleteSession, saveSession, setClaim, getClaim, generateClaimCode,
-  updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash,
-  markClaimFundedFromPending, lockClaimForPayout, getSenderClaims,
-  getExpiredUnmatchedClaims, reviveExpiredToFunded, getUnmatchedDeposits, matchDeposit,
-  type Claim, type PayoutMethod, type ClaimStatus
+  getClaim, updateClaimStatus, getPendingClaims,
+  markClaimFundedFromPending, getExpiredUnmatchedClaims, reviveExpiredToFunded,
+  matchDeposit, type Claim,
 } from './state';
 import { config, ERC20_BALANCE_ABI } from './config';
 import { startServer } from './server';
-import { onboardingKeyboard, payoutMethodKeyboard } from './bot/keyboards';
-import { showTransferForm, updateTransferForm } from './bot/transfer-form';
 import { processClaim, registerClaimHandlers } from './bot/claim';
 import { registerPayoutHandlers } from './bot/payout';
 import { registerTextRouter } from './bot/text-router';
@@ -50,11 +20,7 @@ import { registerOnboardingHandlers } from './bot/onboarding';
 
 dotenv.config();
 
-// Destructure for readable call sites (these are read once at startup).
-const {
-  TELEGRAM_BOT_TOKEN, MAX_USD, PAY_API_BASE_URL,
-  SWITCH_PAYOUT_CURRENCY,
-} = config;
+const { TELEGRAM_BOT_TOKEN } = config;
 
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
   const balances: AdminEscrowBalance[] = [];
