@@ -315,7 +315,7 @@ export async function getExpiredUnmatchedClaims(): Promise<Claim[]> {
     .eq('status', 'expired')
     .like('code', 'PAY-%')
     .or('source_tx_hash.is.null,source_tx_hash.eq.')
-    .gte('created_at', new Date(sinceMs).toISOString())
+    .gte('created_at', sinceMs)
     .order('created_at', { ascending: true });
   if (error) { console.error('getExpiredUnmatchedClaims error:', error.message); return []; }
   return (data || []).map(mapClaimRow);
@@ -334,7 +334,7 @@ export async function findClaimByPayerWallet(walletAddress: string): Promise<Cla
     .like('code', 'PAY-%')
     .in('status', ['pending', 'expired'])
     .ilike('payout_details->>payer', `%${walletAddress.toLowerCase()}%`)
-    .gte('created_at', new Date(sinceMs).toISOString())
+    .gte('created_at', sinceMs)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -569,9 +569,20 @@ export interface DepositRow {
  */
 export async function recordDeposits(rows: DepositRow[]): Promise<void> {
   if (!rows.length) return;
+  // Map camelCase to snake_case for DB
+  const dbRows = rows.map(r => ({
+    chain: r.chain,
+    token: r.token,
+    amount_raw: r.amountRaw,
+    amount_usd: r.amountUsd,
+    from_address: r.fromAddress,
+    tx_hash: r.txHash,
+    log_index: r.logIndex,
+    detected_at: r.detectedAt,
+  }));
   const { error } = await supabase()
     .from('deposits')
-    .upsert(rows, {
+    .upsert(dbRows, {
       onConflict: 'tx_hash,log_index',
       ignoreDuplicates: true,
     });
