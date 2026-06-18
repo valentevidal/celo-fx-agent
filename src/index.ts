@@ -40,6 +40,7 @@ import {
 } from './state';
 import { config, ERC20_BALANCE_ABI } from './config';
 import { startServer } from './server';
+import { onboardingKeyboard, payoutMethodKeyboard } from './bot/keyboards';
 
 dotenv.config();
 
@@ -114,27 +115,6 @@ async function getBotUsername(): Promise<string> {
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
-
-function onboardingKeyboard() {
-  return Markup.inlineKeyboard([
-    [Markup.button.callback('Send money', 'role_send')],
-    [Markup.button.callback('Claim money', 'role_claim')],
-    [Markup.button.callback('See supported countries', 'show_currencies')],
-  ]);
-}
-
-function payoutMethodKeyboard() {
-  return Markup.inlineKeyboard([
-    [
-      Markup.button.callback('🏦 Bank account', 'payout_bank'),
-      Markup.button.callback('📱 Airtime & data', 'payout_airtime'),
-    ],
-    [
-      Markup.button.callback('💳 Virtual card', 'payout_card'),
-      Markup.button.callback('🪙 Crypto wallet', 'payout_wallet'),
-    ],
-  ]);
-}
 
 // ---------------------------------------------------------------------------
 // Inline transfer form
