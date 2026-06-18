@@ -9,6 +9,7 @@ import {
   type SendIntentDraft,
 } from './llm';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
+import { fmt, txExplorerUrl } from './format';
 import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
@@ -40,13 +41,6 @@ dotenv.config();
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TELEGRAM_BOT_TOKEN) {
   throw new Error('TELEGRAM_BOT_TOKEN is required');
-}
-
-function txExplorerUrl(chain: ChainId, txHash: string): string {
-  if (chain === 'celo') return `https://celoscan.io/tx/${txHash}`;
-  if (chain === 'arbitrum') return `https://arbiscan.io/tx/${txHash}`;
-  if (chain === 'base') return `https://basescan.org/tx/${txHash}`;
-  return `https://solscan.io/tx/${txHash}`;
 }
 
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
@@ -145,9 +139,6 @@ const ERC20_BALANCE_ABI = [
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const fmt = (n: number) =>
-  n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 2 : 0 });
 
 function onboardingKeyboard() {
   return Markup.inlineKeyboard([
