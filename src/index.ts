@@ -3,6 +3,11 @@ import { randomBytes, createHmac, timingSafeEqual } from 'crypto';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './corridors';
+import {
+  cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
+  senderNameReply, transferDetailsReply,
+  type SendIntentDraft,
+} from './llm';
 import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
@@ -16,6 +21,10 @@ import {
   pendingRefundTransfers,
 } from './payout';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from './admin';
+import {
+  refundClaimToPayer, refundDepositToSender, issueClaimFromDeposit,
+  findUnmatchedDeposit, RefundValidationError,
+} from './recovery';
 import {
   getSession, deleteSession, setClaim, getClaim, generateClaimCode,
   updateClaimStatus, getPendingClaims, getAllClaims, getClaimBySourceTxHash, getClaimByProviderReference,
@@ -93,13 +102,19 @@ async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
 
 const bot = new Telegraf(TELEGRAM_BOT_TOKEN);
 
+let cachedBotUsername = '';
+async function getBotUsername(): Promise<string> {
+  if (!cachedBotUsername) {
+    const me = await bot.telegram.getMe();
+    cachedBotUsername = me.username;
+  }
+  return cachedBotUsername;
+}
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
-const LLM_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4';
-const LLM_API_KEY = process.env.OPENAI_API_KEY || '';
-const LLM_MODEL = process.env.OPENAI_MODEL || 'glm-5.1';
 const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
 const MAX_USD = Number(process.env.MAX_USD || '2000');
 const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
@@ -134,12 +149,6 @@ const ERC20_BALANCE_ABI = [
 const fmt = (n: number) =>
   n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 2 : 0 });
 
-function cleanName(text: string): string | undefined {
-  const name = text.trim().replace(/\s+/g, ' ');
-  if (name.length < 2 || name.length > 80 || /[,/\\]/.test(name)) return undefined;
-  return name;
-}
-
 function onboardingKeyboard() {
   return Markup.inlineKeyboard([
     [Markup.button.callback('Send money', 'role_send')],
@@ -159,6 +168,101 @@ function payoutMethodKeyboard() {
       Markup.button.callback('🪙 Crypto wallet', 'payout_wallet'),
     ],
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Inline transfer form
+// ---------------------------------------------------------------------------
+
+function renderTransferFormSVG(draft: SendIntentDraft): string {
+  const countryLabel = draft.toCurrency
+    ? CURRENCIES[draft.toCurrency.toUpperCase()]?.country || 'Select country'
+    : 'Select a country';
+  const amountLabel = draft.amountUsd ? `$${draft.amountUsd}` : 'Enter amount';
+  const recipientLabel = draft.recipientName || 'Enter name';
+  
+  const countryFilled = !!draft.toCurrency;
+  const amountFilled = !!draft.amountUsd;
+  const recipientFilled = !!draft.recipientName;
+
+  return `<svg width="400" height="280" viewBox="0 0 400 280" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .title { font: 600 18px -apple-system, system-ui, sans-serif; fill: #1a1a1a; }
+    .label { font: 500 14px -apple-system, system-ui, sans-serif; fill: #666; }
+    .value { font: 400 15px -apple-system, system-ui, sans-serif; fill: #1a1a1a; }
+    .placeholder { font: 400 15px -apple-system, system-ui, sans-serif; fill: #999; font-style: italic; }
+    .icon { stroke: #666; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-filled { stroke: #0066ff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .row { fill: #f8f9fa; rx: 8; }
+    .row-filled { fill: #f0f7ff; rx: 8; }
+    .hint { font: 400 12px -apple-system, system-ui, sans-serif; fill: #999; }
+  </style>
+  
+  <rect width="400" height="280" fill="white" rx="12"/>
+  
+  <text x="24" y="36" class="title">New Transfer</text>
+  
+  <!-- To row -->
+  <rect x="16" y="56" width="368" height="52" class="${countryFilled ? 'row-filled' : 'row'}"/>
+  <g transform="translate(28, 74)" class="icon ${countryFilled ? 'icon-filled' : ''}">
+    <circle cx="8" cy="8" r="7"/>
+    <path d="M1 8H15"/>
+    <path d="M8 1C9.5 3 10 5.5 10 8C10 10.5 9.5 13 8 15C6.5 13 6 10.5 6 8C6 5.5 6.5 3 8 1Z"/>
+  </g>
+  <text x="56" y="76" class="label">To</text>
+  <text x="56" y="96" class="${countryFilled ? 'value' : 'placeholder'}">${countryLabel}</text>
+  
+  <!-- Amount row -->
+  <rect x="16" y="116" width="368" height="52" class="${amountFilled ? 'row-filled' : 'row'}"/>
+  <g transform="translate(28, 134)" class="icon ${amountFilled ? 'icon-filled' : ''}">
+    <path d="M8 1V15"/>
+    <path d="M11 4H6.5C5.67 4 5 4.67 5 5.5C5 6.33 5.67 7 6.5 7H9.5C10.33 7 11 7.67 11 8.5C11 9.33 10.33 10 9.5 10H5"/>
+  </g>
+  <text x="56" y="136" class="label">Amount</text>
+  <text x="56" y="156" class="${amountFilled ? 'value' : 'placeholder'}">${amountLabel}</text>
+  
+  <!-- Recipient row -->
+  <rect x="16" y="176" width="368" height="52" class="${recipientFilled ? 'row-filled' : 'row'}"/>
+  <g transform="translate(28, 194)" class="icon ${recipientFilled ? 'icon-filled' : ''}">
+    <path d="M13 15V13.5C13 12.7 12.68 11.93 12.12 11.37C11.56 10.81 10.8 10.5 10 10.5H4C3.2 10.5 2.44 10.81 1.88 11.37C1.32 11.93 1 12.7 1 13.5V15"/>
+    <circle cx="7" cy="5" r="3"/>
+  </g>
+  <text x="56" y="196" class="label">Recipient</text>
+  <text x="56" y="216" class="${recipientFilled ? 'value' : 'placeholder'}">${recipientLabel}</text>
+  
+  <text x="200" y="256" text-anchor="middle" class="hint">Tap each field to fill it in</text>
+</svg>`;
+}
+
+function transferFormKeyboard(draft: SendIntentDraft) {
+  const countryLabel = draft.toCurrency
+    ? CURRENCIES[draft.toCurrency.toUpperCase()]?.country || 'Select country'
+    : 'Select country';
+  const amountLabel = draft.amountUsd ? `$${draft.amountUsd}` : 'Enter amount';
+  const recipientLabel = draft.recipientName || 'Enter name';
+
+  const isComplete = draft.amountUsd && draft.toCurrency && draft.recipientName;
+
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(`→ To: ${countryLabel}`, 'form_country')],
+    [Markup.button.callback(`$ Amount: ${amountLabel}`, 'form_amount')],
+    [Markup.button.callback(`@ Recipient: ${recipientLabel}`, 'form_recipient')],
+    ...(isComplete ? [[Markup.button.callback('✓ Send Transfer', 'form_submit')]] : []),
+  ]);
+}
+
+async function showTransferForm(ctx: any, draft: SendIntentDraft = {}) {
+  const s = getSession(ctx.chat!.id);
+  s.pendingIntentData = draft;
+  s.stage = 'idle';
+  
+  const svg = renderTransferFormSVG(draft);
+  const svgBuffer = Buffer.from(svg, 'utf-8');
+  
+  await ctx.replyWithDocument(
+    { source: svgBuffer, filename: 'transfer-form.svg' },
+    { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+  );
 }
 
 function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botUsername?: string } = {}): string {
@@ -318,7 +422,7 @@ function buildClaimEmail(payload: {
       `${senderLine} ${amountLine} through Settley Send.\n\n` +
       `Your claim code: ${payload.claimCode}\n\n` +
       `Open Telegram to collect:\n${claimUrl}\n\n` +
-      `You pick where it lands — bank account, mobile wallet, or crypto wallet. No fees to claim.`,
+      `You pick where it lands — bank account, airtime, card, or crypto wallet. No fees to claim.`,
     html: `<!doctype html>
 <html>
   <body style="margin:0;background:#f0fdf4;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
@@ -335,7 +439,7 @@ function buildClaimEmail(payload: {
               <td style="padding:32px 28px 16px;">
                 <p style="margin:0 0 10px;color:#0f6b4b;font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;">You have money waiting</p>
                 <h1 style="margin:0 0 14px;font-size:28px;line-height:1.2;color:#111111;font-weight:800;">${safeSender} sent you ${amountLine}</h1>
-                <p style="margin:0;color:#6b7280;font-size:15px;line-height:1.6;">Use your claim code to collect the funds in Telegram. You choose how it's paid out — bank account, mobile wallet, or crypto.</p>
+                <p style="margin:0;color:#6b7280;font-size:15px;line-height:1.6;">Use your claim code to collect the funds in Telegram. You choose how it's paid out — bank account, airtime, card, or crypto wallet.</p>
               </td>
             </tr>
             <tr>
@@ -351,7 +455,7 @@ function buildClaimEmail(payload: {
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #f0f0f0;border-bottom:1px solid #f0f0f0;font-size:14px;">
                   <tr><td style="padding:11px 0;color:#6b7280;">Amount</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">$${payload.amountUsd} USD</td></tr>
                   ${localHtml}
-                  <tr><td style="padding:11px 0;color:#6b7280;">Payout options</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">Bank · Mobile wallet · Crypto</td></tr>
+                  <tr><td style="padding:11px 0;color:#6b7280;">Payout options</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">Bank · Airtime · Card · Crypto</td></tr>
                   <tr><td style="padding:11px 0;color:#6b7280;">Claim fees</td><td align="right" style="padding:11px 0;color:#0f6b4b;font-weight:700;">None</td></tr>
                 </table>
               </td>
@@ -374,139 +478,6 @@ function buildClaimEmail(payload: {
   </body>
 </html>`,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Intent extraction (LLM)
-// ---------------------------------------------------------------------------
-
-interface Intent {
-  amount: number | null;
-  toCurrency: string | null;
-  recipientName: string | null;
-  needsHelp: boolean;
-  language: string;
-  greeting: string;
-}
-interface SendIntentDraft {
-  amountUsd?: number;
-  toCurrency?: string;
-  recipientName?: string;
-}
-
-function normalizeRecipientName(value?: string | null): string | undefined {
-  if (!value) return undefined;
-  return cleanName(value);
-}
-
-function mergeIntentDraft(current: SendIntentDraft | undefined, intent: Intent): SendIntentDraft {
-  const amountUsd = intent.amount ?? current?.amountUsd;
-  const toCurrency = (intent.toCurrency || current?.toCurrency || '').toUpperCase() || undefined;
-  const recipientName = normalizeRecipientName(intent.recipientName) || normalizeRecipientName(current?.recipientName);
-  return { amountUsd, toCurrency, recipientName };
-}
-
-function composeMissingDetailsPrompt(draft: SendIntentDraft): string {
-  const missing: string[] = [];
-  if (!draft.amountUsd) missing.push('amount in USD');
-  if (!draft.toCurrency) missing.push('country');
-  if (!draft.recipientName) missing.push('recipient name');
-  if (!missing.length) return '';
-  if (missing.length === 1) return `I still need the ${missing[0]}.`;
-  return `I still need ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}.`;
-}
-
-function senderNameReply(context: Record<string, unknown> = {}): string {
-  if (context.previousInputCouldNotBeUsed) {
-    return "I didn't catch that — what name should your recipient see for this transfer?";
-  }
-  return "One last thing — what name should the receiver see from you? Your first name or a nickname is fine.";
-}
-
-function transferDetailsReply(context: Record<string, unknown> = {}): string {
-  const missing = (context.missing as string[] | undefined) || [];
-  const reason = context.reason as string | undefined;
-
-  if (reason === 'sender_started_over' || reason === 'sender_changing_transfer_details') {
-    return "No problem — who are you sending to, how much (in USD), and what country are they in?";
-  }
-  if (missing.includes('recipientName') && !missing.includes('amountUsd')) {
-    const amount = context.amountUsd as number | undefined;
-    const country = context.country as string | undefined;
-    if (amount && country) return `Got it! Who is receiving the $${amount} in ${country}?`;
-    return "Who is this transfer going to? Just their name or nickname is fine.";
-  }
-  if (missing.includes('amountUsd')) {
-    return "How much would you like to send (in USD)?";
-  }
-  if (context.senderName) {
-    return `Got it, ${context.senderName}! Who are you sending to, how much (in USD), and what country are they in?`;
-  }
-  return "Who are you sending to, how much (in USD), and what country are they in?\n\nExample: _Send $50 to Amara in Nigeria_";
-}
-
-async function extractIntent(userMessage: string, context: SendIntentDraft = {}): Promise<Intent> {
-  try {
-    const contextJson = JSON.stringify({
-      amountUsd: context.amountUsd ?? null,
-      toCurrency: context.toCurrency ?? null,
-      recipientName: context.recipientName ?? null,
-    });
-    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${LLM_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: LLM_MODEL,
-        messages: [
-          {
-            role: 'system',
-            content: `You are the live SettleySend bot persona: warm, calm, concise, and human.
-Your users may not be tech-savvy, so avoid jargon and robotic phrasing.
-Keep the conversation natural and short while collecting transfer details.
-
-Current known transfer context (may be partial): ${contextJson}
-If a value is missing in the latest user message but present in context, carry it forward in your extraction.
-
-1. Detect the user's language (e.g., "en", "es", "fr", "sw", "zh", "pt", "ar").
-2. Extract the amount in USD, target currency/country, and the recipient/person label if present.
-3. CRITICAL: If the amount, country, OR recipient is missing, set needsHelp: true and provide a warm, 1-2 sentence greeting asking only for the missing info. Do not guess.
-4. If all three are present, set needsHelp: false.
-5. Do not ask the sender for relationship, purpose, source of funds, or a rigid comma-separated format. If extra checks are needed, they happen when the receiver claims.
-6. Do not constrain the sender to a sample phrase. Interpret direct commands, sentence fragments, corrections, follow-up answers, names, nicknames, family labels, city names, country names, currency names, and ISO currency codes.
-
-Return ONLY a valid JSON object with this exact schema:
-{
-  "amount": number | null,
-  "toCurrency": string | null,
-  "recipientName": string | null,
-  "needsHelp": boolean,
-  "language": string,
-  "greeting": string
-}`,
-          },
-          { role: 'user', content: userMessage },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    });
-    const data = await response.json();
-    const raw = data.choices?.[0]?.message?.content || '{}';
-    const match = raw.match(/\{[\s\S]*\}/);
-    return JSON.parse(match ? match[0] : raw);
-  } catch (error) {
-    console.error('LLM intent error:', error);
-    return {
-      amount: context.amountUsd ?? null,
-      toCurrency: context.toCurrency ?? null,
-      recipientName: context.recipientName ?? null,
-      needsHelp: true,
-      language: 'en',
-      greeting: composeMissingDetailsPrompt(context) || 'I need the receiver, amount, and destination to continue.',
-    };
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -535,7 +506,7 @@ bot.start(async (ctx) => {
   if (payload === 'send') {
     const s = getSession(ctx.chat.id);
     s.stage = 'idle';
-    ctx.reply(await transferDetailsReply({ entrypoint: 'start_send' }));
+    await showTransferForm(ctx, {});
     return;
   }
 
@@ -570,7 +541,113 @@ bot.action('role_send', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession((ctx as any).chat.id);
   s.stage = 'idle';
-  ctx.reply(await transferDetailsReply({ entrypoint: 'send_button' }));
+  await showTransferForm(ctx, {});
+});
+
+// ---- Inline form callbacks ----
+
+bot.action('form_country', async (ctx) => {
+  await ctx.answerCbQuery();
+  const buttons: any[][] = [];
+  const entries = Object.entries(CURRENCIES);
+  for (let i = 0; i < entries.length; i += 2) {
+    const row: any[] = [];
+    for (let j = i; j < Math.min(i + 2, entries.length); j++) {
+      const [code, currency] = entries[j];
+      row.push(Markup.button.callback(currency.country, `form_set_country_${code}`));
+    }
+    buttons.push(row);
+  }
+  buttons.push([Markup.button.callback('Back', 'form_back')]);
+  ctx.reply('Select destination country:', Markup.inlineKeyboard(buttons));
+});
+
+async function updateTransferForm(ctx: any, draft: SendIntentDraft) {
+  const svg = renderTransferFormSVG(draft);
+  const svgBuffer = Buffer.from(svg, 'utf-8');
+  
+  try {
+    await ctx.editMessageMedia({
+      type: 'document',
+      media: { source: svgBuffer, filename: 'transfer-form.svg' },
+      caption: 'Tap a field below to fill it in.',
+      ...transferFormKeyboard(draft)
+    });
+  } catch {
+    // If edit fails, send a new message
+    await ctx.replyWithDocument(
+      { source: svgBuffer, filename: 'transfer-form.svg' },
+      { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+    );
+  }
+}
+
+for (const [code, currency] of Object.entries(CURRENCIES)) {
+  bot.action(`form_set_country_${code}`, async (ctx) => {
+    await ctx.answerCbQuery();
+    const s = getSession(ctx.chat!.id);
+    const draft = s.pendingIntentData || {};
+    draft.toCurrency = code;
+    s.pendingIntentData = draft;
+    
+    await updateTransferForm(ctx, draft);
+  });
+}
+
+bot.action('form_amount', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  s.stage = 'awaiting_form_amount';
+  ctx.reply('How much would you like to send (in USD)?\n\nExample: 50');
+});
+
+bot.action('form_recipient', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  s.stage = 'awaiting_form_recipient';
+  ctx.reply('What\'s the recipient\'s name?\n\nJust their first name or nickname is fine.');
+});
+
+bot.action('form_back', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  const draft = s.pendingIntentData || {};
+  s.stage = 'idle';
+  
+  await updateTransferForm(ctx, draft);
+});
+
+bot.action('form_submit', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSession(ctx.chat!.id);
+  const draft = s.pendingIntentData;
+  
+  if (!draft?.amountUsd || !draft.toCurrency || !draft.recipientName) {
+    ctx.reply('Please fill in all fields first.');
+    return;
+  }
+  
+  const code = draft.toCurrency.toUpperCase();
+  const currency = CURRENCIES[code];
+  if (!currency) {
+    ctx.reply('Invalid currency selected. Please start over.');
+    s.pendingIntentData = undefined;
+    return;
+  }
+  
+  // Check if sender name is set
+  if (!s.senderName) {
+    // Transition to sender name prompt, preserving the draft
+    s.stage = 'awaiting_sender_name';
+    ctx.reply(await senderNameReply({ capturedTransferDraft: draft }));
+    return;
+  }
+  
+  // Clear form state
+  s.pendingIntentData = undefined;
+  s.stage = 'idle';
+  
+  await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
 });
 
 bot.action('role_claim', async (ctx) => {
@@ -666,6 +743,12 @@ bot.command('claim', async (ctx) => {
 
 // ---- /mycodes — sender views past claim codes and can resend email ----------
 
+const SELF_REFUNDABLE_STATUSES: ClaimStatus[] = ['pending', 'funded', 'bridging', 'delivering', 'expired', 'refund_pending'];
+
+function isSelfRefundable(claim: Claim): boolean {
+  return SELF_REFUNDABLE_STATUSES.includes(claim.status) && parseWalletTransferPlan(claim.payoutDetails).length > 0;
+}
+
 bot.command('mycodes', async (ctx) => {
   const chatId = ctx.chat!.id;
   const codes = await getSenderClaims(chatId);
@@ -677,31 +760,119 @@ bot.command('mycodes', async (ctx) => {
     return;
   }
 
-  const statusEmoji: Record<string, string> = {
-    pending: '⏳', funded: '📦', delivering: '📫', claimed: '📬',
-    paying: '⏳', settled: '✅', expired: '❌',
-    refund_pending: '↩️', refunding: '↩️', refunded: '↩️', bridging: '🌉',
+  const statusLabel: Record<string, string> = {
+    pending: 'Awaiting payment',
+    funded: 'Ready to claim',
+    delivering: 'Sent to receiver',
+    claimed: 'Claimed',
+    paying: 'Processing payout',
+    settled: 'Completed',
+    expired: 'Expired',
+    refund_pending: 'Refund pending',
+    refunding: 'Refunding',
+    refunded: 'Refunded',
+    bridging: 'Bridging',
   };
 
-  const lines = codes.map((c) => {
-    const emoji = statusEmoji[c.status] || '•';
-    const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    return `${emoji} \`${c.code}\` · $${c.amountUsd} · ${c.status} · ${date}`;
-  });
+  // Group codes by status for cleaner display
+  const unspent = codes.filter(c => !['claimed', 'settled', 'refunded'].includes(c.status));
+  const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
 
-  const resendable = codes.filter((c) => c.status === 'funded' || c.status === 'delivering');
-  const buttons = resendable.map((c) =>
-    [Markup.button.callback(`Resend email for ${c.code}`, `resend_email_${c.code}`)]
-  );
+  const lines: string[] = [];
+  const buttons: any[][] = [];
+
+  if (unspent.length) {
+    lines.push('*Unspent transfers*');
+    for (const c of unspent) {
+      const label = statusLabel[c.status] || c.status;
+      const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+      
+      // Add action buttons for each unspent code
+      const row: any[] = [];
+      row.push(Markup.button.callback('Copy link', `mycodes_link_${c.code}`));
+      row.push(Markup.button.callback('Send email', `resend_email_${c.code}`));
+      buttons.push(row);
+      
+      if (isSelfRefundable(c)) {
+        buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
+      }
+    }
+  }
+
+  if (completed.length) {
+    lines.push('\n*Completed*');
+    for (const c of completed) {
+      const label = statusLabel[c.status] || c.status;
+      const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+    }
+  }
 
   await ctx.reply(
-    `*Your recent transfers* (${codes.length} code${codes.length === 1 ? '' : 's'}):\n\n` +
-    lines.join('\n') +
-    (resendable.length ? '\n\nTap below to resend the claim email to your recipient:' : ''),
+    lines.join('\n') + '\n\nTap below to copy a link, send an email, or request a refund.',
     buttons.length
       ? Markup.inlineKeyboard(buttons)
       : {}
   );
+});
+
+// ---- /mycodes — copy link for a specific code ------------------------------
+
+bot.action(/^mycodes_link_(STL-.+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1];
+  const claim = await getClaim(code);
+  if (!claim || claim.senderChatId !== ctx.chat!.id) {
+    ctx.reply('Claim not found.');
+    return;
+  }
+  const claimLink = claim.paymentLink || `https://t.me/${ctx.botInfo.username}?start=claim_${code}`;
+  ctx.reply(
+    `Claim link for \`${code}\`:\n\n${claimLink}\n\nShare this with the receiver.`,
+    { disable_notification: true }
+  );
+});
+
+// ---- Self-serve refund: sender reclaims their own unclaimed transfer -------
+
+bot.action(/^refund_self_(STL-.+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1];
+  const claim = await getClaim(code);
+  if (!claim || claim.senderChatId !== ctx.chat!.id) {
+    ctx.reply('Claim not found.');
+    return;
+  }
+  if (!isSelfRefundable(claim)) {
+    ctx.reply(`\`${code}\` isn't refundable right now (status: ${claim.status}).`);
+    return;
+  }
+  const wallet = claim.payoutDetails?.payer || '';
+  const masked = wallet ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}` : 'your wallet';
+  ctx.reply(
+    `Refund **$${claim.amountUsd}** from \`${code}\` back to ${masked}?\n\nThis can't be undone.`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('✅ Yes, refund me', `confirm_refund_self_${code}`)],
+      [Markup.button.callback('Cancel', 'restart')],
+    ])
+  );
+});
+
+bot.action(/^confirm_refund_self_(STL-.+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1];
+  const claim = await getClaim(code);
+  if (!claim || claim.senderChatId !== ctx.chat!.id || !isSelfRefundable(claim)) {
+    ctx.reply(`\`${code}\` is no longer refundable.`);
+    return;
+  }
+  try {
+    const { txHashes } = await refundClaimToPayer(claim, { source: `sender:${ctx.chat!.id}` });
+    ctx.reply(`✅ Refunded. Tx: \`${txHashes[0]?.slice(0, 18)}…\``);
+  } catch (e: any) {
+    ctx.reply(`⚠️ Refund failed: ${e.message}. It's queued — try again shortly or contact support.`);
+  }
 });
 
 // ---- Resend claim email for a specific code --------------------------------
@@ -900,7 +1071,7 @@ bot.on('text', async (ctx) => {
     deleteSession(ctx.chat.id);
     const next = getSession(ctx.chat.id);
     next.stage = 'idle';
-    ctx.reply(await transferDetailsReply({ entrypoint: 'text_command' }));
+    await showTransferForm(ctx, {});
     return;
   }
 
@@ -927,6 +1098,7 @@ bot.on('text', async (ctx) => {
 
     s.senderName = senderName;
     const draft = s.pendingIntentData;
+    
     if (draft?.amountUsd && draft.amountUsd > 0 && draft.amountUsd <= MAX_USD) {
       const code = (draft.toCurrency || '').toUpperCase();
       const currency = CURRENCIES[code];
@@ -955,8 +1127,9 @@ bot.on('text', async (ctx) => {
       }
     }
 
+    // If draft is incomplete, start the inline form flow
     s.stage = 'idle';
-    ctx.reply(await transferDetailsReply({ senderName }));
+    await showTransferForm(ctx, draft || {});
     return;
   }
 
@@ -982,6 +1155,51 @@ bot.on('text', async (ctx) => {
     s.pendingIntentData = undefined;
 
     await processQuote(ctx, amount, code, recipientName);
+    return;
+  }
+
+  // --- Inline form input handlers ---
+  if (s.stage === 'awaiting_form_amount') {
+    const amountMatch = text.match(/\$?\s?(\d+(?:\.\d{1,2})?)/);
+    const amount = amountMatch ? parseFloat(amountMatch[1]) : NaN;
+    
+    if (isNaN(amount) || amount <= 0 || amount > MAX_USD) {
+      ctx.reply(`Please enter a valid amount between $1 and $${MAX_USD}.`);
+      return;
+    }
+    
+    const draft = s.pendingIntentData || {};
+    draft.amountUsd = amount;
+    s.pendingIntentData = draft;
+    s.stage = 'idle';
+    
+    const svg = renderTransferFormSVG(draft);
+    const svgBuffer = Buffer.from(svg, 'utf-8');
+    await ctx.replyWithPhoto(
+      { source: svgBuffer },
+      { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+    );
+    return;
+  }
+  
+  if (s.stage === 'awaiting_form_recipient') {
+    const recipientName = cleanName(text);
+    if (!recipientName) {
+      ctx.reply("That doesn't look like a valid name. Please try again.");
+      return;
+    }
+    
+    const draft = s.pendingIntentData || {};
+    draft.recipientName = recipientName;
+    s.pendingIntentData = draft;
+    s.stage = 'idle';
+    
+    const svg = renderTransferFormSVG(draft);
+    const svgBuffer = Buffer.from(svg, 'utf-8');
+    await ctx.replyWithPhoto(
+      { source: svgBuffer },
+      { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
+    );
     return;
   }
 
@@ -1026,14 +1244,22 @@ bot.on('text', async (ctx) => {
     const success = await sendEmail(emailPayload.to, emailPayload.subject, emailPayload.text, emailPayload.html);
     
     if (success) {
-      await ctx.reply(`✅ Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+      await ctx.reply(
+        `Email sent to ${email}.\n\n` +
+        `You can also copy the link below or send to another email.`,
+        Markup.inlineKeyboard([
+          [Markup.button.callback('Copy link', 'delivery_link')],
+          [Markup.button.callback('Send by email', 'delivery_email')],
+          [Markup.button.callback('Done', 'restart')]
+        ])
+      );
     } else {
-      await ctx.reply(`⚠️ Email delivery failed. Please copy this code manually and send it to your recipient: \`${claimCode}\``);
+      await ctx.reply(`Email delivery failed. Please copy this code manually and send it to your recipient: \`${claimCode}\``);
     }
 
     if (claim) await updateClaimStatus(claimCode, 'delivering');
-    s.stage = 'idle';
-    s.pendingClaimCode = undefined;
+    // Return to delivery menu so user can also copy link or send another email
+    s.stage = 'awaiting_delivery_choice';
     return;
   }
 
@@ -1512,29 +1738,32 @@ bot.action('change_details', async (ctx) => {
 bot.action('delivery_link', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  if (s.stage !== 'awaiting_delivery_choice' || !s.pendingClaimCode) return;
+  if (!s.pendingClaimCode) return;
   
   const claim = await getClaim(s.pendingClaimCode);
   const claimLink = claim?.paymentLink || `https://t.me/${ctx.botInfo.username}?start=claim_${s.pendingClaimCode}`;
   
-  ctx.reply(
-    `Here is the claim link to share:\n\n` +
+  await ctx.reply(
+    `Claim link:\n\n` +
     `${claimLink}\n\n` +
-    `Send this to the receiver. They can choose bank, airtime, card, or wallet when they claim.`,
+    `Share this with the receiver. They can choose bank, airtime, card, or wallet when they claim.`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('✅ Done, Start New Transfer', 'restart')]
+      [Markup.button.callback('Copy link', 'delivery_link')],
+      [Markup.button.callback('Send by email', 'delivery_email')],
+      [Markup.button.callback('Done', 'restart')]
     ])
   );
-  s.stage = 'idle'; // Sender flow is complete
+  // Keep stage and pendingClaimCode alive so user can also send email
+  s.stage = 'awaiting_delivery_choice';
 });
 
 bot.action('delivery_email', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  if (s.stage !== 'awaiting_delivery_choice' || !s.pendingClaimCode) return;
+  if (!s.pendingClaimCode) return;
   
   s.stage = 'awaiting_email_input';
-  ctx.reply("Great! Please enter the receiver's email address:");
+  ctx.reply("Enter the receiver's email address:");
 });
 
 bot.action(/^alt_currency_(.+)/, async (ctx) => {
@@ -1609,11 +1838,11 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Claim | un
   });
 
   ctx.reply(
-    `✅ Claim code generated.\n\n` +
-      `Claim code: **${claimCode}**\n\n` +
-      `Share it with the receiver so they can choose bank account or wallet payout.`,
+    `Claim code generated.\n\n` +
+      `Code: \`${claimCode}\`\n\n` +
+      `Share it with the receiver. They choose where it lands — bank, airtime, card, or wallet.`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('Copy claim link', 'delivery_link')],
+      [Markup.button.callback('Copy link', 'delivery_link')],
       [Markup.button.callback('Send by email', 'delivery_email')],
       [Markup.button.callback('Done', 'restart')]
     ])
@@ -2277,6 +2506,43 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Admin: raw claim list for the Claims tab — unlike /api/admin/users
+  // (which aggregates into senders/receivers), this returns each claim
+  // row so the dashboard can show a Refund action per claim.
+  if (req.method === 'GET' && path === '/api/admin/claims') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const status = (url.searchParams.get('status') || '').toLowerCase();
+    const limit = Number(url.searchParams.get('limit') || 200);
+
+    let claims = await getAllClaims();
+    if (status && isValidClaimStatus(status)) {
+      claims = claims.filter((claim) => claim.status === status);
+    }
+    claims = claims
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, Number.isFinite(limit) && limit > 0 ? limit : 200);
+
+    const rows = claims.map((claim) => ({
+      code: claim.code,
+      status: claim.status,
+      amountUsd: claim.amountUsd,
+      chain: claim.sourceChain,
+      token: claim.sourceToken,
+      payerWallet: claim.payoutDetails?.payer || '',
+      createdAt: claim.createdAt,
+      refundable: parseWalletTransferPlan(claim.payoutDetails).length > 0
+        && !['refunded', 'refund_pending', 'refunding'].includes(claim.status),
+    }));
+
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({ claims: rows, total: rows.length }));
+    return;
+  }
+
   // Admin: recover stuck claims — 'paying' without a deposit tx, plus
   // 'refunding' claims stuck for over an hour (refund failed mid-way).
   if (req.method === 'POST' && path === '/api/admin/recover-stuck') {
@@ -2346,61 +2612,18 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ error: 'Claim not found' }));
       return;
     }
-    // The recipient defaults to the recorded payer wallet.
-    const recipient = (recipientAddress || claim.payoutDetails?.payer || '').trim();
-    if (!recipient) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'No recipient address — this claim has no recorded payer wallet. Provide recipientAddress.' }));
-      return;
-    }
-    if (!claim.sourceChain || !claim.sourceToken) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Claim has no source chain/token recorded' }));
-      return;
-    }
-
-    // Build the refund transfer plan from the claim's recorded deposits.
-    const transfers = parseWalletTransferPlan(claim.payoutDetails);
-    if (!transfers.length) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'No refundable transfers recorded on this claim' }));
-      return;
-    }
 
     try {
-      // Execute the refund using the proven escrow transfer primitive.
-      const results: Array<{ token: string; txHash: string }> = [];
-      for (const transfer of transfers) {
-        const result = await executeEscrowTransferTo(
-          claim.sourceChain,
-          transfer.token,
-          recipient as `0x${string}`,
-          transfer.amount,
-        );
-        results.push({ token: result.token, txHash: result.txHash });
-      }
-      const txHashes = results.map((r) => r.txHash);
-      await updateClaimStatus(code, 'refunded', {
-        payoutDetails: {
-          ...(claim.payoutDetails || {}),
-          refundTo: recipient,
-          refundTxHashes: txHashes.join(','),
-          refundedAt: new Date().toISOString(),
-          refundSource: 'admin',
-        },
+      const { recipient, txHashes } = await refundClaimToPayer(claim, {
+        recipientOverride: recipientAddress,
+        source: 'admin',
       });
       res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ code, refunded: true, recipient, txHashes }));
     } catch (e: any) {
       console.error(`Admin refund failed for ${code}:`, e.shortMessage || e.message);
-      await updateClaimStatus(code, 'refund_pending', {
-        payoutDetails: {
-          ...(claim.payoutDetails || {}),
-          refundError: e.shortMessage || e.message,
-          refundFailedAt: new Date().toISOString(),
-        },
-      });
-      res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
+      const status = e instanceof RefundValidationError ? 400 : 502;
+      res.writeHead(status, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Refund execution failed', detail: e.shortMessage || e.message }));
     }
     return;
@@ -2448,56 +2671,73 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // Look up the deposit from the ledger.
-    const { data: depositRow, error: lookupError } = await supabase()
-      .from('deposits')
-      .select('*')
-      .eq('tx_hash', body.txHash)
-      .is('matched_claim_code', null)
-      .limit(1)
-      .maybeSingle();
-    if (lookupError || !depositRow) {
+    const depositRow = await findUnmatchedDeposit(body.txHash);
+    if (!depositRow) {
       res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
       return;
     }
 
     try {
-      // Convert amount_raw (base units) to display amount for executeEscrowTransferTo.
-      const chainConfig = ALL_CHAINS.find((c) => c.id === depositRow.chain);
-      if (!chainConfig) throw new Error(`Unknown chain ${depositRow.chain} for refund`);
-      const tokenConfig = chainConfig.tokens.find((t) => t.symbol === depositRow.token);
-      if (!tokenConfig) throw new Error(`Unknown token ${depositRow.token} on ${depositRow.chain} for refund`);
-      const displayAmount = formatUnits(BigInt(depositRow.amount_raw), tokenConfig.decimals);
-      
-      const result = await executeEscrowTransferTo(
-        depositRow.chain as ChainId,
-        depositRow.token,
-        depositRow.from_address as `0x${string}`,
-        displayAmount,
-      );
-      // Mark the deposit as refunded so it leaves the orphaned view.
-      // Filter by both tx_hash AND log_index to avoid marking sibling deposits.
-      await supabase()
-        .from('deposits')
-        .update({ matched_claim_code: `REFUND:${result.txHash}` })
-        .eq('tx_hash', body.txHash)
-        .eq('log_index', body.logIndex ?? depositRow.log_index)
-        .is('matched_claim_code', null);
+      const result = await refundDepositToSender(depositRow, { source: 'admin' });
       res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({
-        refunded: true,
-        txHash: body.txHash,
-        refundTxHash: result.txHash,
-        recipient: depositRow.from_address,
-        amount: depositRow.amount_usd,
-        chain: depositRow.chain,
-      }));
+      res.end(JSON.stringify({ refunded: true, txHash: body.txHash, ...result }));
     } catch (e: any) {
       console.error(`Admin deposit refund failed for ${body.txHash}:`, e.shortMessage || e.message);
       res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({ error: 'Refund execution failed', detail: e.shortMessage || e.message }));
     }
+    return;
+  }
+
+
+  // Admin: issue a brand-new claim code for an orphaned deposit (money
+  // already sitting in escrow with no claim attached). Uses the deposit's
+  // full recorded amount/chain/token. The new claim records the deposit's
+  // from_address as payer and a refund transfer plan, so it's refundable
+  // later through the same /api/admin/refund path if it goes unclaimed.
+  if (req.method === 'POST' && path === '/api/admin/deposits/issue-claim') {
+    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
+      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const rawBody = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+    let body: { txHash?: string };
+    try {
+      body = JSON.parse(rawBody.toString());
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      return;
+    }
+    if (!body.txHash) {
+      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'txHash is required' }));
+      return;
+    }
+
+    const depositRow = await findUnmatchedDeposit(body.txHash);
+    if (!depositRow) {
+      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
+      res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
+      return;
+    }
+
+    const botUsername = await getBotUsername();
+    const result = await issueClaimFromDeposit(depositRow, {
+      senderChatId: 0,
+      claimLink: (code) => `https://t.me/${botUsername}?start=claim_${code}`,
+      source: 'admin',
+    });
+
+    res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
+    res.end(JSON.stringify({ issued: true, ...result }));
     return;
   }
 
@@ -2647,7 +2887,24 @@ async function configureWebhook() {
   }
 }
 
+async function configureCommandMenu() {
+  try {
+    await bot.telegram.setMyCommands([
+      { command: 'start', description: 'Show the send / claim menu' },
+      { command: 'claim', description: 'Claim a code, e.g. /claim STL-XXXXXXXX' },
+      { command: 'mycodes', description: 'View the codes you have sent and their status' },
+      { command: 'currencies', description: 'See which countries/currencies are supported' },
+      { command: 'help', description: 'How sending and claiming works' },
+      { command: 'cancel', description: 'Cancel the current action and start over' },
+    ]);
+    console.log('Telegram command menu configured');
+  } catch (err: any) {
+    console.error(`Telegram command menu setup failed: ${err?.message || err}`);
+  }
+}
+
 configureWebhook();
+configureCommandMenu();
 
 function shutdown(signal: 'SIGINT' | 'SIGTERM') {
   console.log(`Received ${signal}, shutting down`);

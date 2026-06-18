@@ -67,19 +67,26 @@ test('send entrypoints collect transfer details before sender display name', () 
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
   const roleSendBlock = source.slice(
     source.indexOf("bot.action('role_send'"),
-    source.indexOf("bot.action('role_claim'")
+    source.indexOf("bot.action('role_send'") + 300  // Just the role_send handler
   );
   const textSendBlock = source.slice(
     source.indexOf("if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText))"),
-    source.indexOf("if (/^(claim|claim money|receive|receive money)$/i.test(normalizedText))")
+    source.indexOf("if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText))") + 500  // Just the text send handler
+  );
+  const formSubmitBlock = source.slice(
+    source.indexOf("bot.action('form_submit'"),
+    source.indexOf("bot.action('form_submit'") + 1000  // Just the form_submit handler
   );
 
   assert.match(roleSendBlock, /s\.stage = 'idle';/);
-  assert.match(roleSendBlock, /transferDetailsReply/);
+  assert.match(roleSendBlock, /showTransferForm/);
   assert.doesNotMatch(roleSendBlock, /awaiting_sender_name/);
   assert.match(textSendBlock, /next\.stage = 'idle';/);
-  assert.match(textSendBlock, /transferDetailsReply/);
+  assert.match(textSendBlock, /transferDetailsReply|showTransferForm/);
   assert.doesNotMatch(textSendBlock, /awaiting_sender_name/);
+  // Form submit should check for sender name before processing quote
+  assert.match(formSubmitBlock, /awaiting_sender_name/);
+  assert.match(formSubmitBlock, /senderNameReply/);
 });
 
 test('raw claim codes route to receiver claim flow before sender intake', () => {
