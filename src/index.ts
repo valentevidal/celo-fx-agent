@@ -487,7 +487,14 @@ function buildClaimEmail(payload: {
 bot.start(async (ctx) => {
   deleteSession(ctx.chat.id);
   const payload = (ctx as any).startPayload;
-  
+  const s = getSession(ctx.chat.id);
+
+  // Referral tracking: ?start=ref_REF-XXXX — lightweight, no rewards yet.
+  // Stored on session so attribution is wired when rewards launch later.
+  if (typeof payload === 'string' && payload.startsWith('ref_')) {
+    s.referredBy = payload.slice('ref_'.length).toUpperCase();
+  }
+
   // Receiver onboarding (via deep link)
   if (typeof payload === 'string' && payload.startsWith('claim_')) {
     const code = payload.slice('claim_'.length).toUpperCase();
@@ -504,7 +511,6 @@ bot.start(async (ctx) => {
 
 
   if (payload === 'send') {
-    const s = getSession(ctx.chat.id);
     s.stage = 'idle';
     await showTransferForm(ctx, {});
     return;
