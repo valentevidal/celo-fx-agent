@@ -448,6 +448,7 @@ export interface Session {
     accountNumber: string;
     accountName: string;
   };
+  referredBy?: string;
 }
 
 export function getSession(chatId: number): Session {
