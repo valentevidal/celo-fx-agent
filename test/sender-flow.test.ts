@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readSrcText } from './helpers/src-text';
 
 test('captures transfer intent before sender name prompt', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.equal(
     source.includes("const preSenderIntent = await extractIntent(text, s.pendingIntentData || {});"),
@@ -18,7 +18,7 @@ test('captures transfer intent before sender name prompt', () => {
 });
 
 test('resumes quote flow right after sender name when draft is complete', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.equal(
     source.includes("if (currency && draft.recipientName) {"),

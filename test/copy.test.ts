@@ -53,7 +53,7 @@ test('payment links use the clean pay route so query params survive static hosti
 });
 
 test('sender name step resumes a captured transfer instead of restarting intake', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
   const senderNameBlock = source.slice(
     source.indexOf("if (s.stage === 'awaiting_sender_name')"),
     source.indexOf('// --- Missing recipient continuation ---')
@@ -65,7 +65,7 @@ test('sender name step resumes a captured transfer instead of restarting intake'
 });
 
 test('send entrypoints collect transfer details before sender display name', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
   const roleSendBlock = source.slice(
     source.indexOf("bot.action('role_send'"),
     source.indexOf("bot.action('role_send'") + 300  // Just the role_send handler
@@ -91,7 +91,7 @@ test('send entrypoints collect transfer details before sender display name', () 
 });
 
 test('raw claim codes route to receiver claim flow before sender intake', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
   const textHandlerBlock = source.slice(
     source.indexOf("bot.on('text'"),
     source.indexOf('// --- Sender onboarding input ---')
