@@ -37,13 +37,19 @@ import {
   type Claim, type PayoutMethod, type ClaimStatus
 } from './state';
 import { createServer } from 'http';
+import {
+  config, ADMIN_AUTH_CONFIGURED, apiCorsHeaders, ERC20_BALANCE_ABI,
+  PORT, DOMAIN, WEBHOOK_SECRET, HOOK_PATH, WEBHOOK_URL,
+} from './config';
 
 dotenv.config();
 
-const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-if (!TELEGRAM_BOT_TOKEN) {
-  throw new Error('TELEGRAM_BOT_TOKEN is required');
-}
+// Destructure for readable call sites (these are read once at startup).
+const {
+  TELEGRAM_BOT_TOKEN, MAX_USD, DAPP_URL, PAY_API_BASE_URL,
+  SWITCH_PAYOUT_CURRENCY, SWITCH_WEBHOOK_SECRET,
+  ADMIN_USERNAME, ADMIN_PASSWORD,
+} = config;
 
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
   const balances: AdminEscrowBalance[] = [];
@@ -109,31 +115,6 @@ async function getBotUsername(): Promise<string> {
 
 // ---------------------------------------------------------------------------
 // Config
-// ---------------------------------------------------------------------------
-
-const SLIPPAGE_BPS = Number(process.env.SLIPPAGE_BPS || '100');
-const MAX_USD = Number(process.env.MAX_USD || '2000');
-const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
-const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
-const API_CORS_ORIGIN = process.env.API_CORS_ORIGIN || '*';
-const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
-const SWITCH_WEBHOOK_SECRET = (process.env.SWITCH_WEBHOOK_SECRET || '').trim();
-const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim();
-const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
-const ADMIN_AUTH_CONFIGURED = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
-
-const ERC20_BALANCE_ABI = [
-  {
-    type: 'function',
-    name: 'balanceOf',
-    stateMutability: 'view',
-    inputs: [{ name: 'account', type: 'address' }],
-    outputs: [{ name: 'balance', type: 'uint256' }],
-  },
-] as const;
-
-// ---------------------------------------------------------------------------
-// Helpers
 // ---------------------------------------------------------------------------
 
 function onboardingKeyboard() {
@@ -2259,17 +2240,7 @@ setInterval(async () => {
 // HTTP server (Fly.io webhook + API)
 // ---------------------------------------------------------------------------
 
-const PORT = Number(process.env.PORT || 3000);
-const DOMAIN = process.env.FLY_APP_NAME ? `${process.env.FLY_APP_NAME}.fly.dev` : 'localhost';
-const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || `bot${TELEGRAM_BOT_TOKEN}`;
-const HOOK_PATH = `/${WEBHOOK_SECRET}`;
-const WEBHOOK_URL = `https://${DOMAIN}${HOOK_PATH}`;
 const webhookHandler = bot.webhookCallback(HOOK_PATH);
-const apiCorsHeaders = {
-  'access-control-allow-origin': API_CORS_ORIGIN,
-  'access-control-allow-methods': 'GET,POST,OPTIONS',
-  'access-control-allow-headers': 'content-type,authorization',
-};
 
 const server = createServer(async (req, res) => {
   const path = req.url?.split('?')[0] || '/';
