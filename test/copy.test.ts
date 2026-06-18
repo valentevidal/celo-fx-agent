@@ -127,14 +127,16 @@ test('funded payment references can recover claim code or refund sender wallet',
 });
 
 test('receiver claim flow only asks for code and payout destination', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  // processClaim now lives in src/bot/claim.ts and payoutHandler in src/index.ts
+  // (moving to src/bot/payout.ts). Read the whole src tree and slice within it.
+  const source = readSrcText();
   const claimBlock = source.slice(
     source.indexOf('async function processClaim'),
-    source.indexOf('// ---- Claim command')
+    source.indexOf('export function registerClaimHandlers')
   );
   const payoutBlock = source.slice(
     source.indexOf('function payoutHandler'),
-    source.indexOf('// ---- Text handler')
+    source.indexOf('function toFriendlyBankError')
   );
 
   for (const forbidden of ['extra verification', 'relationship', 'purpose', 'source of funds']) {
