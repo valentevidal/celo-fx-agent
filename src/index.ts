@@ -259,8 +259,8 @@ async function showTransferForm(ctx: any, draft: SendIntentDraft = {}) {
   const svg = renderTransferFormSVG(draft);
   const svgBuffer = Buffer.from(svg, 'utf-8');
   
-  await ctx.replyWithPhoto(
-    { source: svgBuffer },
+  await ctx.replyWithDocument(
+    { source: svgBuffer, filename: 'transfer-form.svg' },
     { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
   );
 }
@@ -568,15 +568,15 @@ async function updateTransferForm(ctx: any, draft: SendIntentDraft) {
   
   try {
     await ctx.editMessageMedia({
-      type: 'photo',
-      media: { source: svgBuffer },
+      type: 'document',
+      media: { source: svgBuffer, filename: 'transfer-form.svg' },
       caption: 'Tap a field below to fill it in.',
       ...transferFormKeyboard(draft)
     });
   } catch {
     // If edit fails, send a new message
-    await ctx.replyWithPhoto(
-      { source: svgBuffer },
+    await ctx.replyWithDocument(
+      { source: svgBuffer, filename: 'transfer-form.svg' },
       { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
     );
   }
@@ -632,6 +632,14 @@ bot.action('form_submit', async (ctx) => {
   if (!currency) {
     ctx.reply('Invalid currency selected. Please start over.');
     s.pendingIntentData = undefined;
+    return;
+  }
+  
+  // Check if sender name is set
+  if (!s.senderName) {
+    // Transition to sender name prompt, preserving the draft
+    s.stage = 'awaiting_sender_name';
+    ctx.reply(await senderNameReply({ capturedTransferDraft: draft }));
     return;
   }
   

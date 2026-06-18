@@ -3,11 +3,12 @@
 // call into these — one place that knows how money moves back out of
 // escrow, instead of the same logic duplicated per entry point.
 
-import { type ChainId } from './chains';
+import { type ChainId, getEvmChain } from './chains';
 import { executeEscrowTransferTo, parseWalletTransferPlan } from './payout';
 import {
   type Claim, updateClaimStatus, generateClaimCode, setClaim, matchDeposit, supabase,
 } from './state';
+import { formatUnits } from 'viem';
 
 /** Bad input / not-refundable-yet — maps to HTTP 400, not a failed transfer (502). */
 export class RefundValidationError extends Error {}
@@ -60,11 +61,18 @@ export async function refundClaimToPayer(
   try {
     const results: Array<{ token: string; txHash: string }> = [];
     for (const transfer of transfers) {
+      // Convert raw token units to display units
+      const decimals = transfer.decimals ?? getEvmChain(claim.sourceChain)?.tokens.find(t => t.symbol === transfer.token)?.decimals;
+      if (!decimals) {
+        throw new Error(`Cannot determine decimals for token ${transfer.token} on chain ${claim.sourceChain}`);
+      }
+      const displayAmount = formatUnits(BigInt(transfer.amount), decimals);
+      
       const result = await executeEscrowTransferTo(
         claim.sourceChain,
         transfer.token,
         recipient as `0x${string}`,
-        transfer.amount,
+        displayAmount,
       );
       results.push({ token: result.token, txHash: result.txHash });
     }
