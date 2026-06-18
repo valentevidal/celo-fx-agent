@@ -2111,14 +2111,15 @@ setInterval(async () => {
         } catch (e) { /* ignore if user blocked bot */ }
       },
       refundToWallet: async (chain, token, amountRaw, recipient) => {
-        // Reuse the proven escrow transfer primitive. The escrow wallet
-        // sends the exact deposited amount back to the originating address.
+        // Convert raw base units to display amount — executeEscrowTransferTo
+        // calls parseUnits() internally, so passing raw units would over-transfer.
         const chainConfig = ALL_CHAINS.find((c) => c.id === chain);
         if (!chainConfig) throw new Error(`Unknown chain ${chain} for refund`);
         const tokenConfig = chainConfig.tokens.find((t) => t.symbol === token);
         if (!tokenConfig) throw new Error(`Unknown token ${token} on ${chain} for refund`);
+        const displayAmount = formatUnits(BigInt(amountRaw), tokenConfig.decimals);
         const result = await executeEscrowTransferTo(
-          chain, token, recipient as `0x${string}`, amountRaw,
+          chain, token, recipient as `0x${string}`, displayAmount,
         );
         return result.txHash;
       },
@@ -2462,17 +2463,26 @@ const server = createServer(async (req, res) => {
     }
 
     try {
+      // Convert amount_raw (base units) to display amount for executeEscrowTransferTo.
+      const chainConfig = ALL_CHAINS.find((c) => c.id === depositRow.chain);
+      if (!chainConfig) throw new Error(`Unknown chain ${depositRow.chain} for refund`);
+      const tokenConfig = chainConfig.tokens.find((t) => t.symbol === depositRow.token);
+      if (!tokenConfig) throw new Error(`Unknown token ${depositRow.token} on ${depositRow.chain} for refund`);
+      const displayAmount = formatUnits(BigInt(depositRow.amount_raw), tokenConfig.decimals);
+      
       const result = await executeEscrowTransferTo(
         depositRow.chain as ChainId,
         depositRow.token,
         depositRow.from_address as `0x${string}`,
-        depositRow.amount_raw,
+        displayAmount,
       );
       // Mark the deposit as refunded so it leaves the orphaned view.
+      // Filter by both tx_hash AND log_index to avoid marking sibling deposits.
       await supabase()
         .from('deposits')
         .update({ matched_claim_code: `REFUND:${result.txHash}` })
         .eq('tx_hash', body.txHash)
+        .eq('log_index', body.logIndex ?? depositRow.log_index)
         .is('matched_claim_code', null);
       res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
       res.end(JSON.stringify({
