@@ -334,7 +334,7 @@ export async function findClaimByPayerWallet(walletAddress: string): Promise<Cla
     .like('code', 'PAY-%')
     .in('status', ['pending', 'expired'])
     .ilike('payout_details->>payer', `%${walletAddress.toLowerCase()}%`)
-    .gte('created_at', new Date(sinceMs).toISOString())
+    .gte('created_at', sinceMs)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();

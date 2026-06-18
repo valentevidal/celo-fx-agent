@@ -422,7 +422,7 @@ function buildClaimEmail(payload: {
       `${senderLine} ${amountLine} through Settley Send.\n\n` +
       `Your claim code: ${payload.claimCode}\n\n` +
       `Open Telegram to collect:\n${claimUrl}\n\n` +
-      `You pick where it lands — bank account, mobile wallet, or crypto wallet. No fees to claim.`,
+      `You pick where it lands — bank account, airtime, card, or crypto wallet. No fees to claim.`,
     html: `<!doctype html>
 <html>
   <body style="margin:0;background:#f0fdf4;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
@@ -439,7 +439,7 @@ function buildClaimEmail(payload: {
               <td style="padding:32px 28px 16px;">
                 <p style="margin:0 0 10px;color:#0f6b4b;font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;">You have money waiting</p>
                 <h1 style="margin:0 0 14px;font-size:28px;line-height:1.2;color:#111111;font-weight:800;">${safeSender} sent you ${amountLine}</h1>
-                <p style="margin:0;color:#6b7280;font-size:15px;line-height:1.6;">Use your claim code to collect the funds in Telegram. You choose how it's paid out — bank account, mobile wallet, or crypto.</p>
+                <p style="margin:0;color:#6b7280;font-size:15px;line-height:1.6;">Use your claim code to collect the funds in Telegram. You choose how it's paid out — bank account, airtime, card, or crypto wallet.</p>
               </td>
             </tr>
             <tr>
@@ -455,7 +455,7 @@ function buildClaimEmail(payload: {
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #f0f0f0;border-bottom:1px solid #f0f0f0;font-size:14px;">
                   <tr><td style="padding:11px 0;color:#6b7280;">Amount</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">$${payload.amountUsd} USD</td></tr>
                   ${localHtml}
-                  <tr><td style="padding:11px 0;color:#6b7280;">Payout options</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">Bank · Mobile wallet · Crypto</td></tr>
+                  <tr><td style="padding:11px 0;color:#6b7280;">Payout options</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">Bank · Airtime · Card · Crypto</td></tr>
                   <tr><td style="padding:11px 0;color:#6b7280;">Claim fees</td><td align="right" style="padding:11px 0;color:#0f6b4b;font-weight:700;">None</td></tr>
                 </table>
               </td>
@@ -752,33 +752,77 @@ bot.command('mycodes', async (ctx) => {
     return;
   }
 
-  const statusEmoji: Record<string, string> = {
-    pending: '⏳', funded: '📦', delivering: '📫', claimed: '📬',
-    paying: '⏳', settled: '✅', expired: '❌',
-    refund_pending: '↩️', refunding: '↩️', refunded: '↩️', bridging: '🌉',
+  const statusLabel: Record<string, string> = {
+    pending: 'Awaiting payment',
+    funded: 'Ready to claim',
+    delivering: 'Sent to receiver',
+    claimed: 'Claimed',
+    paying: 'Processing payout',
+    settled: 'Completed',
+    expired: 'Expired',
+    refund_pending: 'Refund pending',
+    refunding: 'Refunding',
+    refunded: 'Refunded',
+    bridging: 'Bridging',
   };
 
-  const lines = codes.map((c) => {
-    const emoji = statusEmoji[c.status] || '•';
-    const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    return `${emoji} \`${c.code}\` · $${c.amountUsd} · ${c.status} · ${date}`;
-  });
+  // Group codes by status for cleaner display
+  const unspent = codes.filter(c => !['claimed', 'settled', 'refunded'].includes(c.status));
+  const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
 
-  const resendable = codes.filter((c) => c.status === 'funded' || c.status === 'delivering');
-  const refundable = codes.filter(isSelfRefundable);
-  const buttons = [
-    ...resendable.map((c) => [Markup.button.callback(`Resend email for ${c.code}`, `resend_email_${c.code}`)]),
-    ...refundable.map((c) => [Markup.button.callback(`↩️ Refund me — ${c.code}`, `refund_self_${c.code}`)]),
-  ];
+  const lines: string[] = [];
+  const buttons: any[][] = [];
+
+  if (unspent.length) {
+    lines.push('*Unspent transfers*');
+    for (const c of unspent) {
+      const label = statusLabel[c.status] || c.status;
+      const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+      
+      // Add action buttons for each unspent code
+      const row: any[] = [];
+      row.push(Markup.button.callback('Copy link', `mycodes_link_${c.code}`));
+      row.push(Markup.button.callback('Send email', `resend_email_${c.code}`));
+      buttons.push(row);
+      
+      if (isSelfRefundable(c)) {
+        buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
+      }
+    }
+  }
+
+  if (completed.length) {
+    lines.push('\n*Completed*');
+    for (const c of completed) {
+      const label = statusLabel[c.status] || c.status;
+      const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+    }
+  }
 
   await ctx.reply(
-    `*Your recent transfers* (${codes.length} code${codes.length === 1 ? '' : 's'}):\n\n` +
-    lines.join('\n') +
-    (resendable.length ? '\n\nTap below to resend the claim email to your recipient:' : '') +
-    (refundable.length ? '\n\nUnclaimed and want it back? Tap refund:' : ''),
+    lines.join('\n') + '\n\nTap below to copy a link, send an email, or request a refund.',
     buttons.length
       ? Markup.inlineKeyboard(buttons)
       : {}
+  );
+});
+
+// ---- /mycodes — copy link for a specific code ------------------------------
+
+bot.action(/^mycodes_link_(STL-.+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const code = ctx.match[1];
+  const claim = await getClaim(code);
+  if (!claim || claim.senderChatId !== ctx.chat!.id) {
+    ctx.reply('Claim not found.');
+    return;
+  }
+  const claimLink = claim.paymentLink || `https://t.me/${ctx.botInfo.username}?start=claim_${code}`;
+  ctx.reply(
+    `Claim link for \`${code}\`:\n\n${claimLink}\n\nShare this with the receiver.`,
+    { disable_notification: true }
   );
 });
 
@@ -1192,14 +1236,22 @@ bot.on('text', async (ctx) => {
     const success = await sendEmail(emailPayload.to, emailPayload.subject, emailPayload.text, emailPayload.html);
     
     if (success) {
-      await ctx.reply(`✅ Email sent. The claim code \`${claimCode}\` was delivered to ${email}.`);
+      await ctx.reply(
+        `Email sent to ${email}.\n\n` +
+        `You can also copy the link below or send to another email.`,
+        Markup.inlineKeyboard([
+          [Markup.button.callback('Copy link', 'delivery_link')],
+          [Markup.button.callback('Send by email', 'delivery_email')],
+          [Markup.button.callback('Done', 'restart')]
+        ])
+      );
     } else {
-      await ctx.reply(`⚠️ Email delivery failed. Please copy this code manually and send it to your recipient: \`${claimCode}\``);
+      await ctx.reply(`Email delivery failed. Please copy this code manually and send it to your recipient: \`${claimCode}\``);
     }
 
     if (claim) await updateClaimStatus(claimCode, 'delivering');
-    s.stage = 'idle';
-    s.pendingClaimCode = undefined;
+    // Return to delivery menu so user can also copy link or send another email
+    s.stage = 'awaiting_delivery_choice';
     return;
   }
 
@@ -1678,29 +1730,32 @@ bot.action('change_details', async (ctx) => {
 bot.action('delivery_link', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  if (s.stage !== 'awaiting_delivery_choice' || !s.pendingClaimCode) return;
+  if (!s.pendingClaimCode) return;
   
   const claim = await getClaim(s.pendingClaimCode);
   const claimLink = claim?.paymentLink || `https://t.me/${ctx.botInfo.username}?start=claim_${s.pendingClaimCode}`;
   
-  ctx.reply(
-    `Here is the claim link to share:\n\n` +
+  await ctx.reply(
+    `Claim link:\n\n` +
     `${claimLink}\n\n` +
-    `Send this to the receiver. They can choose bank, airtime, card, or wallet when they claim.`,
+    `Share this with the receiver. They can choose bank, airtime, card, or wallet when they claim.`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('✅ Done, Start New Transfer', 'restart')]
+      [Markup.button.callback('Copy link', 'delivery_link')],
+      [Markup.button.callback('Send by email', 'delivery_email')],
+      [Markup.button.callback('Done', 'restart')]
     ])
   );
-  s.stage = 'idle'; // Sender flow is complete
+  // Keep stage and pendingClaimCode alive so user can also send email
+  s.stage = 'awaiting_delivery_choice';
 });
 
 bot.action('delivery_email', async (ctx) => {
   await ctx.answerCbQuery();
   const s = getSession(ctx.chat!.id);
-  if (s.stage !== 'awaiting_delivery_choice' || !s.pendingClaimCode) return;
+  if (!s.pendingClaimCode) return;
   
   s.stage = 'awaiting_email_input';
-  ctx.reply("Great! Please enter the receiver's email address:");
+  ctx.reply("Enter the receiver's email address:");
 });
 
 bot.action(/^alt_currency_(.+)/, async (ctx) => {
@@ -1775,11 +1830,11 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Claim | un
   });
 
   ctx.reply(
-    `✅ Claim code generated.\n\n` +
-      `Claim code: **${claimCode}**\n\n` +
-      `Share it with the receiver so they can choose bank account or wallet payout.`,
+    `Claim code generated.\n\n` +
+      `Code: \`${claimCode}\`\n\n` +
+      `Share it with the receiver. They choose where it lands — bank, airtime, card, or wallet.`,
     Markup.inlineKeyboard([
-      [Markup.button.callback('Copy claim link', 'delivery_link')],
+      [Markup.button.callback('Copy link', 'delivery_link')],
       [Markup.button.callback('Send by email', 'delivery_email')],
       [Markup.button.callback('Done', 'restart')]
     ])

@@ -206,7 +206,17 @@ Return ONLY a valid JSON object with this exact schema:
     const data = await response.json();
     const raw = data.choices?.[0]?.message?.content || '{}';
     const match = raw.match(/\{[\s\S]*\}/);
-    return JSON.parse(match ? match[0] : raw);
+    const llmResult = JSON.parse(match ? match[0] : raw);
+    
+    // If LLM missed the recipient name, try rule-based extraction as fallback
+    if (!llmResult.recipientName) {
+      const ruleResult = ruleBasedExtract(userMessage, context);
+      if (ruleResult.recipientName) {
+        llmResult.recipientName = ruleResult.recipientName;
+      }
+    }
+    
+    return llmResult;
   } catch (error) {
     console.error('LLM intent error, falling back to rule-based extraction:', error);
     return ruleBasedExtract(userMessage, context);
