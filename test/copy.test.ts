@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readSrcText } from './helpers/src-text';
 
 test('sender flow does not ask for relationship or purpose before payment', () => {
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
@@ -105,7 +106,7 @@ test('raw claim codes route to receiver claim flow before sender intake', () => 
 });
 
 test('claim delivery email is branded html with text fallback', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.match(source, /function buildClaimEmail/);
   assert.match(source, /html:/);

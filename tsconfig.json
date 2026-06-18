@@ -8,7 +8,9 @@
     "tmp_test_intent.ts",
     "e2e-test.ts",
     "generate-wallet.ts",
-    "simulate-validation.ts"
+    "simulate-validation.ts",
+    "simulate-claimant.ts",
+    "simulate-receipt.ts"
   ],
   "compilerOptions": {
     // File Layout
