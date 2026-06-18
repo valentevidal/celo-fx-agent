@@ -23,9 +23,19 @@ export interface SendIntentDraft {
   recipientName?: string;
 }
 
+/**
+ * Normalize free-text input meant as a name: trim and collapse whitespace.
+ *
+ * This is deliberately NOT name "validation" — there is no reliable way to
+ * validate a name (people have short names, single letters, apostrophes,
+ * hyphens, accents). The structured input form (To / Amount / Recipient
+ * buttons) is where structure is enforced; free-text entry should accept what
+ * the user typed. We only reject empty/whitespace-only input and absurdly long
+ * strings (a paragraph pasted by accident).
+ */
 export function cleanName(text: string): string | undefined {
   const name = text.trim().replace(/\s+/g, ' ');
-  if (name.length < 2 || name.length > 80 || /[,/\\]/.test(name)) return undefined;
+  if (!name || name.length > 80) return undefined;
   return name;
 }
 

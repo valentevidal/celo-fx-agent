@@ -53,7 +53,7 @@ test('payment links use the clean pay route so query params survive static hosti
 });
 
 test('sender name step resumes a captured transfer instead of restarting intake', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
   const senderNameBlock = source.slice(
     source.indexOf("if (s.stage === 'awaiting_sender_name')"),
     source.indexOf('// --- Missing recipient continuation ---')
@@ -65,7 +65,7 @@ test('sender name step resumes a captured transfer instead of restarting intake'
 });
 
 test('send entrypoints collect transfer details before sender display name', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
   const roleSendBlock = source.slice(
     source.indexOf("bot.action('role_send'"),
     source.indexOf("bot.action('role_send'") + 300  // Just the role_send handler
@@ -91,7 +91,7 @@ test('send entrypoints collect transfer details before sender display name', () 
 });
 
 test('raw claim codes route to receiver claim flow before sender intake', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
   const textHandlerBlock = source.slice(
     source.indexOf("bot.on('text'"),
     source.indexOf('// --- Sender onboarding input ---')
@@ -116,7 +116,7 @@ test('claim delivery email is branded html with text fallback', () => {
 });
 
 test('funded payment references can recover claim code or refund sender wallet', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.equal(source.includes('`recover_payment_${claim.code}`'), true);
   assert.equal(source.includes('`refund_payment_${claim.code}`'), true);
@@ -127,14 +127,18 @@ test('funded payment references can recover claim code or refund sender wallet',
 });
 
 test('receiver claim flow only asks for code and payout destination', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  // processClaim now lives in src/bot/claim.ts and payoutHandler in src/index.ts
+  // (moving to src/bot/payout.ts). Read the whole src tree and slice within it.
+  const source = readSrcText();
   const claimBlock = source.slice(
     source.indexOf('async function processClaim'),
-    source.indexOf('// ---- Claim command')
+    source.indexOf('export function registerClaimHandlers')
   );
+  // The four payout-method prompts live in payoutHandler('bank'/'airtime'/'card'/'wallet')
+  // inside registerPayoutHandlers in src/bot/payout.ts. Slice from bank to wallet.
   const payoutBlock = source.slice(
-    source.indexOf('function payoutHandler'),
-    source.indexOf('// ---- Text handler')
+    source.indexOf("payoutHandler('bank'"),
+    source.indexOf("payoutHandler('wallet'") + 120
   );
 
   for (const forbidden of ['extra verification', 'relationship', 'purpose', 'source of funds']) {
