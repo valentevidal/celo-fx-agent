@@ -46,7 +46,7 @@ test('sender intake does not hardcode narrow transfer examples', () => {
 });
 
 test('payment links use the clean pay route so query params survive static hosting', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.equal(source.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
   assert.equal(source.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
