@@ -3103,7 +3103,7 @@
       estSend.textContent = '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (amount > 0 && rate > 0) {
         var received = amount * rate;
-        estReceive.textContent = '~' + Math.round(received).toLocaleString('en-US') + ' ' + code;
+        estReceive.textContent = Math.round(received).toLocaleString('en-US') + ' ' + code;
       } else {
         estReceive.textContent = '—';
       }
