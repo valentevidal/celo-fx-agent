@@ -134,9 +134,11 @@ test('receiver claim flow only asks for code and payout destination', () => {
     source.indexOf('async function processClaim'),
     source.indexOf('export function registerClaimHandlers')
   );
+  // The four payout-method prompts live in payoutHandler('bank'/'airtime'/'card'/'wallet')
+  // inside registerPayoutHandlers in src/bot/payout.ts. Slice from bank to wallet.
   const payoutBlock = source.slice(
-    source.indexOf('function payoutHandler'),
-    source.indexOf('function toFriendlyBankError')
+    source.indexOf("payoutHandler('bank'"),
+    source.indexOf("payoutHandler('wallet'") + 120
   );
 
   for (const forbidden of ['extra verification', 'relationship', 'purpose', 'source of funds']) {
