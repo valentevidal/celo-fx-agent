@@ -1,5 +1,5 @@
 import { Telegraf, Markup } from 'telegraf';
-import { randomBytes, createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './corridors';
@@ -12,6 +12,10 @@ import { ALL_CHAINS, chainLabel, type ChainId } from './chains';
 import { fmt, txExplorerUrl } from './format';
 import { estimateUsdToCurrency, staticFallbackRates } from './fx';
 import { sendEmail, buildClaimEmail } from './email';
+import {
+  paymentUrl, createPaymentReference,
+  isAuthorizedAdminRequest, readBody, sendJson, requireAdmin,
+} from './http-helpers';
 import { scanForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
@@ -46,9 +50,8 @@ dotenv.config();
 
 // Destructure for readable call sites (these are read once at startup).
 const {
-  TELEGRAM_BOT_TOKEN, MAX_USD, DAPP_URL, PAY_API_BASE_URL,
+  TELEGRAM_BOT_TOKEN, MAX_USD, PAY_API_BASE_URL,
   SWITCH_PAYOUT_CURRENCY, SWITCH_WEBHOOK_SECRET,
-  ADMIN_USERNAME, ADMIN_PASSWORD,
 } = config;
 
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
@@ -232,42 +235,6 @@ async function showTransferForm(ctx: any, draft: SendIntentDraft = {}) {
     { source: svgBuffer, filename: 'transfer-form.svg' },
     { caption: 'Tap a field below to fill it in.', ...transferFormKeyboard(draft) }
   );
-}
-
-function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botUsername?: string } = {}): string {
-  const params = new URLSearchParams({ code, amount: String(amount) });
-  if (opts.apiBase) params.set('api', opts.apiBase);
-  if (opts.botUsername) params.set('bot', opts.botUsername);
-  const baseUrl = DAPP_URL.endsWith('/') ? DAPP_URL.slice(0, -1) : DAPP_URL;
-  return `${baseUrl}/pay?${params.toString()}`;
-}
-
-function createPaymentReference(): string {
-  return `PAY-${randomBytes(8).toString('hex').toUpperCase()}`;
-}
-
-function parseBasicAuthHeader(header?: string): { username: string; password: string } | undefined {
-  if (!header || !header.startsWith('Basic ')) return undefined;
-  const encoded = header.slice('Basic '.length).trim();
-  if (!encoded) return undefined;
-  try {
-    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
-    const sepIndex = decoded.indexOf(':');
-    if (sepIndex < 0) return undefined;
-    return {
-      username: decoded.slice(0, sepIndex),
-      password: decoded.slice(sepIndex + 1),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-function isAuthorizedAdminRequest(authHeader?: string): boolean {
-  if (!ADMIN_AUTH_CONFIGURED) return false;
-  const parsed = parseBasicAuthHeader(authHeader);
-  if (!parsed) return false;
-  return parsed.username === ADMIN_USERNAME && parsed.password === ADMIN_PASSWORD;
 }
 
 // ---------------------------------------------------------------------------
@@ -2514,46 +2481,31 @@ const server = createServer(async (req, res) => {
   // Unlike /api/admin/refund (which works by claim code), this operates on
   // deposits that have no linked claim — cold sends to the escrow.
   if (req.method === 'POST' && path === '/api/admin/refund-deposit') {
-    if (!ADMIN_AUTH_CONFIGURED || !isAuthorizedAdminRequest(req.headers.authorization)) {
-      res.writeHead(401, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Unauthorized' }));
-      return;
-    }
-    const rawBody = await new Promise<Buffer>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => resolve(Buffer.concat(chunks)));
-      req.on('error', reject);
-    });
+    if (!requireAdmin(req, res)) return;
     let body: { txHash?: string; logIndex?: number | null };
     try {
-      body = JSON.parse(rawBody.toString());
+      body = JSON.parse((await readBody(req)).toString());
     } catch {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+      sendJson(res, 400, { error: 'Invalid JSON body' });
       return;
     }
     if (!body.txHash) {
-      res.writeHead(400, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'txHash is required' }));
+      sendJson(res, 400, { error: 'txHash is required' });
       return;
     }
 
     const depositRow = await findUnmatchedDeposit(body.txHash);
     if (!depositRow) {
-      res.writeHead(404, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Unmatched deposit not found for this tx hash' }));
+      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash' });
       return;
     }
 
     try {
       const result = await refundDepositToSender(depositRow, { source: 'admin' });
-      res.writeHead(200, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ refunded: true, txHash: body.txHash, ...result }));
+      sendJson(res, 200, { refunded: true, txHash: body.txHash, ...result });
     } catch (e: any) {
       console.error(`Admin deposit refund failed for ${body.txHash}:`, e.shortMessage || e.message);
-      res.writeHead(502, { 'content-type': 'application/json', ...apiCorsHeaders });
-      res.end(JSON.stringify({ error: 'Refund execution failed', detail: e.shortMessage || e.message }));
+      sendJson(res, 502, { error: 'Refund execution failed', detail: e.shortMessage || e.message });
     }
     return;
   }
