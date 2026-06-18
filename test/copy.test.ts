@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readSrcText } from './helpers/src-text';
 
 test('sender flow does not ask for relationship or purpose before payment', () => {
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
@@ -45,7 +46,7 @@ test('sender intake does not hardcode narrow transfer examples', () => {
 });
 
 test('payment links use the clean pay route so query params survive static hosting', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.equal(source.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
   assert.equal(source.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
@@ -105,7 +106,7 @@ test('raw claim codes route to receiver claim flow before sender intake', () => 
 });
 
 test('claim delivery email is branded html with text fallback', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const source = readSrcText();
 
   assert.match(source, /function buildClaimEmail/);
   assert.match(source, /html:/);

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title id="pageTitle">Send money — Settley Send</title>
+  <meta name="description" id="pageDesc" content="Send stablecoins to anyone, anywhere. They choose how to receive — bank or wallet.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --color-ink: #111111;
+      --color-muted: #6b6b6b;
+      --color-paper: #ffffff;
+      --color-accent: #0f6b4b;
+      --color-accent-dark: #084b35;
+      --color-accent-tint: #f2f8f5;
+      --color-line: rgba(0, 0, 0, 0.08);
+      --shadow-soft: 0 18px 60px rgba(0, 0, 0, 0.08);
+      --font-display: Georgia, "Times New Roman", serif;
+      --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    .shell { width: min(740px, calc(100% - 40px)); margin: 0 auto; }
+
+    /* Nav */
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .topbar img { height: 40px; }
+    .back-link {
+      font-size: 14px; font-weight: 700; color: var(--color-muted);
+      display: inline-flex; align-items: center; gap: 6px;
+      min-height: 40px; padding: 0 12px; border-radius: 8px;
+      transition: background 150ms var(--ease-out), color 150ms var(--ease-out);
+    }
+    .back-link:hover { background: rgba(0,0,0,0.04); color: var(--color-ink); }
+
+    /* Article hero */
+    .article-hero { padding: 16px 0 40px; border-bottom: 1px solid var(--color-line); }
+    .article-hero h1 {
+      font-family: var(--font-display);
+      font-size: clamp(36px, 5vw, 56px);
+      font-weight: 700; line-height: 1.02; letter-spacing: -0.02em;
+      max-width: 680px; text-wrap: balance;
+    }
+    .article-hero h1 .accent { color: var(--color-accent); }
+    .article-hero .lead {
+      max-width: 600px; margin: 18px 0 0;
+      color: var(--color-muted); font-size: 19px; line-height: 1.55; text-wrap: pretty;
+    }
+
+    /* Article body */
+    .article-body { padding: 40px 0; }
+    .article-body h2 {
+      font-size: 26px; font-weight: 800; letter-spacing: -0.02em;
+      margin: 40px 0 16px; text-wrap: balance;
+    }
+    .article-body h2:first-child { margin-top: 0; }
+    .article-body p {
+      color: var(--color-muted); font-size: 17px; line-height: 1.65; margin-bottom: 16px; text-wrap: pretty;
+    }
+    .article-body p strong { color: var(--color-ink); font-weight: 700; }
+
+    /* Rate card — matches landing estimator card */
+    .rate-card {
+      padding: 28px; border-radius: 18px; background: var(--color-accent-tint);
+      border: 1px solid var(--color-line); margin: 28px 0;
+    }
+    .rate-row {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 10px 0; font-size: 15px; color: var(--color-muted);
+    }
+    .rate-row strong { font-family: var(--font-body); font-weight: 800; color: var(--color-ink); }
+    .rate-row.receive {
+      padding-top: 14px; margin-top: 6px; border-top: 1px solid rgba(15,107,75,0.15);
+    }
+    .rate-row.receive strong { font-size: 28px; color: var(--color-accent); }
+    .rate-disclaimer { margin-top: 14px; font-size: 13px; color: var(--color-muted); text-align: center; }
+
+    /* Comparison table */
+    .compare-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+    .compare-table th {
+      text-align: left; font-size: 12px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--color-muted);
+      padding: 10px 0; border-bottom: 2px solid var(--color-line);
+    }
+    .compare-table th:last-child, .compare-table td:last-child { text-align: right; }
+    .compare-table td {
+      padding: 16px 0; border-bottom: 1px solid var(--color-line);
+      font-size: 16px; font-weight: 600; color: var(--color-ink);
+    }
+    .compare-table tr.settley td {
+      background: var(--color-accent-tint); font-weight: 800;
+      padding-left: 14px; padding-right: 14px;
+    }
+    .compare-table tr.settley td:first-child { border-radius: 8px 0 0 8px; }
+    .compare-table tr.settley td:last-child { border-radius: 0 8px 8px 0; color: var(--color-accent); }
+    .compare-table .sub { font-size: 13px; font-weight: 500; color: var(--color-muted); }
+    .compare-table td .fee { font-family: var(--font-body); }
+
+    /* CTA */
+    .cta-section { padding: 36px 0; text-align: center; }
+    .button {
+      min-height: 44px; display: inline-flex; align-items: center; gap: 8px;
+      padding: 0 20px; border-radius: 8px; font-weight: 750; font-size: 15px;
+      border: 1px solid transparent; cursor: pointer; transition: transform 120ms var(--ease-out);
+    }
+    .button:active { transform: scale(0.96); }
+    .button.primary { background: var(--color-accent); color: #fff; box-shadow: 0 12px 30px rgba(15,107,75,0.22); }
+    .button.secondary { background: #fff; color: var(--color-ink); border-color: var(--color-line); }
+
+    /* Corridor pills */
+    .corridor-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+    .corridor-pills a {
+      padding: 8px 14px; border-radius: 999px; background: #fff;
+      border: 1px solid var(--color-line); font-size: 13px; font-weight: 700; color: var(--color-muted);
+      transition: border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+    }
+    .corridor-pills a:hover, .corridor-pills a.active { border-color: var(--color-accent); color: var(--color-accent); }
+
+    /* Footer */
+    .footer { padding: 28px 0; border-top: 1px solid var(--color-line); color: var(--color-muted); font-size: 13px; }
+    .footer a { font-weight: 700; color: var(--color-accent); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a href="index.html"><img src="assets/settleysend-logo.svg" alt="Settley Send" /></a>
+      <a class="back-link" href="index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Back
+      </a>
+    </header>
+
+    <section class="article-hero">
+      <h1 id="heroTitle">The cheapest way to <span class="accent">send money.</span></h1>
+      <p class="lead" id="heroSub">Send stablecoins to anyone, anywhere. They choose bank or wallet when they claim. Settles in seconds, costs less than a cent.</p>
+    </section>
+
+    <div class="article-body">
+      <h2>What it costs</h2>
+      <p>Every transfer costs <strong>less than $0.01</strong>. That's not a promotional rate — it's the actual fee, every time, because Settley runs on stablecoins over low-cost blockchains. There's no middleman taking a cut.</p>
+
+      <div class="rate-card">
+        <div class="rate-row"><span>You send</span><strong>$50.00</strong></div>
+        <div class="rate-row"><span>Settley fee</span><strong>&lt; $0.01</strong></div>
+        <div class="rate-row"><span>They receive</span><strong id="receiveLine">—</strong></div>
+        <div class="rate-row receive"><span id="rateLabel">Live rate</span><strong id="rateLine">—</strong></div>
+        <p class="rate-disclaimer">Rate confirmed in Telegram before you pay. Bank payout depends on the country; wallet works everywhere.</p>
+      </div>
+
+      <h2>How it compares</h2>
+      <table class="compare-table">
+        <thead>
+          <tr><th>Provider</th><th>Fee</th><th>Speed</th></tr>
+        </thead>
+        <tbody>
+          <tr class="settley"><td>Settley Send</td><td class="fee">&lt;$0.01</td><td>~2 seconds</td></tr>
+          <tr><td>Wise</td><td class="fee">$3–6</td><td class="sub">1–2 days</td></tr>
+          <tr><td>Western Union</td><td class="fee">$5–12</td><td class="sub">Hours–days</td></tr>
+          <tr><td>WorldRemit</td><td class="fee">$4–9</td><td class="sub">Minutes–hours</td></tr>
+        </tbody>
+      </table>
+
+      <h2>How it works</h2>
+      <p><strong>1. Get a quote in Telegram.</strong> Tell the bot what to send and where. You see the rate and what they'll get before you pay.</p>
+      <p><strong>2. Pay from your wallet.</strong> Open the secure link and send USDT or USDC on Celo, Arbitrum, or Base. The link expires after 5 minutes.</p>
+      <p><strong>3. Share the code, they choose.</strong> Send them the claim code. They open it and pick how to receive — their bank account or a crypto wallet.</p>
+
+      <h2>Send to</h2>
+      <div class="corridor-pills" id="corridorPills"></div>
+    </div>
+
+    <div class="cta-section">
+      <a class="button primary" href="https://t.me/Settleysendbot?start=send">Start in Telegram</a>
+    </div>
+
+    <footer class="footer">
+      Settley Send — send money, they choose how it lands. <a href="trust.html">How your money is protected</a> · <a href="legal.html">Trust &amp; safety</a>
+    </footer>
+  </div>
+
+  <script>
+    var CORRIDORS = {
+      nigeria: { code: 'NGN', country: 'Nigeria', flag: '🇳🇬', rate: 1360 },
+      kenya: { code: 'KES', country: 'Kenya', flag: '🇰🇪', rate: 129 },
+      ghana: { code: 'GHS', country: 'Ghana', flag: '🇬🇭', rate: 11.1 },
+      'south-africa': { code: 'ZAR', country: 'South Africa', flag: '🇿🇦', rate: 16.2 },
+      'west-africa': { code: 'XOF', country: 'West Africa', flag: '🇨🇮', rate: 566 },
+      colombia: { code: 'COP', country: 'Colombia', flag: '🇨🇴', rate: 3500 },
+      brazil: { code: 'BRL', country: 'Brazil', flag: '🇧🇷', rate: 5.08 },
+      eurozone: { code: 'EUR', country: 'Eurozone', flag: '🇪🇺', rate: 0.86 },
+      australia: { code: 'AUD', country: 'Australia', flag: '🇦🇺', rate: 1.42 },
+      canada: { code: 'CAD', country: 'Canada', flag: '🇨🇦', rate: 1.4 },
+      philippines: { code: 'PHP', country: 'Philippines', flag: '🇵🇭', rate: 60.8 },
+    };
+
+    var slug = new URLSearchParams(window.location.search).get('country');
+    var c = slug ? (CORRIDORS[slug] || CORRIDORS.nigeria) : null;
+    var rate = c ? c.rate : 0;
+    var code = c ? c.code : '';
+    var country = c ? c.country : '';
+
+    function fmt(n) { return n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+
+    function apiBase() {
+      var h = window.location.hostname;
+      if (h === 'localhost' || h === '127.0.0.1') return window.location.origin;
+      if (h.endsWith('pages.dev') || h.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
+      return window.location.origin;
+    }
+
+    function render() {
+      if (c) {
+        document.getElementById('heroTitle').innerHTML = 'The cheapest way to send money to <span class="accent">' + country + '.</span>';
+        document.getElementById('heroSub').textContent = 'Send stablecoins to ' + country + '. They choose bank or wallet when they claim. Settles in seconds, costs less than a cent.';
+        document.getElementById('pageTitle').textContent = 'Send money to ' + country + ' — Settley Send | ' + code;
+        document.getElementById('pageDesc').setAttribute('content', 'Send money to ' + country + ' with Settley Send. Fee under $0.01. Settles in seconds. They choose bank or wallet.');
+        document.getElementById('receiveLine').textContent = fmt(Math.round(50 * rate)) + ' ' + code;
+        document.getElementById('rateLine').textContent = '1 USD = ' + fmt(rate) + ' ' + code;
+      } else {
+        document.getElementById('heroTitle').innerHTML = 'The cheapest way to <span class="accent">send money.</span>';
+        document.getElementById('rateLine').textContent = '11 corridors live';
+        document.getElementById('receiveLine').textContent = 'Pick a country below';
+      }
+
+      var pills = document.getElementById('corridorPills');
+      pills.innerHTML = Object.keys(CORRIDORS).map(function(k) {
+        var cc = CORRIDORS[k];
+        var active = (k === slug) ? ' active' : '';
+        return '<a href="send-to.html?country=' + k + '" class="' + active.trim() + '">' + cc.flag + ' ' + cc.country + '</a>';
+      }).join('');
+    }
+
+    // Try live rate, fall back to static
+    if (c) {
+      var ctrl = new AbortController();
+      var t = setTimeout(function() { ctrl.abort(); }, 3000);
+      fetch(apiBase() + '/api/rates', { signal: ctrl.signal })
+        .then(function(r) { return r.ok ? r.json() : Promise.reject(); })
+        .then(function(data) {
+          clearTimeout(t);
+          if (data && data.rates) {
+            var match = data.rates.find(function(r) { return r.code === code; });
+            if (match && match.rate > 0) rate = match.rate;
+          }
+          render();
+        })
+        .catch(function() { clearTimeout(t); render(); });
+    } else {
+      render();
+    }
+  </script>
+</body>
+</html>

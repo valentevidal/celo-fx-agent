@@ -1,5 +1,17 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
+  // Keep root-level throwaway scripts out of `tsc --noEmit` (the CI gate).
+  // Production code lives under src/; tests under test/. Root-level .ts files
+  // are manual probes and must not block CI.
+  "exclude": [
+    "db-check.ts",
+    "tmp_test_intent.ts",
+    "e2e-test.ts",
+    "generate-wallet.ts",
+    "simulate-validation.ts",
+    "simulate-claimant.ts",
+    "simulate-receipt.ts"
+  ],
   "compilerOptions": {
     // File Layout
     // "rootDir": "./src",

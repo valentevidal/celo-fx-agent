@@ -12,7 +12,8 @@ This file defines the engineering practices, design principles, and operational 
    - Autonomous verification: Agents must verify CI/CD passes and resolve review comments before presenting code.
 3. **Test-Driven Development (TDD)**: Enforce the RED-GREEN-REFACTOR loop. Write tests before or alongside code changes.
 4. **Code Review Standards**: Focus reviews on critical bugs, security vulnerabilities, code quality, and missing edge cases. Keep feedback concise and actionable.
-5. **Tooling Philosophy**: Prefer free, local-first tools (e.g., Ollama, local SQLite). Prioritize low-cost API usage. Do not over-engineer or migrate stable systems without explicit direction.
+5. **Tooling Philosophy**: Prefer free, local-first tools (e.g., Ollama). Prioritize low-cost API usage. Do not over-engineer or migrate stable systems without explicit direction.
+6. **Data Persistence — Supabase Only**: All state (claims, sessions, deposits, scan cursors) lives in **Supabase**. Do **NOT** introduce a local database (SQLite, LevelDB, file-based stores, etc.). Reasons: Fly.io instances are ephemeral so local state is wiped on every redeploy; a local DB creates a second source of truth; native modules like `better-sqlite3` break CI whenever the Node version changes. If you need new persistence, add a Supabase table + migration under `supabase/migrations/`. `better-sqlite3` is intentionally absent from `package.json` — do not re-add it.
 
 ## 🎨 Design & UX Principles
 

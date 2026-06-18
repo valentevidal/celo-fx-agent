@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 
-const originalCwd = process.cwd();
-const dbDir = mkdtempSync(join(tmpdir(), 'settley-state-'));
-process.chdir(dbDir);
-
-test.after(() => {
-  process.chdir(originalCwd);
-  rmSync(dbDir, { recursive: true, force: true });
-});
-
+// Sessions now live in Supabase (no local SQLite), so every session test needs
+// the same SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY gate the claim tests use.
 const SUPABASE_AVAILABLE = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 
 test('prevents reusing a source transaction hash across different claims', { skip: !SUPABASE_AVAILABLE }, async () => {
@@ -91,11 +81,11 @@ test('locks wallet payout only once from funded status', { skip: !SUPABASE_AVAIL
   assert.equal((await getClaim('STL-LOCKCHECK01'))?.status, 'paying');
 });
 
-test('persists sender verification and pending payment data before a claim exists', async () => {
-  const { getSession } = await import('../src/state');
+test('persists sender verification and pending payment data before a claim exists', { skip: !SUPABASE_AVAILABLE }, async () => {
+  const { getSession, saveSession } = await import('../src/state');
   const chatId = 901001;
 
-  const session = getSession(chatId);
+  const session = await getSession(chatId);
   session.senderName = 'Temisan Gerrard';
   session.stage = 'awaiting_verification';
   session.pendingVerificationData = {
@@ -109,8 +99,9 @@ test('persists sender verification and pending payment data before a claim exist
   };
   session.stage = 'awaiting_payment';
   session.pendingPaymentData = session.pendingVerificationData;
+  await saveSession(chatId, session);
 
-  const reloaded = getSession(chatId);
+  const reloaded = await getSession(chatId);
 
   assert.equal(reloaded.stage, 'awaiting_payment');
   assert.deepEqual(reloaded.pendingPaymentData, {
@@ -126,18 +117,19 @@ test('persists sender verification and pending payment data before a claim exist
   assert.equal(reloaded.pendingClaimCode, undefined);
 });
 
-test('persists partial sender intent while waiting for recipient name', async () => {
-  const { getSession } = await import('../src/state');
+test('persists partial sender intent while waiting for recipient name', { skip: !SUPABASE_AVAILABLE }, async () => {
+  const { getSession, saveSession } = await import('../src/state');
   const chatId = 901002;
 
-  const session = getSession(chatId);
+  const session = await getSession(chatId);
   session.senderName = 'Temisan Gerrard';
   session.stage = 'awaiting_recipient_name';
   session.amountUsd = 50;
   session.currencyCode = 'NGN';
   session.country = 'Nigeria';
+  await saveSession(chatId, session);
 
-  const reloaded = getSession(chatId);
+  const reloaded = await getSession(chatId);
 
   assert.equal(reloaded.senderName, 'Temisan Gerrard');
   assert.equal(reloaded.stage, 'awaiting_recipient_name');
@@ -146,18 +138,19 @@ test('persists partial sender intent while waiting for recipient name', async ()
   assert.equal(reloaded.country, 'Nigeria');
 });
 
-test('persists conversational sender intent draft between messages', async () => {
-  const { getSession } = await import('../src/state');
+test('persists conversational sender intent draft between messages', { skip: !SUPABASE_AVAILABLE }, async () => {
+  const { getSession, saveSession } = await import('../src/state');
   const chatId = 901003;
 
-  const session = getSession(chatId);
+  const session = await getSession(chatId);
   session.stage = 'idle';
   session.pendingIntentData = {
     amountUsd: 50,
     recipientName: 'mum',
   };
+  await saveSession(chatId, session);
 
-  const reloaded = getSession(chatId);
+  const reloaded = await getSession(chatId);
 
   assert.equal(reloaded.stage, 'idle');
   assert.deepEqual(reloaded.pendingIntentData, {
