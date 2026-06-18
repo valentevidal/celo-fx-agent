@@ -1,5 +1,4 @@
 import { Telegraf, Markup } from 'telegraf';
-import { createHmac, timingSafeEqual } from 'crypto';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
 import { CURRENCIES, supportedCurrencyList } from './corridors';
@@ -43,18 +42,15 @@ import {
   supabase,
   type Claim, type PayoutMethod, type ClaimStatus
 } from './state';
-import { createServer } from 'http';
-import {
-  config, ADMIN_AUTH_CONFIGURED, apiCorsHeaders, ERC20_BALANCE_ABI,
-  PORT, DOMAIN, WEBHOOK_SECRET, HOOK_PATH, WEBHOOK_URL,
-} from './config';
+import { config, ADMIN_AUTH_CONFIGURED, ERC20_BALANCE_ABI } from './config';
+import { startServer } from './server';
 
 dotenv.config();
 
 // Destructure for readable call sites (these are read once at startup).
 const {
   TELEGRAM_BOT_TOKEN, MAX_USD, PAY_API_BASE_URL,
-  SWITCH_PAYOUT_CURRENCY, SWITCH_WEBHOOK_SECRET,
+  SWITCH_PAYOUT_CURRENCY,
 } = config;
 
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
@@ -2205,133 +2201,8 @@ setInterval(async () => {
     console.error('Reconciliation cron error:', error);
   }
 }, 60000); // Check every 60 seconds
-
 // ---------------------------------------------------------------------------
-// HTTP server (Fly.io webhook + API)
+// HTTP server (Fly.io webhook + API) — see src/server.ts
 // ---------------------------------------------------------------------------
 
-const webhookHandler = bot.webhookCallback(HOOK_PATH);
-
-const server = createServer(async (req, res) => {
-  const path = req.url?.split('?')[0] || '/';
-  const url = new URL(req.url || '', `http://${req.headers.host}`);
-
-  if (req.method === 'OPTIONS' && path.startsWith('/api/')) {
-    res.writeHead(204, apiCorsHeaders);
-    res.end();
-    return;
-  }
-
-  // Health check
-  if (await handlePublicRoute(req, res, path, url)) return;
-
-  // Admin routes (all /api/admin/*)
-  if (await handleAdminRoute(req, res, path, url, { fetchAdminEscrowBalances, getBotUsername })) return;
-
-
-  // Switch payment webhook
-  if (req.method === 'POST' && path === '/api/webhook/switch') {
-    const rawBody = await new Promise<Buffer>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => resolve(Buffer.concat(chunks)));
-      req.on('error', reject);
-    });
-
-    if (SWITCH_WEBHOOK_SECRET) {
-      const sig = req.headers['x-switch-signature'];
-      if (!sig) {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Missing signature' }));
-        return;
-      }
-      const expected = createHmac('sha256', SWITCH_WEBHOOK_SECRET).update(rawBody).digest('hex');
-      let sigBuf: Buffer, expBuf: Buffer;
-      try {
-        sigBuf = Buffer.from(String(sig), 'hex');
-        expBuf = Buffer.from(expected, 'hex');
-      } catch {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid signature format' }));
-        return;
-      }
-      if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-        console.warn('Switch webhook signature mismatch');
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid signature' }));
-        return;
-      }
-    }
-
-    // Respond immediately — Switch retries on non-2xx
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true }));
-
-    // Process asynchronously after responding
-    (async () => {
-      try {
-        const payload = JSON.parse(rawBody.toString('utf-8'));
-        await processSwitchWebhook(payload, bot);
-      } catch (err) {
-        console.error('Switch webhook processing error:', err);
-      }
-    })();
-    return;
-  }
-
-  // Telegram webhook
-  if (req.method === 'POST' && path === HOOK_PATH) {
-    await webhookHandler(req, res);
-    return;
-  }
-
-  res.writeHead(404, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ ok: false, error: 'not_found' }));
-});
-
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`SettleySend listening on port ${PORT}`);
-  if (!process.env.SOLANA_ESCROW_WALLET) {
-    console.warn('⚠️  SOLANA_ESCROW_WALLET is not set — Solana payment detection is disabled.');
-  }
-});
-
-async function configureWebhook() {
-  try {
-    await bot.telegram.setWebhook(WEBHOOK_URL);
-    console.log(`Telegram webhook configured for ${DOMAIN}`);
-  } catch (err: any) {
-    const retryAfter = err?.response?.parameters?.retry_after;
-    const message = retryAfter
-      ? `Telegram webhook setup rate-limited; retry after ${retryAfter}s. Server is still running.`
-      : `Telegram webhook setup failed: ${err?.message || err}`;
-    console.error(message);
-  }
-}
-
-async function configureCommandMenu() {
-  try {
-    await bot.telegram.setMyCommands([
-      { command: 'start', description: 'Show the send / claim menu' },
-      { command: 'claim', description: 'Claim a code, e.g. /claim STL-XXXXXXXX' },
-      { command: 'mycodes', description: 'View the codes you have sent and their status' },
-      { command: 'currencies', description: 'See which countries/currencies are supported' },
-      { command: 'help', description: 'How sending and claiming works' },
-      { command: 'cancel', description: 'Cancel the current action and start over' },
-    ]);
-    console.log('Telegram command menu configured');
-  } catch (err: any) {
-    console.error(`Telegram command menu setup failed: ${err?.message || err}`);
-  }
-}
-
-configureWebhook();
-configureCommandMenu();
-
-function shutdown(signal: 'SIGINT' | 'SIGTERM') {
-  console.log(`Received ${signal}, shutting down`);
-  server.close(() => process.exit(0));
-}
-
-process.once('SIGINT', () => shutdown('SIGINT'));
-process.once('SIGTERM', () => shutdown('SIGTERM'));
+startServer(bot, { fetchAdminEscrowBalances, getBotUsername });
