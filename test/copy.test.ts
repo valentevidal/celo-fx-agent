@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import test from 'node:test';
-import { readSrcText } from './helpers/src-text';
+import test, { before } from 'node:test';
+import { makeClaim } from './helpers/fake-state';
+import { createCtx, allReplyText, lastReplyText } from './helpers/bot-harness';
+import { wireBot, type WiredBot } from './helpers/wire-bot';
 
-test('sender flow does not ask for relationship or purpose before payment', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+let wired: WiredBot;
+
+before(async () => {
+  wired = await wireBot();
+});
+
+test('sender flow does not ask for relationship or purpose before payment', async () => {
+  const { store, triggerText } = wired;
+  store.reset();
   const forbiddenSenderCopy = [
     'Recipient name, relationship, purpose',
     'Before payment, please tell me who is receiving the money and why',
@@ -12,26 +20,58 @@ test('sender flow does not ask for relationship or purpose before payment', () =
     'Ada Okafor, mother, family support',
   ];
 
+  const ctx = createCtx({ chatId: 101, text: 'send 50 dollars to my mom in Kenya' });
+  await triggerText(ctx);
   for (const copy of forbiddenSenderCopy) {
-    assert.equal(source.includes(copy), false, `Unexpected sender hard-stop copy: ${copy}`);
+    assert.equal(lastReplyText(ctx).includes(copy), false, `Unexpected sender hard-stop copy: ${copy}`);
+  }
+
+  // Sender name is now being requested — the follow-up reply must not
+  // regress into asking for relationship/purpose either.
+  const ctx2 = createCtx({ chatId: 101, text: 'John' });
+  await triggerText(ctx2);
+  for (const copy of forbiddenSenderCopy) {
+    assert.equal(lastReplyText(ctx2).includes(copy), false, `Unexpected sender hard-stop copy: ${copy}`);
   }
 });
 
-test('payment confirmation and payout paths do not use simulation/demo fallbacks', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+test('payment confirmation and payout paths do not use simulation/demo fallbacks', async () => {
+  const { store, triggerAction, triggerText, processQuote } = wired;
+  store.reset();
   const forbiddenFlowCopy = [
     '0xSIMULATED...',
     'Demo payout recorded.',
     'For demo purposes, simulate a successful payment detection',
   ];
 
+  await store.saveSession(102, { stage: 'idle', senderName: 'John' });
+  const quoteCtx = createCtx({ chatId: 102 });
+  await processQuote(quoteCtx, 50, 'NGN', 'Ada');
+  const confirmCtx = createCtx({ chatId: 102 });
+  await triggerAction('confirm_payment', confirmCtx);
   for (const copy of forbiddenFlowCopy) {
-    assert.equal(source.includes(copy), false, `Unexpected simulated/demo flow copy: ${copy}`);
+    assert.equal(allReplyText(confirmCtx).includes(copy), false, `Unexpected simulated/demo flow copy: ${copy}`);
+  }
+
+  // Card payout: no escrow/chain calls happen on this path (card payouts
+  // aren't wired to a live provider), so it's safe to exercise directly.
+  const cardClaim = makeClaim({ code: 'STL-CARD01', status: 'funded' });
+  store.claims.set(cardClaim.code, cardClaim);
+  await store.saveSession(103, {
+    stage: 'awaiting_payout_details',
+    pendingClaimCode: cardClaim.code,
+    payoutMethod: 'card',
+  });
+  const cardCtx = createCtx({ chatId: 103, text: 'ok' });
+  await triggerText(cardCtx);
+  assert.match(lastReplyText(cardCtx), /not configured in this deployment yet/);
+  for (const copy of forbiddenFlowCopy) {
+    assert.equal(lastReplyText(cardCtx).includes(copy), false, `Unexpected simulated/demo flow copy: ${copy}`);
   }
 });
 
-test('sender intake does not hardcode narrow transfer examples', () => {
-  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+test('sender intake does not hardcode narrow transfer examples', async () => {
+  const { senderNameReply, transferDetailsReply, composeMissingDetailsPrompt } = await import('../src/llm');
   const forbiddenSenderExamples = [
     'Send $50 to Mum in Lagos',
     'Send 100 dollars to my brother in Kenya',
@@ -40,111 +80,185 @@ test('sender intake does not hardcode narrow transfer examples', () => {
     'enviar 100 dólares a Ada en Nigeria',
   ];
 
-  for (const copy of forbiddenSenderExamples) {
-    assert.equal(source.includes(copy), false, `Unexpected hardcoded sender example: ${copy}`);
+  const renderedCopy = [
+    transferDetailsReply({}),
+    transferDetailsReply({ senderName: 'John' }),
+    transferDetailsReply({ missing: ['amountUsd'] }),
+    transferDetailsReply({ missing: ['recipientName'], amountUsd: 50, country: 'Nigeria' }),
+    transferDetailsReply({ reason: 'sender_started_over' }),
+    senderNameReply({}),
+    senderNameReply({ previousInputCouldNotBeUsed: true }),
+    composeMissingDetailsPrompt({}),
+    composeMissingDetailsPrompt({ amountUsd: 50 }),
+  ];
+
+  for (const copy of renderedCopy) {
+    for (const example of forbiddenSenderExamples) {
+      assert.equal(copy.includes(example), false, `Unexpected hardcoded sender example "${example}" in: ${copy}`);
+    }
   }
 });
 
-test('payment links use the clean pay route so query params survive static hosting', () => {
-  const source = readSrcText();
+test('payment links use the clean pay route so query params survive static hosting', async () => {
+  const { paymentUrl } = await import('../src/http-helpers');
+  const link = paymentUrl('PAY-ABC123', 50, { botUsername: 'SettleysendBot' });
 
-  assert.equal(source.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
-  assert.equal(source.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
+  assert.equal(link.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
+  assert.equal(link.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
 });
 
-test('sender name step resumes a captured transfer instead of restarting intake', () => {
-  const source = readSrcText();
-  const senderNameBlock = source.slice(
-    source.indexOf("if (s.stage === 'awaiting_sender_name')"),
-    source.indexOf('// --- Missing recipient continuation ---')
-  );
+test('sender name step resumes a captured transfer instead of restarting intake', async () => {
+  const { store, triggerText } = wired;
+  store.reset();
 
-  assert.match(senderNameBlock, /const draft = s\.pendingIntentData;/);
-  assert.match(senderNameBlock, /await processQuote\(ctx, draft\.amountUsd, code, draft\.recipientName\);/);
-  assert.match(senderNameBlock, /s\.pendingIntentData = undefined;/);
+  // Complete draft (amount + currency + recipient already known) resumes
+  // straight to the quote instead of re-asking for transfer details.
+  await store.saveSession(104, {
+    stage: 'awaiting_sender_name',
+    pendingIntentData: { amountUsd: 50, toCurrency: 'NGN', recipientName: 'Ada' },
+  });
+  const ctx = createCtx({ chatId: 104, text: 'John' });
+  await triggerText(ctx);
+
+  assert.match(allReplyText(ctx), /Here's your transfer summary/);
+  assert.match(allReplyText(ctx), /To: Ada/);
+  const session = await store.getSession(104);
+  assert.equal(session.stage, 'awaiting_verification');
+  assert.equal(session.pendingIntentData, undefined);
+
+  // Partial draft (recipient still missing) asks specifically for the
+  // recipient — not a full restart of the intake conversation.
+  await store.saveSession(105, {
+    stage: 'awaiting_sender_name',
+    pendingIntentData: { amountUsd: 50, toCurrency: 'NGN' },
+  });
+  const ctx2 = createCtx({ chatId: 105, text: 'Mary' });
+  await triggerText(ctx2);
+
+  assert.doesNotMatch(lastReplyText(ctx2), /Here's your transfer summary/);
+  assert.match(lastReplyText(ctx2), /Who is receiving the \$50 in Nigeria\?/);
+  const session2 = await store.getSession(105);
+  assert.equal(session2.stage, 'awaiting_recipient_name');
 });
 
-test('send entrypoints collect transfer details before sender display name', () => {
-  const source = readSrcText();
-  const roleSendBlock = source.slice(
-    source.indexOf("bot.action('role_send'"),
-    source.indexOf("bot.action('role_send'") + 300  // Just the role_send handler
-  );
-  const textSendBlock = source.slice(
-    source.indexOf("if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText))"),
-    source.indexOf("if (/^(send|send money|send funds|new transfer|start over|restart)$/i.test(normalizedText))") + 500  // Just the text send handler
-  );
-  const formSubmitBlock = source.slice(
-    source.indexOf("bot.action('form_submit'"),
-    source.indexOf("bot.action('form_submit'") + 1000  // Just the form_submit handler
-  );
+test('send entrypoints collect transfer details before sender display name', async () => {
+  const { store, triggerText, triggerAction } = wired;
+  store.reset();
 
-  assert.match(roleSendBlock, /s\.stage = 'idle';/);
-  assert.match(roleSendBlock, /showTransferForm/);
-  assert.doesNotMatch(roleSendBlock, /awaiting_sender_name/);
-  assert.match(textSendBlock, /next\.stage = 'idle';/);
-  assert.match(textSendBlock, /transferDetailsReply|showTransferForm/);
-  assert.doesNotMatch(textSendBlock, /awaiting_sender_name/);
-  // Form submit should check for sender name before processing quote
-  assert.match(formSubmitBlock, /awaiting_sender_name/);
-  assert.match(formSubmitBlock, /senderNameReply/);
+  // role_send button -> shows the transfer form, doesn't ask for sender name yet.
+  const roleCtx = createCtx({ chatId: 106 });
+  await triggerAction('role_send', roleCtx);
+  assert.match(lastReplyText(roleCtx), /New Transfer/);
+  assert.doesNotMatch(lastReplyText(roleCtx), /what name should the receiver see/i);
+  assert.equal((await store.getSession(106)).stage, 'idle');
+
+  // Typed "send" keyword -> same: the form, not a sender-name prompt.
+  const textSendCtx = createCtx({ chatId: 107, text: 'send money' });
+  await triggerText(textSendCtx);
+  assert.match(lastReplyText(textSendCtx), /New Transfer/);
+  assert.equal((await store.getSession(107)).stage, 'idle');
+
+  // Once the form is filled in and submitted, *then* it asks for the
+  // sender's display name (only when it isn't already known).
+  await store.saveSession(108, {
+    stage: 'idle',
+    pendingIntentData: { amountUsd: 50, toCurrency: 'NGN', recipientName: 'Ada' },
+  });
+  const submitCtx = createCtx({ chatId: 108 });
+  await triggerAction('form_submit', submitCtx);
+  assert.match(lastReplyText(submitCtx), /what name should the receiver see/i);
+  assert.equal((await store.getSession(108)).stage, 'awaiting_sender_name');
 });
 
-test('raw claim codes route to receiver claim flow before sender intake', () => {
-  const source = readSrcText();
-  const textHandlerBlock = source.slice(
-    source.indexOf("bot.on('text'"),
-    source.indexOf('// --- Sender onboarding input ---')
-  );
-  const rawClaimIndex = textHandlerBlock.indexOf('rawClaimCodeMatch');
-  const senderCommandIndex = textHandlerBlock.indexOf("send|send money|send funds");
+test('raw claim codes route to receiver claim flow before sender intake', async () => {
+  const { store, triggerText } = wired;
+  store.reset();
+  const claim = makeClaim({ code: 'STL-RAW0001', status: 'funded' });
+  store.claims.set(claim.code, claim);
 
-  assert.notEqual(rawClaimIndex, -1, 'Expected text handler to detect raw STL claim codes');
-  assert.notEqual(senderCommandIndex, -1, 'Expected sender command branch to still exist');
-  assert.equal(rawClaimIndex < senderCommandIndex, true, 'Raw claim codes must be processed before sender intake branches');
-  assert.match(textHandlerBlock, /await processClaim\(ctx, rawClaimCodeMatch\[1\]\.toUpperCase\(\)\);/);
+  // senderName is intentionally unset: if sender-intent parsing ran first,
+  // this text would be treated as free-form intake input instead.
+  const ctx = createCtx({ chatId: 109, text: claim.code });
+  await triggerText(ctx);
+
+  assert.match(lastReplyText(ctx), /How would you like to receive it\?/);
+  const session = await store.getSession(109);
+  assert.equal(session.pendingClaimCode, claim.code);
 });
 
-test('claim delivery email is branded html with text fallback', () => {
-  const source = readSrcText();
+test('claim delivery email is branded html with text fallback', async () => {
+  const { buildClaimEmail } = await import('../src/email');
+  const result = buildClaimEmail({
+    claimCode: 'STL-EMAIL01',
+    amountUsd: 50,
+    senderName: 'John',
+    botUsername: 'SettleysendBot',
+    expectedLocalAmount: 75000,
+    currency: 'NGN',
+  });
 
-  assert.match(source, /function buildClaimEmail/);
-  assert.match(source, /html:/);
-  assert.match(source, /Settley Send/);
-  assert.match(source, /settleysend-logo/);
-  assert.match(source, /sendEmail\(emailPayload\.to, emailPayload\.subject, emailPayload\.text, emailPayload\.html\)/);
+  assert.match(result.subject, /John sent you money/);
+  assert.match(result.text, /STL-EMAIL01/);
+  assert.match(result.text, /t\.me\/SettleysendBot\?start=claim_STL-EMAIL01/);
+  assert.match(result.html, /Settley Send/);
+  assert.match(result.html, /settleysend-logo/);
+  assert.match(result.html, /STL-EMAIL01/);
 });
 
-test('funded payment references can recover claim code or refund sender wallet', () => {
-  const source = readSrcText();
+test('funded payment references can recover claim code or refund sender wallet', async () => {
+  const { store, triggerAction } = wired;
+  store.reset();
 
-  assert.equal(source.includes('`recover_payment_${claim.code}`'), true);
-  assert.equal(source.includes('`refund_payment_${claim.code}`'), true);
-  assert.equal(source.includes("bot.action(/^recover_payment_(PAY-.+)$/"), true);
-  assert.equal(source.includes("bot.action(/^refund_payment_(PAY-.+)$/"), true);
-  assert.match(source, /executeWalletRefundPlan/);
-  assert.match(source, /refund_pending/);
+  // Recover: turns a funded PAY- reference into a claim code the receiver can use.
+  const payClaim = makeClaim({ code: 'PAY-ABC123', status: 'funded', sourceTxHash: '0xpay1' });
+  store.claims.set(payClaim.code, payClaim);
+  const recoverCtx = createCtx({ chatId: 110 });
+  await triggerAction(`recover_payment_${payClaim.code}`, recoverCtx);
+
+  assert.match(lastReplyText(recoverCtx), /Claim code generated/);
+  const updatedPayClaim = await store.getClaim(payClaim.code);
+  assert.equal(updatedPayClaim?.status, 'claimed');
+  assert.equal(updatedPayClaim?.payoutDetails?.generatedClaimCode?.startsWith('STL-'), true);
+
+  // Refund: no recorded token breakdown -> queued for manual reconciliation
+  // rather than silently failing or attempting an unsafe automatic refund.
+  const payClaim2 = makeClaim({
+    code: 'PAY-DEF456',
+    status: 'funded',
+    sourceTxHash: '0xpay2',
+    payoutDetails: { payer: '0x1234567890123456789012345678901234567890' },
+  });
+  store.claims.set(payClaim2.code, payClaim2);
+  const refundCtx = createCtx({ chatId: 111 });
+  await triggerAction(`refund_payment_${payClaim2.code}`, refundCtx);
+
+  assert.match(lastReplyText(refundCtx), /queued for manual reconciliation/);
+  const updatedPayClaim2 = await store.getClaim(payClaim2.code);
+  assert.equal(updatedPayClaim2?.status, 'refund_pending');
 });
 
-test('receiver claim flow only asks for code and payout destination', () => {
-  // processClaim now lives in src/bot/claim.ts and payoutHandler in src/index.ts
-  // (moving to src/bot/payout.ts). Read the whole src tree and slice within it.
-  const source = readSrcText();
-  const claimBlock = source.slice(
-    source.indexOf('async function processClaim'),
-    source.indexOf('export function registerClaimHandlers')
-  );
-  // The four payout-method prompts live in payoutHandler('bank'/'airtime'/'card'/'wallet')
-  // inside registerPayoutHandlers in src/bot/payout.ts. Slice from bank to wallet.
-  const payoutBlock = source.slice(
-    source.indexOf("payoutHandler('bank'"),
-    source.indexOf("payoutHandler('wallet'") + 120
-  );
+test('receiver claim flow only asks for code and payout destination', async () => {
+  const { store, processClaim, triggerAction } = wired;
+  store.reset();
+  const claim = makeClaim({ code: 'STL-FLOW01', status: 'funded' });
+  store.claims.set(claim.code, claim);
 
-  for (const forbidden of ['extra verification', 'relationship', 'purpose', 'source of funds']) {
-    assert.equal(claimBlock.toLowerCase().includes(forbidden), false, `Receiver claim copy should not ask for ${forbidden}`);
-    assert.equal(payoutBlock.toLowerCase().includes(forbidden), false, `Receiver payout copy should not ask for ${forbidden}`);
+  const claimCtx = createCtx({ chatId: 112 });
+  await processClaim(claimCtx, claim.code);
+  const claimReply = lastReplyText(claimCtx);
+  assert.match(claimReply, /How would you like to receive it\?/);
+
+  const bankCtx = createCtx({ chatId: 112 });
+  await triggerAction('payout_bank', bankCtx);
+  const walletCtx = createCtx({ chatId: 112 });
+  await triggerAction('payout_wallet', walletCtx);
+
+  const forbidden = ['extra verification', 'relationship', 'purpose', 'source of funds'];
+  for (const text of [claimReply, lastReplyText(bankCtx), lastReplyText(walletCtx)]) {
+    for (const phrase of forbidden) {
+      assert.equal(text.toLowerCase().includes(phrase), false, `Receiver flow should not mention "${phrase}"`);
+    }
   }
-  assert.match(claimBlock, /How would you like to receive it\?/);
-  assert.match(payoutBlock, /bank details|wallet address|phone number|virtual Visa card/s);
+  assert.match(lastReplyText(bankCtx), /bank name and account number/);
+  assert.match(lastReplyText(walletCtx), /wallet address/);
 });
