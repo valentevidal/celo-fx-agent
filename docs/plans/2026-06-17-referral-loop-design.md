@@ -36,7 +36,7 @@ Remittance is trust-dominant. People send real money to family — they won't tr
 
 - Every Telegram user gets a personal referral code on first interaction: `REF-` + 6 random bytes hex.
 - Stored on the user's session / a new `referrals` table.
-- Shared via: claim code URL (`?ref=REF-XXXX`), Telegram deep link (`t.me/FxCeloBot?start=ref_REF-XXXX`), landing page CTA.
+- Shared via: claim code URL (`?ref=REF-XXXX`), Telegram deep link (`t.me/settleysendbot?start=ref_REF-XXXX`), landing page CTA.
 
 ### Credit mechanics
 
@@ -114,7 +114,7 @@ Credit balances stored on the **session** or a lightweight `user_credits` table:
 
 ### 5. Landing page
 - New section: *"Get $2 when you send."* with the referral explanation.
-- The Telegram CTA includes the ref param: `t.me/FxCeloBot?start=ref_REF-DEMO`.
+- The Telegram CTA includes the ref param: `t.me/settleysendbot?start=ref_REF-DEMO`.
 
 ## Messaging (plain & human, matching the landing voice)
 

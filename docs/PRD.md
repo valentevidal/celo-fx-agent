@@ -13,7 +13,7 @@
 
 **One-line pitch:** Send dollars. They pick how to get paid.
 
-**Bot username:** `@FxCeloBot` on Telegram (`t.me/FxCeloBot`)  
+**Bot username:** `@settleysendbot` on Telegram (`t.me/settleysendbot`)  
 **Display name in chat:** SettleySend
 
 ---
@@ -37,7 +37,7 @@
 ### 3.1 Sender Flow
 
 ```
-Sender opens t.me/FxCeloBot
+Sender opens t.me/settleysendbot
   → Bot: "What do you need?"
   → Two buttons: [I want to send money] [I have a claim code]
   → Sender taps "I want to send money" (or types natural language)
@@ -71,7 +71,7 @@ Claim codes use the prefix `STL-` followed by 4 hex characters (e.g., `STL-8F29`
 ### 3.3 Receiver Flow
 
 ```
-Receiver opens t.me/FxCeloBot (via Telegram link, email, or shared code)
+Receiver opens t.me/settleysendbot (via Telegram link, email, or shared code)
   → Bot: "What do you need?"
   → Two buttons: [I want to send money] [I have a claim code]
   → Receiver taps "I have a claim code"

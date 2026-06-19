@@ -50,7 +50,7 @@ As a cross-border remittance product, the landing page converts well but is miss
 ### Section 2 — Help
 
 **2a. Receiver claim door (dual CTA in hero).**
-Two buttons near the top of the hero: "I'm sending money" (default, existing Telegram send link) / "I have a claim code" (routes to `https://t.me/FxCeloBot?start=claim`). Serves the receiver conversion path currently lost.
+Two buttons near the top of the hero: "I'm sending money" (default, existing Telegram send link) / "I have a claim code" (routes to `https://t.me/settleysendbot?start=claim`). Serves the receiver conversion path currently lost.
 
 **2b. FAQ** (after payout rails, before CTA). Five questions, drawn from real policies:
 - Do I need a crypto wallet to send? → **Yes, for now.** You pay with USDT or USDC from an EVM wallet on Celo, Arbitrum, or Base. Bank-funded sending is coming soon.
