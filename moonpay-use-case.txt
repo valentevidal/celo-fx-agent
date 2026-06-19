@@ -1,0 +1,18 @@
+What your business does and what you're offering to customers
+
+Settley Send is a Telegram-based remittance product for diaspora users sending money to family in Africa, Latin America, and other underserved corridors (Kenya, Nigeria, Ghana, South Africa, West Africa/CFA, Colombia, Brazil, the Eurozone, Australia, Canada, the Philippines). Senders talk to a conversational AI bot in plain language ("send 50 dollars to my mom in Kenya") rather than a crypto or banking UI - no wallet jargon, no on-chain terminology. Funds move as USDC/USDT across Celo, Base, and Arbitrum, and recipients cash out to a local bank account or crypto wallet of their choice. Today, senders must already hold USDC/USDT in a wallet to fund a transfer; we want to remove that requirement for our UK/EU senders, who are far more likely to have a debit card or bank balance in GBP/EUR than existing crypto.
+
+Exactly how users will interact with the flow
+
+1. Sender opens our Telegram bot, states an amount and destination; our LLM parses it into a structured transfer and shows an FX estimate.
+2. The bot presents a payment link. For GBP/EUR senders, we want this to open MoonPay's Buy widget (or hosted checkout) instead of asking the sender to already own crypto.
+3. Sender completes MoonPay's own KYC and pays by card or bank transfer in GBP/EUR.
+4. MoonPay delivers the purchased USDC (preferred) or USDT directly to a walletAddress we pass at checkout time - a deterministic, per-transaction deposit address we already generate and auto-sweep into our escrow wallet, so no manual handling is needed on our side.
+5. We use externalTransactionId to tie the MoonPay order back to the sender's chat session, and subscribe to MoonPay's transaction webhooks to detect completion and issue the recipient's claim code automatically.
+6. The recipient claims via Telegram and chooses a payout rail - local bank transfer (already integrated for African corridors) or a wallet address - and is paid out in local currency or stablecoin.
+
+From the sender's perspective there's no separate "buy crypto" step - they're just paying for a remittance with their card.
+
+What we want your product to enable and why
+
+We want MoonPay's Buy API/widget to let GBP/EUR-funded senders purchase USDC (preferred on Base, USDT as fallback) and have it delivered directly to a wallet address we specify per order - no manual crypto purchase, no sender-side wallet management. This unlocks our European/UK diaspora senders who don't already hold stablecoins, which is currently our biggest drop-off point in the funding flow. We don't want to build or maintain our own card/bank compliance stack - that's exactly what your KYC and payment rails replace. We already have live settlement infrastructure and webhook-driven order processing on Base, Celo, and Arbitrum, so MoonPay's order/webhook model plugs directly into our existing pipeline with no architecture changes needed on our end.
