@@ -48,6 +48,20 @@ test('transfers from different wallets do not combine', () => {
   assert.equal(result.outcome, 'unmatched');
 });
 
+test('payment reference deterministically selects the intended transfer from the same wallet', () => {
+  const first = cand(WALLET_A, 10, { txHash: '0xpay1', blockNumber: 10, logIndex: 0 });
+  const second = cand(WALLET_A, 10, { txHash: '0xpay2', blockNumber: 11, logIndex: 0 });
+  first.paymentReference = 'PAY-FIRST';
+  second.paymentReference = 'PAY-SECOND';
+
+  const result = matchPayment(10, [first, second], undefined, 'PAY-SECOND');
+
+  assert.equal(result.outcome, 'funded');
+  assert.equal(result.txHashes.join(','), '0xpay2');
+  assert.equal(result.matchedTransfers.length, 1);
+  assert.equal(result.matchedTransfers[0].paymentReference, 'PAY-SECOND');
+});
+
 // ─── Tolerance / near match ──────────────────────────────────────────
 
 test('within ±$0.01 tolerance funds the claim (over by a fraction)', () => {

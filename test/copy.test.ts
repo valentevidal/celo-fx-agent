@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { makeClaim } from './helpers/fake-state';
 import { createCtx, allReplyText, lastReplyText } from './helpers/bot-harness';
 import { wireBot, type WiredBot } from './helpers/wire-bot';
@@ -105,6 +106,14 @@ test('payment links use the clean pay route so query params survive static hosti
 
   assert.equal(link.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
   assert.equal(link.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
+});
+
+test('payment page keeps copy-address flow through deterministic deposit addresses', () => {
+  const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+
+  assert.match(source, /\/api\/payment-address/);
+  assert.doesNotMatch(source, /id="methodAddress"[^>]*disabled/);
+  assert.doesNotMatch(source, /Manual address payments are not active/);
 });
 
 test('sender name step resumes a captured transfer instead of restarting intake', async () => {

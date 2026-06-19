@@ -4,7 +4,7 @@ import { txExplorerUrl, fmt } from '../format';
 import { estimateUsdToCurrency } from '../fx';
 import { CURRENCIES, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
-import { scanForAmount } from '../scanner';
+import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
 import {
   parseWalletTransferPlan, executeWalletRefundPlan,
@@ -207,8 +207,8 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       senderChatId: ctx.chat!.id,
       senderName: data.senderName || s.senderName,
       amountUsd: data.amountUsd,
-      sourceChain: 'celo',
-      sourceToken: 'STABLE',
+      sourceChain: 'base',
+      sourceToken: 'USDC',
       sourceTxHash: '',
       currency: data.toCurrency,
       country: data.country,
@@ -343,7 +343,31 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       detectedTokenSummary = pendingPaymentClaim.sourceToken;
       detectedTxHash = pendingPaymentClaim.sourceTxHash;
     } else {
-      const scan = await scanForAmount(data.amountUsd, s.selectedChain, pendingPaymentClaim?.payoutDetails?.payer);
+      const paymentScan = pendingPaymentClaim
+        ? await scanForPaymentClaim(pendingPaymentClaim, {
+          preferredChain: s.selectedChain,
+          expectedPayer: pendingPaymentClaim.payoutDetails?.payer,
+        })
+        : undefined;
+      const scan = paymentScan?.scan;
+      if (!scan) {
+        ctx.reply('Payment reference was not found. Please start a new transfer.');
+        return;
+      }
+      if (paymentScan?.blockedReason) {
+        await updateClaimStatus(paymentReference, 'pending', {
+          payoutDetails: {
+            ...(pendingPaymentClaim?.payoutDetails || {}),
+            ...paymentScanPayoutDetails(paymentScan),
+            sweepReviewAt: new Date().toISOString(),
+          },
+        });
+        ctx.reply(
+          `We found your payment, but it is not ready for payout yet.\n\n` +
+          `The funds are in the payment vault and need operator review before a claim code can be issued.`
+        );
+        return;
+      }
       lastScanMatch = scan.match;
       const match = scan.match;
       if ((match.outcome === 'funded' || match.outcome === 'overpayment') && match.payer && match.txHashes.length) {
@@ -362,6 +386,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
             refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
               token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
             }))),
+            ...(paymentScan ? paymentScanPayoutDetails(paymentScan) : {}),
           },
         );
         if (funded) {
