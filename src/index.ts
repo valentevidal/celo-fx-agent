@@ -15,7 +15,7 @@ import { paymentUrl, createPaymentReference } from './http-helpers';
 import { processSwitchWebhook } from './http/switch-webhook';
 import { handlePublicRoute } from './http/public-routes';
 import { handleAdminRoute } from './http/admin-routes';
-import { scanForAmount, reconcileDeposits } from './scanner';
+import { scanForAmount, scanDepositAddressForAmount, reconcileDeposits } from './scanner';
 import { initiateSwitchBankPayout, lookupBankAccount, type ParsedBankDetails } from './switch';
 import {
   executeWalletPayout,
@@ -40,6 +40,7 @@ import {
 } from './state';
 import { config, ERC20_BALANCE_ABI } from './config';
 import { startServer } from './server';
+import { computeDepositAddress, getDepositFactoryAddress } from './deposit-address';
 
 dotenv.config();
 
@@ -1517,8 +1518,8 @@ bot.action('confirm_payment', async (ctx) => {
     senderChatId: ctx.chat!.id,
     senderName: data.senderName || s.senderName,
     amountUsd: data.amountUsd,
-    sourceChain: 'celo',
-    sourceToken: 'STABLE',
+    sourceChain: 'base',
+    sourceToken: 'USDC',
     sourceTxHash: '',
     currency: data.toCurrency,
     country: data.country,
@@ -1679,6 +1680,34 @@ async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Claim | un
   await saveSession(ctx.chat!.id, s);
 }
 
+async function scanForPaymentClaim(
+  claim: Claim,
+  preferredChain?: ChainId,
+  expectedPayer?: string,
+) {
+  const factoryAddress = claim.sourceChain === 'base' && claim.sourceToken === 'USDC'
+    ? getDepositFactoryAddress('base')
+    : undefined;
+
+  if (factoryAddress) {
+    const depositAddress = computeDepositAddress({
+      factory: factoryAddress,
+      paymentReference: claim.code,
+    });
+    const scan = await scanDepositAddressForAmount(
+      claim.amountUsd,
+      'base',
+      depositAddress,
+      'USDC',
+    );
+    if (scan.match.outcome !== 'unmatched') {
+      return scan;
+    }
+  }
+
+  return scanForAmount(claim.amountUsd, preferredChain, expectedPayer, claim.code);
+}
+
 // ---- Check payment ---------------------------------------------------------
 
 bot.action('check_payment', async (ctx) => {
@@ -1723,7 +1752,9 @@ bot.action('check_payment', async (ctx) => {
     detectedTokenSummary = pendingPaymentClaim.sourceToken;
     detectedTxHash = pendingPaymentClaim.sourceTxHash;
   } else {
-    const scan = await scanForAmount(data.amountUsd, s.selectedChain, pendingPaymentClaim?.payoutDetails?.payer);
+    const scan = pendingPaymentClaim
+      ? await scanForPaymentClaim(pendingPaymentClaim, s.selectedChain, pendingPaymentClaim.payoutDetails?.payer)
+      : await scanForAmount(data.amountUsd, s.selectedChain, undefined, paymentReference);
     lastScanMatch = scan.match;
     const match = scan.match;
     if ((match.outcome === 'funded' || match.outcome === 'overpayment') && match.payer && match.txHashes.length) {
@@ -2021,7 +2052,7 @@ setInterval(async () => {
       // don't know who will send. Overpayments are rejected by the
       // matcher when expectedPayer is unset (avoids consuming unrelated
       // larger transfers as overpayments for smaller claims).
-      const scan = await scanForAmount(claim.amountUsd);
+      const scan = await scanForPaymentClaim(claim);
       const match = scan.match;
       if (match.outcome !== 'funded') {
         continue;
@@ -2085,7 +2116,7 @@ setInterval(async () => {
       // Expired claims have no recorded payer (no tx linked), so we
       // can't pass expectedPayer. Overpayments are rejected — only
       // exact/near matches revive an expired claim.
-      const scan = await scanForAmount(claim.amountUsd);
+      const scan = await scanForPaymentClaim(claim);
       const match = scan.match;
       if (match.outcome !== 'funded') {
         continue;
@@ -2148,9 +2179,12 @@ setInterval(async () => {
 // ---------------------------------------------------------------------------
 // Reconciliation cron — resolve orphaned escrow deposits
 //
+const AUTO_REFUND_UNMATCHED_DEPOSITS = process.env.AUTO_REFUND_UNMATCHED_DEPOSITS === 'true';
+
 // Runs every 60s. For every unmatched deposit in escrow:
 //   1. Link to the sender if their wallet matches a PAY- claim → fund it, DM them.
-//   2. Otherwise refund to the wallet that sent it (after a 90s grace period).
+//   2. Otherwise flag for admin/recovery by default.
+//      Automatic refund is opt-in with AUTO_REFUND_UNMATCHED_DEPOSITS=true.
 //   3. If neither is possible, flag for admin.
 // ---------------------------------------------------------------------------
 setInterval(async () => {
@@ -2179,19 +2213,21 @@ setInterval(async () => {
           );
         } catch (e) { /* ignore if user blocked bot */ }
       },
-      refundToWallet: async (chain, token, amountRaw, recipient) => {
-        // Convert raw base units to display amount — executeEscrowTransferTo
-        // calls parseUnits() internally, so passing raw units would over-transfer.
-        const chainConfig = ALL_CHAINS.find((c) => c.id === chain);
-        if (!chainConfig) throw new Error(`Unknown chain ${chain} for refund`);
-        const tokenConfig = chainConfig.tokens.find((t) => t.symbol === token);
-        if (!tokenConfig) throw new Error(`Unknown token ${token} on ${chain} for refund`);
-        const displayAmount = formatUnits(BigInt(amountRaw), tokenConfig.decimals);
-        const result = await executeEscrowTransferTo(
-          chain, token, recipient as `0x${string}`, displayAmount,
-        );
-        return result.txHash;
-      },
+      ...(AUTO_REFUND_UNMATCHED_DEPOSITS ? {
+        refundToWallet: async (chain, token, amountRaw, recipient) => {
+          // Convert raw base units to display amount — executeEscrowTransferTo
+          // calls parseUnits() internally, so passing raw units would over-transfer.
+          const chainConfig = ALL_CHAINS.find((c) => c.id === chain);
+          if (!chainConfig) throw new Error(`Unknown chain ${chain} for refund`);
+          const tokenConfig = chainConfig.tokens.find((t) => t.symbol === token);
+          if (!tokenConfig) throw new Error(`Unknown token ${token} on ${chain}`);
+          const displayAmount = formatUnits(BigInt(amountRaw), tokenConfig.decimals);
+          const result = await executeEscrowTransferTo(
+            chain, token, recipient as `0x${string}`, displayAmount,
+          );
+          return result.txHash;
+        },
+      } : {}),
     });
   } catch (error) {
     console.error('Reconciliation cron error:', error);

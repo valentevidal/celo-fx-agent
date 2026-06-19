@@ -3,6 +3,8 @@ import { estimateUsdToCurrency, staticFallbackRates } from '../fx';
 import { CURRENCIES } from '../corridors';
 import { getClaim, updateClaimStatus } from '../state';
 import { sendJson } from '../http-helpers';
+import { getDepositFactoryAddress } from '../deposit-address';
+import { buildPaymentAddress } from '../payment-address';
 
 /**
  * Public (unauthenticated) routes: health check, payment-status polling, FX
@@ -44,6 +46,33 @@ export async function handlePublicRoute(
       sourceToken: claim.sourceToken,
       sourceTxHash: claim.sourceTxHash,
     });
+    return true;
+  }
+
+  if (req.method === 'GET' && path === '/api/payment-address') {
+    const code = url.searchParams.get('code');
+    if (!code) {
+      sendJson(res, 400, { error: 'Missing code parameter' });
+      return true;
+    }
+
+    const claim = await getClaim(code);
+    if (!claim) {
+      sendJson(res, 404, { error: 'Claim not found' });
+      return true;
+    }
+
+    const factoryAddress = getDepositFactoryAddress('base');
+    if (!factoryAddress) {
+      sendJson(res, 503, { error: 'Copy-address payments are not active yet' });
+      return true;
+    }
+
+    try {
+      sendJson(res, 200, buildPaymentAddress({ claim, factoryAddress }));
+    } catch (error: any) {
+      sendJson(res, 400, { error: error.message || 'Payment address unavailable' });
+    }
     return true;
   }
 

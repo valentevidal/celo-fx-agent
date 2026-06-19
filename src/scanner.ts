@@ -1,6 +1,12 @@
 import { type Address, parseUnits, formatUnits } from 'viem';
 import { type ChainId, getEvmChain, ERC20_TRANSFER_EVENT, solanaChain } from './chains';
 import {
+  encodePaymentReference,
+  getPaymentRouterAddress,
+  PAYMENT_REFUND_DELAY_SECONDS,
+  PAYMENT_ROUTER_ABI,
+} from './payment-contract';
+import {
   getScanCursor, setScanCursor, recordDeposits, matchDeposit,
   getUnmatchedDeposits, findClaimByPayerWallet,
   markClaimFundedFromPending, reviveExpiredToFunded, getClaim,
@@ -22,6 +28,7 @@ export interface DepositCandidate {
   blockNumber?: bigint;
   logIndex?: number;
   chain?: ChainId;
+  paymentReference?: string;
 }
 
 export interface DepositRecord {
@@ -119,12 +126,20 @@ export function matchPayment(
   expectedAmountUsd: number,
   candidates: DepositCandidate[],
   expectedPayer?: string,
+  expectedPaymentReference?: string,
 ): MatchResult {
+  const reference = expectedPaymentReference?.trim();
+  const referenceKeys = reference
+    ? new Set([reference.toLowerCase(), encodePaymentReference(reference).toLowerCase()])
+    : undefined;
+  const scopedCandidates = reference
+    ? candidates.filter((candidate) => referenceKeys?.has(candidate.paymentReference?.trim().toLowerCase() || ''))
+    : candidates;
   const expected = expectedUsdMicros(expectedAmountUsd);
   const tolerance = parseUnits(TOLERANCE_USD.toString(), 6); // ±$0.01 in micros
 
   // Deterministic order: oldest transfer first (block, then log index).
-  const ordered = [...candidates].sort((a, b) => {
+  const ordered = [...scopedCandidates].sort((a, b) => {
     const blockDelta = Number((a.blockNumber ?? 0n) - (b.blockNumber ?? 0n));
     if (blockDelta !== 0) return blockDelta;
     return (a.logIndex ?? 0) - (b.logIndex ?? 0);
@@ -223,6 +238,10 @@ export interface EvmScanResult {
   scannedTo: bigint;
 }
 
+function paymentEventKey(txHash: string, payer: string, token: string, amount: bigint): string {
+  return `${txHash.toLowerCase()}:${payer.toLowerCase()}:${token.toLowerCase()}:${amount.toString()}`;
+}
+
 /**
  * Scan an EVM chain for all inbound stablecoin transfers to the escrow
  * since the cursor (with a safety floor so nothing is ever permanently
@@ -252,6 +271,37 @@ export async function scanEvmChain(chainId: ChainId): Promise<EvmScanResult | nu
   const candidates: DepositCandidate[] = [];
   const depositRows: DepositRow[] = [];
   const detectedAt = Date.now();
+  const routerPayments = new Map<string, string>();
+
+  const paymentRouter = getPaymentRouterAddress(chainId);
+  if (paymentRouter) {
+    for (let chunkStart = fromBlock; chunkStart <= blockNumber; chunkStart += LOGS_CHUNK_SIZE) {
+      const chunkEnd = chunkStart + LOGS_CHUNK_SIZE - 1n > blockNumber ? blockNumber : chunkStart + LOGS_CHUNK_SIZE - 1n;
+
+      let logs: any[];
+      try {
+        logs = await chain.client.getLogs({
+          address: paymentRouter,
+          event: PAYMENT_ROUTER_ABI[0],
+          fromBlock: chunkStart,
+          toBlock: chunkEnd,
+        });
+      } catch (e: any) {
+        console.error(`scanEvmChain(${chainId}) getLogs payment router ${chunkStart}-${chunkEnd} error:`, e.shortMessage || e.message);
+        continue;
+      }
+
+      for (const log of logs) {
+        const args = log.args as any;
+        const paymentReference = args.paymentReference as string | undefined;
+        const payer = args.payer as string | undefined;
+        const token = args.token as string | undefined;
+        const amount = args.amount as bigint | undefined;
+        if (!paymentReference || !payer || !token || !amount || amount <= 0n) continue;
+        routerPayments.set(paymentEventKey(log.transactionHash, payer, token, amount), paymentReference.toLowerCase());
+      }
+    }
+  }
 
   for (const token of chain.tokens) {
     // Chunk the getLogs range so a large window doesn't exceed RPC limits.
@@ -286,6 +336,7 @@ export async function scanEvmChain(chainId: ChainId): Promise<EvmScanResult | nu
           blockNumber: log.blockNumber,
           logIndex: log.logIndex,
           chain: chainId,
+          paymentReference: routerPayments.get(paymentEventKey(log.transactionHash, from, token.address, value)),
         });
 
         const usdMicros = toUsdMicros(value, token.decimals);
@@ -356,6 +407,7 @@ export async function scanForAmount(
   expectedAmountUsd: number,
   preferredChain?: ChainId,
   expectedPayer?: string,
+  expectedPaymentReference?: string,
 ): Promise<{ match: MatchResult; chains: ChainId[] }> {
   let candidates: DepositCandidate[] = [];
   const chains: ChainId[] = [];
@@ -365,7 +417,7 @@ export async function scanForAmount(
     if (r) { candidates = r.candidates; chains.push(r.chain); }
   }
   // If preferred chain had a hit, use it (the matched chain is authoritative).
-  const match = matchPayment(expectedAmountUsd, candidates, expectedPayer);
+  const match = matchPayment(expectedAmountUsd, candidates, expectedPayer, expectedPaymentReference);
   if (match.outcome !== 'unmatched') {
     return { match, chains };
   }
@@ -374,8 +426,85 @@ export async function scanForAmount(
   const all = await scanAllEvmChains();
   candidates = preferredChain ? [...candidates, ...all.candidates] : all.candidates;
   chains.push(...all.chains);
-  const fullMatch = matchPayment(expectedAmountUsd, candidates, expectedPayer);
+  const fullMatch = matchPayment(expectedAmountUsd, candidates, expectedPayer, expectedPaymentReference);
   return { match: fullMatch, chains };
+}
+
+export async function scanDepositAddressForAmount(
+  expectedAmountUsd: number,
+  chainId: ChainId,
+  depositAddress: Address,
+  tokenSymbol = 'USDC',
+): Promise<{ match: MatchResult; chains: ChainId[] }> {
+  const chain = getEvmChain(chainId);
+  if (!chain) {
+    return { match: matchPayment(expectedAmountUsd, []), chains: [] };
+  }
+
+  let blockNumber: bigint;
+  try {
+    blockNumber = await chain.client.getBlockNumber();
+  } catch (e: any) {
+    console.error(`scanDepositAddressForAmount(${chainId}) getBlockNumber error:`, e.shortMessage || e.message);
+    return { match: matchPayment(expectedAmountUsd, []), chains: [] };
+  }
+
+  const lastScanned = await getScanCursor(chainId);
+  const safetyFloor = blockNumber > MIN_RESCAN_BLOCKS ? blockNumber - MIN_RESCAN_BLOCKS : 0n;
+  const resumeFrom = lastScanned > 0n && lastScanned < blockNumber ? lastScanned : safetyFloor;
+  const fromBlock = resumeFrom < safetyFloor ? resumeFrom : safetyFloor;
+  const candidates: DepositCandidate[] = [];
+  const depositRows: DepositRow[] = [];
+  const detectedAt = Date.now();
+
+  for (const token of chain.tokens) {
+    if (token.symbol !== tokenSymbol) continue;
+    for (let chunkStart = fromBlock; chunkStart <= blockNumber; chunkStart += LOGS_CHUNK_SIZE) {
+      const chunkEnd = chunkStart + LOGS_CHUNK_SIZE - 1n > blockNumber ? blockNumber : chunkStart + LOGS_CHUNK_SIZE - 1n;
+      let logs: any[];
+      try {
+        logs = await chain.client.getLogs({
+          address: token.address,
+          event: ERC20_TRANSFER_EVENT,
+          args: { to: depositAddress },
+          fromBlock: chunkStart,
+          toBlock: chunkEnd,
+        });
+      } catch (e: any) {
+        console.error(`scanDepositAddressForAmount(${chainId}) getLogs ${token.symbol} ${chunkStart}-${chunkEnd} error:`, e.shortMessage || e.message);
+        continue;
+      }
+
+      for (const log of logs) {
+        const value = (log.args as any).value as bigint;
+        const from = (log.args as any).from as string | undefined;
+        if (!from || value <= 0n) continue;
+        candidates.push({
+          txHash: log.transactionHash,
+          from,
+          amount: value,
+          decimals: token.decimals,
+          token: token.symbol,
+          blockNumber: log.blockNumber,
+          logIndex: log.logIndex,
+          chain: chainId,
+        });
+        depositRows.push({
+          chain: chainId,
+          token: token.symbol,
+          amountRaw: value.toString(),
+          amountUsd: microsToUsd(toUsdMicros(value, token.decimals)),
+          fromAddress: from.toLowerCase(),
+          txHash: log.transactionHash,
+          logIndex: log.logIndex,
+          detectedAt,
+        });
+      }
+    }
+  }
+
+  await recordDeposits(depositRows);
+  return { match: matchPayment(expectedAmountUsd, candidates), chains: [chainId] };
 }
 
 // ---------------------------------------------------------------------------
@@ -389,12 +518,12 @@ export async function scanForAmount(
 //   3. If a refund can't be executed (missing key, no gas) → leave it
 //      flagged in the ledger for the admin.
 //
-// Safety: only deposits older than a grace period (90s) are processed,
+// Safety: only deposits older than a grace period are processed,
 // so an in-flight payment isn't refunded out from under a sender.
 // ---------------------------------------------------------------------------
 
 /** Minimum age (ms) before a deposit is eligible for auto-refund. */
-const REFUND_GRACE_MS = 90_000;
+const REFUND_GRACE_MS = PAYMENT_REFUND_DELAY_SECONDS * 1000;
 
 export interface ReconciliationResult {
   reviewed: number;
@@ -495,4 +624,3 @@ export async function reconcileDeposits(
   );
   return result;
 }
-

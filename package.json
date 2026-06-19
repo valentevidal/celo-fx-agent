@@ -10,6 +10,8 @@
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "serve": "npx --yes serve public -l 8080",
+    "deploy:deposit-factory": "tsx scripts/deploy-deposit-factory.ts",
+    "deploy:payment-router": "tsx scripts/deploy-payment-router.ts",
     "cf:deploy": "npx --yes wrangler@latest pages deploy public --project-name settleysend",
     "cf:deploy:prod": "npx --yes wrangler@latest pages deploy public --project-name settleysend --branch main"
   },
@@ -27,6 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.9.2",
+    "solc": "^0.8.35",
     "typescript": "^6.0.3"
   }
 }

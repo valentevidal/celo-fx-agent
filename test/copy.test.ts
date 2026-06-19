@@ -52,6 +52,14 @@ test('payment links use the clean pay route so query params survive static hosti
   assert.equal(source.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
 });
 
+test('payment page keeps copy-address flow through deterministic deposit addresses', () => {
+  const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+
+  assert.match(source, /\/api\/payment-address/);
+  assert.doesNotMatch(source, /id="methodAddress"[^>]*disabled/);
+  assert.doesNotMatch(source, /Manual address payments are not active/);
+});
+
 test('sender name step resumes a captured transfer instead of restarting intake', () => {
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
   const senderNameBlock = source.slice(

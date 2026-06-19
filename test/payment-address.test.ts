@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildPaymentAddress } from '../src/payment-address';
+import { type Claim } from '../src/state';
+
+function claim(overrides: Partial<Claim> = {}): Claim {
+  return {
+    id: 'PAY-ABC',
+    code: 'PAY-ABC',
+    senderChatId: 1,
+    amountUsd: 10,
+    sourceChain: 'base',
+    sourceToken: 'USDC',
+    sourceTxHash: '',
+    currency: 'NGN',
+    country: 'Nigeria',
+    status: 'pending',
+    paymentLink: 'https://example.com/pay',
+    createdAt: 1,
+    expiresAt: Date.now() + 60_000,
+    ...overrides,
+  };
+}
+
+test('builds deterministic Base USDC deposit address response', () => {
+  const result = buildPaymentAddress({
+    claim: claim(),
+    factoryAddress: '0x1234567890123456789012345678901234567890',
+  });
+
+  assert.equal(result.chain, 'base');
+  assert.equal(result.token, 'USDC');
+  assert.equal(result.amountUsd, 10);
+  assert.equal(result.paymentReference, 'PAY-ABC');
+  assert.match(result.depositAddress, /^0x[a-fA-F0-9]{40}$/);
+});
+
+test('rejects non-pending or expired payment claims', () => {
+  assert.throws(() => buildPaymentAddress({
+    claim: claim({ status: 'funded' }),
+    factoryAddress: '0x1234567890123456789012345678901234567890',
+  }), /not awaiting payment/);
+
+  assert.throws(() => buildPaymentAddress({
+    claim: claim({ expiresAt: Date.now() - 1 }),
+    factoryAddress: '0x1234567890123456789012345678901234567890',
+  }), /expired/);
+});
