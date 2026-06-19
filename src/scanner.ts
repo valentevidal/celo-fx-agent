@@ -454,8 +454,6 @@ export async function scanDepositAddressForAmount(
   const resumeFrom = lastScanned > 0n && lastScanned < blockNumber ? lastScanned : safetyFloor;
   const fromBlock = resumeFrom < safetyFloor ? resumeFrom : safetyFloor;
   const candidates: DepositCandidate[] = [];
-  const depositRows: DepositRow[] = [];
-  const detectedAt = Date.now();
 
   for (const token of chain.tokens) {
     if (token.symbol !== tokenSymbol) continue;
@@ -489,21 +487,10 @@ export async function scanDepositAddressForAmount(
           logIndex: log.logIndex,
           chain: chainId,
         });
-        depositRows.push({
-          chain: chainId,
-          token: token.symbol,
-          amountRaw: value.toString(),
-          amountUsd: microsToUsd(toUsdMicros(value, token.decimals)),
-          fromAddress: from.toLowerCase(),
-          txHash: log.transactionHash,
-          logIndex: log.logIndex,
-          detectedAt,
-        });
       }
     }
   }
 
-  await recordDeposits(depositRows);
   return { match: matchPayment(expectedAmountUsd, candidates), chains: [chainId] };
 }
 

@@ -61,6 +61,35 @@ test('scans deterministic deposit address and sweeps when matched', async () => 
   assert.equal(result.sweep?.status, 'swept');
 });
 
+test('blocks deterministic deposit funding when sweep does not succeed', async () => {
+  let fallbackRan = false;
+  const result = await scanForPaymentClaim(claim(), {
+    getFactoryAddress: () => getAddress('0x1234567890123456789012345678901234567890'),
+    scanDepositAddressForAmount: async () => ({
+      chains: ['base'],
+      match: {
+        outcome: 'funded',
+        payer: '0x1111111111111111111111111111111111111111',
+        txHashes: ['0xpay'],
+        token: 'USDC',
+        tokenSummary: 'USDC',
+        unmatchedDeposits: [],
+        matchedTransfers: [],
+      },
+    }),
+    scanForAmount: async () => {
+      fallbackRan = true;
+      throw new Error('fallback scanner should not run after vault match');
+    },
+    sweepDepositAddress: async () => ({ status: 'skipped', reason: 'missing_operator_key' }),
+  });
+
+  assert.equal(result.scan.match.outcome, 'unmatched');
+  assert.equal(result.sweep?.status, 'skipped');
+  assert.equal(result.blockedReason, 'sweep_not_completed');
+  assert.equal(fallbackRan, false);
+});
+
 test('falls back to shared-wallet scan when no deterministic address matches', async () => {
   const result = await scanForPaymentClaim(claim(), {
     getFactoryAddress: () => getAddress('0x1234567890123456789012345678901234567890'),

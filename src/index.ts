@@ -2,8 +2,8 @@ import { Telegraf, Markup } from 'telegraf';
 import * as dotenv from 'dotenv';
 import { formatUnits } from 'viem';
 import { ALL_CHAINS, chainLabel } from './chains';
-import { scanForAmount, reconcileDeposits } from './scanner';
-import { scanForPaymentClaim } from './payment-scan';
+import { reconcileDeposits } from './scanner';
+import { paymentScanPayoutDetails, scanForPaymentClaim } from './payment-scan';
 import { executeEscrowTransferTo } from './payout';
 import { type AdminEscrowBalance } from './admin';
 import {
@@ -144,6 +144,16 @@ setInterval(async () => {
       const paymentScan = await scanForPaymentClaim(claim);
       const scan = paymentScan.scan;
       const match = scan.match;
+      if (paymentScan.blockedReason) {
+        await updateClaimStatus(claim.code, 'pending', {
+          payoutDetails: {
+            ...(claim.payoutDetails || {}),
+            ...paymentScanPayoutDetails(paymentScan),
+            sweepReviewAt: new Date().toISOString(),
+          },
+        });
+        continue;
+      }
       if (match.outcome !== 'funded') {
         continue;
       }
@@ -174,13 +184,7 @@ setInterval(async () => {
           refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
             token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
           }))),
-          ...(paymentScan.depositAddress ? { depositAddress: paymentScan.depositAddress } : {}),
-          ...(paymentScan.sweep ? {
-            sweepStatus: paymentScan.sweep.status,
-            ...(paymentScan.sweep.txHash ? { sweepTxHash: paymentScan.sweep.txHash } : {}),
-            ...(paymentScan.sweep.reason ? { sweepReason: paymentScan.sweep.reason } : {}),
-            ...(paymentScan.sweep.error ? { sweepError: paymentScan.sweep.error } : {}),
-          } : {}),
+          ...paymentScanPayoutDetails(paymentScan),
         },
       );
       if (!funded) {
@@ -213,8 +217,19 @@ setInterval(async () => {
       // Expired claims have no recorded payer (no tx linked), so we
       // can't pass expectedPayer. Overpayments are rejected — only
       // exact/near matches revive an expired claim.
-      const scan = await scanForAmount(claim.amountUsd);
+      const paymentScan = await scanForPaymentClaim(claim);
+      const scan = paymentScan.scan;
       const match = scan.match;
+      if (paymentScan.blockedReason) {
+        await updateClaimStatus(claim.code, 'expired', {
+          payoutDetails: {
+            ...(claim.payoutDetails || {}),
+            ...paymentScanPayoutDetails(paymentScan),
+            sweepReviewAt: new Date().toISOString(),
+          },
+        });
+        continue;
+      }
       if (match.outcome !== 'funded') {
         continue;
       }
@@ -245,6 +260,7 @@ setInterval(async () => {
           refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
             token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
           }))),
+          ...paymentScanPayoutDetails(paymentScan),
         },
       );
       if (!revived) {

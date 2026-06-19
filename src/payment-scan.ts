@@ -11,6 +11,7 @@ export interface PaymentScanResult {
   scan: ScanResult;
   depositAddress?: Address;
   sweep?: DepositSweepResult;
+  blockedReason?: 'sweep_not_completed';
 }
 
 export interface PaymentScanDeps {
@@ -23,6 +24,19 @@ export interface PaymentScanDeps {
 export interface PaymentScanOptions extends PaymentScanDeps {
   preferredChain?: ChainId;
   expectedPayer?: string;
+}
+
+export function paymentScanPayoutDetails(scan: PaymentScanResult): Record<string, string> {
+  return {
+    ...(scan.depositAddress ? { depositAddress: scan.depositAddress } : {}),
+    ...(scan.sweep ? {
+      sweepStatus: scan.sweep.status,
+      ...(scan.sweep.txHash ? { sweepTxHash: scan.sweep.txHash } : {}),
+      ...(scan.sweep.reason ? { sweepReason: scan.sweep.reason } : {}),
+      ...(scan.sweep.error ? { sweepError: scan.sweep.error } : {}),
+    } : {}),
+    ...(scan.blockedReason ? { paymentReviewReason: scan.blockedReason } : {}),
+  };
 }
 
 export async function scanForPaymentClaim(
@@ -56,6 +70,28 @@ export async function scanForPaymentClaim(
         paymentReference: claim.code,
         tokenSymbol: 'USDC',
       });
+      if (sweep.status !== 'swept') {
+        return {
+          scan: {
+            chains: scan.chains,
+            match: {
+              ...scan.match,
+              outcome: 'unmatched',
+              payer: undefined,
+              txHashes: [],
+              overpayUsd: undefined,
+              matchedTransfers: [],
+              unmatchedDeposits: [
+                ...scan.match.matchedTransfers,
+                ...scan.match.unmatchedDeposits,
+              ],
+            },
+          },
+          depositAddress,
+          sweep,
+          blockedReason: 'sweep_not_completed',
+        };
+      }
       return { scan, depositAddress, sweep };
     }
   }

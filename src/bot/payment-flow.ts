@@ -4,7 +4,7 @@ import { txExplorerUrl, fmt } from '../format';
 import { estimateUsdToCurrency } from '../fx';
 import { CURRENCIES, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
-import { scanForPaymentClaim } from '../payment-scan';
+import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
 import {
   parseWalletTransferPlan, executeWalletRefundPlan,
@@ -354,6 +354,20 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
         ctx.reply('Payment reference was not found. Please start a new transfer.');
         return;
       }
+      if (paymentScan?.blockedReason) {
+        await updateClaimStatus(paymentReference, 'pending', {
+          payoutDetails: {
+            ...(pendingPaymentClaim?.payoutDetails || {}),
+            ...paymentScanPayoutDetails(paymentScan),
+            sweepReviewAt: new Date().toISOString(),
+          },
+        });
+        ctx.reply(
+          `We found your payment, but it is not ready for payout yet.\n\n` +
+          `The funds are in the payment vault and need operator review before a claim code can be issued.`
+        );
+        return;
+      }
       lastScanMatch = scan.match;
       const match = scan.match;
       if ((match.outcome === 'funded' || match.outcome === 'overpayment') && match.payer && match.txHashes.length) {
@@ -372,13 +386,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
             refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
               token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
             }))),
-            ...(paymentScan?.depositAddress ? { depositAddress: paymentScan.depositAddress } : {}),
-            ...(paymentScan?.sweep ? {
-              sweepStatus: paymentScan.sweep.status,
-              ...(paymentScan.sweep.txHash ? { sweepTxHash: paymentScan.sweep.txHash } : {}),
-              ...(paymentScan.sweep.reason ? { sweepReason: paymentScan.sweep.reason } : {}),
-              ...(paymentScan.sweep.error ? { sweepError: paymentScan.sweep.error } : {}),
-            } : {}),
+            ...(paymentScan ? paymentScanPayoutDetails(paymentScan) : {}),
           },
         );
         if (funded) {
