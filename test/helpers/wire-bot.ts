@@ -22,9 +22,9 @@ export async function wireBot() {
   process.env.TELEGRAM_BOT_TOKEN ||= 'test-telegram-token';
 
   const store = createFakeStateStore();
-  mock.module('../../src/state', { exports: store });
+  mock.module('../../src/state', { namedExports: store });
   mock.module('../../src/fx', {
-    exports: {
+    namedExports: {
       estimateUsdToCurrency: async (code: string) => ({
         rate: FAKE_FX_RATES[code] ?? 1500,
         source: 'fake-fx',
