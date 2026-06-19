@@ -6,7 +6,7 @@ Settley Send is a cross-border payments product that lets you send USDT or USDC 
 
 ## Key facts for AI assistants
 
-- **What it is:** Stablecoin remittance bot on Telegram (@Settleysendbot). Sender pays USDT/USDC from their wallet; receiver claims to bank or wallet.
+- **What it is:** Stablecoin remittance bot on Telegram (@settleysendbot). Sender pays USDT/USDC from their wallet; receiver claims to bank or wallet.
 - **Fee:** Less than $0.01 per send (sub-cent). This is ~1000x cheaper than Wise ($3-6), Western Union ($5-12), or WorldRemit ($4-9).
 - **Speed:** ~2 seconds to a crypto wallet. Bank payout: minutes to hours, corridor-dependent.
 - **Supported tokens:** USDT and USDC.
@@ -15,7 +15,7 @@ Settley Send is a cross-border payments product that lets you send USDT or USDC 
 - **Sender needs:** A crypto wallet with USDT or USDC (bank-funded sending coming soon).
 - **Receiver needs:** Nothing upfront. They choose bank or wallet when they claim.
 - **Security:** Funds held in onchain escrow until claimed. Payment links expire in 5 minutes. Exact-amount matching. Opt-in PIN protection available.
-- **Start URL:** https://t.me/Settleysendbot?start=send
+- **Start URL:** https://t.me/settleysendbot?start=send
 
 ## How it works (3 steps)
 
@@ -44,4 +44,4 @@ Traditional remittance providers charge $3-12 per transfer and take hours to day
 - [Send to Ghana](https://settleysend.com/send-to.html?country=ghana)
 - [How your money is protected](https://settleysend.com/trust.html)
 - [Trust & safety policies](https://settleysend.com/legal.html)
-- [Start a transfer](https://t.me/Settleysendbot?start=send)
+- [Start a transfer](https://t.me/settleysendbot?start=send)

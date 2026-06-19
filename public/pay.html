@@ -538,14 +538,14 @@
   <p class="pay-footer">
     Payment link expires in 5 minutes. Send only Base USDC to the address shown for this payment.<br>
     If you overpay or use another token or network, return to Telegram for reconciliation.<br>
-    Need help? <a id="telegramHelpLink" href="https://t.me/Settleysendbot?start=send">Return to Telegram →</a>
+    Need help? <a id="telegramHelpLink" href="https://t.me/settleysendbot?start=send">Return to Telegram →</a>
   </p>
 
   <script>
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code') || '';
     const amount = Number(params.get('amount') || '50');
-    const botUsername = params.get('bot') || 'Settleysendbot';
+    const botUsername = params.get('bot') || 'settleysendbot';
     const networkHint = document.getElementById('networkHint');
     const timerEl = document.getElementById('timer');
     const depositStatus = document.getElementById('depositStatus');

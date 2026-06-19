@@ -102,7 +102,7 @@ test('sender intake does not hardcode narrow transfer examples', async () => {
 
 test('payment links use the clean pay route so query params survive static hosting', async () => {
   const { paymentUrl } = await import('../src/http-helpers');
-  const link = paymentUrl('PAY-ABC123', 50, { botUsername: 'SettleysendBot' });
+  const link = paymentUrl('PAY-ABC123', 50, { botUsername: 'settleysendbot' });
 
   assert.equal(link.includes('/pay.html?'), false, 'Payment links must not use /pay.html because static hosting redirects it and drops query params');
   assert.equal(link.includes('/pay?'), true, 'Payment links should target the clean /pay route with query params');
@@ -201,14 +201,14 @@ test('claim delivery email is branded html with text fallback', async () => {
     claimCode: 'STL-EMAIL01',
     amountUsd: 50,
     senderName: 'John',
-    botUsername: 'SettleysendBot',
+    botUsername: 'settleysendbot',
     expectedLocalAmount: 75000,
     currency: 'NGN',
   });
 
   assert.match(result.subject, /John sent you money/);
   assert.match(result.text, /STL-EMAIL01/);
-  assert.match(result.text, /t\.me\/SettleysendBot\?start=claim_STL-EMAIL01/);
+  assert.match(result.text, /t\.me\/settleysendbot\?start=claim_STL-EMAIL01/);
   assert.match(result.html, /Settley Send/);
   assert.match(result.html, /settleysend-logo/);
   assert.match(result.html, /STL-EMAIL01/);
