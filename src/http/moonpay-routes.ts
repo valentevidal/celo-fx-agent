@@ -1,0 +1,50 @@
+import type { IncomingMessage, ServerResponse } from 'http';
+import { createHmac } from 'crypto';
+import { config } from '../config';
+import { sendJson } from '../http-helpers';
+
+/**
+ * MoonPay on-ramp routes: exposes the publishable key for the demo page and
+ * signs widget URLs with the secret key (HMAC-SHA256 over the URL's query
+ * string, base64-encoded) so the secret never reaches client code. Mirrors
+ * MoonPay's own reference signing server. Returns true if the request was
+ * handled (router should stop); false to fall through to the next handler.
+ */
+export async function handleMoonpayRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  url: URL,
+): Promise<boolean> {
+  if (req.method === 'GET' && path === '/api/moonpay/config') {
+    sendJson(res, 200, {
+      apiKey: config.MOONPAY_API_KEY,
+      configured: Boolean(config.MOONPAY_API_KEY && config.MOONPAY_SECRET_KEY),
+    });
+    return true;
+  }
+
+  if (req.method === 'GET' && path === '/api/moonpay/sign-url') {
+    const target = url.searchParams.get('url');
+    if (!target) {
+      sendJson(res, 400, { error: 'Missing url parameter' });
+      return true;
+    }
+    if (!config.MOONPAY_SECRET_KEY) {
+      sendJson(res, 503, { error: 'MoonPay on-ramp is not configured yet' });
+      return true;
+    }
+    let search: string;
+    try {
+      search = new URL(target).search;
+    } catch {
+      sendJson(res, 400, { error: 'Invalid url parameter' });
+      return true;
+    }
+    const signature = createHmac('sha256', config.MOONPAY_SECRET_KEY).update(search).digest('base64');
+    sendJson(res, 200, { signature });
+    return true;
+  }
+
+  return false;
+}
