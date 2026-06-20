@@ -1,5 +1,6 @@
 import { mock } from 'node:test';
 import { createFakeStateStore } from './fake-state';
+import { createFakeComplianceStore } from './fake-compliance-store';
 import { createFakeBot } from './bot-harness';
 
 const FAKE_FX_RATES: Record<string, number> = {
@@ -23,6 +24,8 @@ export async function wireBot() {
 
   const store = createFakeStateStore();
   mock.module('../../src/state', { namedExports: store });
+  const complianceStore = createFakeComplianceStore();
+  mock.module('../../src/compliance/store', { namedExports: complianceStore });
   mock.module('../../src/fx', {
     namedExports: {
       estimateUsdToCurrency: async (code: string) => ({
@@ -46,7 +49,7 @@ export async function wireBot() {
   registerPaymentFlowHandlers(bot);
   registerTextRouter(bot, { processClaim, processQuote });
 
-  return { store, bot, triggerText, triggerCommand, triggerAction, triggerStart, processClaim, processQuote };
+  return { store, complianceStore, bot, triggerText, triggerCommand, triggerAction, triggerStart, processClaim, processQuote };
 }
 
 export type WiredBot = ReturnType<typeof wireBot> extends Promise<infer T> ? T : never;

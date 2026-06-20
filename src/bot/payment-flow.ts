@@ -16,6 +16,9 @@ import {
   updateClaimStatus, markClaimFundedFromPending, getClaimBySourceTxHash, matchDeposit,
   type Claim,
 } from '../state';
+import { loadComplianceGateConfig, evaluateComplianceGate, type ComplianceGateResult } from '../compliance/gate';
+import { getActiveProvider } from '../compliance/provider';
+import { getVerificationRecord, upsertVerificationRecord, recordComplianceDecision } from '../compliance/store';
 
 function generateReceiverPin(): string {
   return randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -196,6 +199,48 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
         country: verified.country,
         missing: ['recipientName'],
       }));
+      return;
+    }
+
+    // Compliance gate: only touches the DB at/above the threshold, so
+    // ordinary small transfers never pay the cost of a verification lookup.
+    const gateConfig = loadComplianceGateConfig();
+    let gateResult: ComplianceGateResult = { allowed: true, flagged: false, reason: 'below_threshold' };
+    if (verified.amountUsd >= gateConfig.thresholdUsd) {
+      const record = await getVerificationRecord(ctx.chat!.id);
+      gateResult = evaluateComplianceGate(verified.amountUsd, record, gateConfig);
+      await recordComplianceDecision({
+        chatId: ctx.chat!.id,
+        amountUsd: verified.amountUsd,
+        allowed: gateResult.allowed,
+        flagged: gateResult.flagged,
+        reason: gateResult.reason,
+        enforcement: gateConfig.enforcement,
+        createdAt: Date.now(),
+      });
+    }
+
+    if (!gateResult.allowed) {
+      const provider = getActiveProvider();
+      const result = await provider.submit({
+        chatId: ctx.chat!.id,
+        fullName: verified.senderName || s.senderName,
+      });
+      const now = Date.now();
+      await upsertVerificationRecord({
+        chatId: ctx.chat!.id,
+        tier: result.tier,
+        status: result.status,
+        provider: result.provider,
+        externalRef: result.externalRef,
+        notes: result.notes,
+        createdAt: now,
+        updatedAt: now,
+      });
+      ctx.reply(
+        `Transfers of $${gateConfig.thresholdUsd}+ need a quick identity check before we issue a payment link.\n\n` +
+          `This one is queued for review — we'll follow up shortly. No payment has been requested yet.`
+      );
       return;
     }
 

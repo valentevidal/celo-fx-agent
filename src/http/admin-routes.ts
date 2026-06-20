@@ -11,6 +11,7 @@ import {
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
+import { getPendingVerificationRecords, getVerificationRecord, upsertVerificationRecord } from '../compliance/store';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
 export interface AdminRouteDeps {
@@ -263,6 +264,46 @@ export async function handleAdminRoute(
     });
 
     sendJson(res, 200, { issued: true, ...result });
+    return true;
+  }
+
+  // ── /api/admin/compliance ── pending manual-review queue
+  if (req.method === 'GET' && path === '/api/admin/compliance') {
+    if (!requireAdmin(req, res)) return true;
+    const limit = Number(url.searchParams.get('limit') || 50);
+    const records = await getPendingVerificationRecords(Number.isFinite(limit) && limit > 0 ? limit : 50);
+    sendJson(res, 200, { records, total: records.length });
+    return true;
+  }
+
+  // ── /api/admin/compliance/decide ── approve or reject a pending review
+  if (req.method === 'POST' && path === '/api/admin/compliance/decide') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { chatId?: number; decision?: 'approved' | 'rejected'; notes?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    const { chatId, decision, notes } = body;
+    if (!chatId || (decision !== 'approved' && decision !== 'rejected')) {
+      sendJson(res, 400, { error: 'chatId and decision ("approved" | "rejected") are required' });
+      return true;
+    }
+    const existing = await getVerificationRecord(chatId);
+    if (!existing) {
+      sendJson(res, 404, { error: 'No verification record found for this chatId' });
+      return true;
+    }
+    await upsertVerificationRecord({
+      ...existing,
+      status: decision,
+      tier: decision === 'approved' ? 'basic' : 'unverified',
+      notes: notes ?? existing.notes,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, { chatId, status: decision });
     return true;
   }
 
