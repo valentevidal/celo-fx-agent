@@ -1,5 +1,6 @@
 import { getAddress, type Address } from 'viem';
 import { computeDepositAddress } from './deposit-address';
+import { isDeterministicPaymentAsset } from './settlement-asset';
 import { type Claim } from './state';
 
 export interface PaymentAddressResponse {
@@ -23,8 +24,8 @@ export function buildPaymentAddress(opts: {
   if (opts.claim.expiresAt < Date.now()) {
     throw new Error('Payment link has expired');
   }
-  if (opts.claim.sourceChain !== 'base' || opts.claim.sourceToken !== 'USDC') {
-    throw new Error('Copy-address payments are only active for Base USDC');
+  if (!isDeterministicPaymentAsset(opts.claim.sourceChain, opts.claim.sourceToken)) {
+    throw new Error('Copy-address payments are only active for Base or Arbitrum USDC');
   }
 
   return {

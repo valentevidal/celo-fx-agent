@@ -71,6 +71,33 @@ test('payment confirmation and payout paths do not use simulation/demo fallbacks
   }
 });
 
+test('payment confirmation uses Switch settlement asset for the funding claim', async () => {
+  const previousSwitchAsset = process.env.SWITCH_ASSET;
+  process.env.SWITCH_ASSET = 'arbitrum:usdc';
+  try {
+    const { store, triggerAction, processQuote } = wired;
+    store.reset();
+    await store.saveSession(1130, { stage: 'idle', senderName: 'John' });
+    const quoteCtx = createCtx({ chatId: 1130 });
+    await processQuote(quoteCtx, 50, 'NGN', 'Ada');
+    const confirmCtx = createCtx({ chatId: 1130 });
+    await triggerAction('confirm_payment', confirmCtx);
+
+    const session = await store.getSession(1130);
+    const paymentReference = session.pendingPaymentData?.paymentReference;
+    assert.ok(paymentReference);
+    const paymentClaim = await store.getClaim(paymentReference);
+    assert.equal(paymentClaim?.sourceChain, 'arbitrum');
+    assert.equal(paymentClaim?.sourceToken, 'USDC');
+  } finally {
+    if (previousSwitchAsset === undefined) {
+      delete process.env.SWITCH_ASSET;
+    } else {
+      process.env.SWITCH_ASSET = previousSwitchAsset;
+    }
+  }
+});
+
 test('sender intake does not hardcode narrow transfer examples', async () => {
   const { senderNameReply, transferDetailsReply, composeMissingDetailsPrompt } = await import('../src/llm');
   const forbiddenSenderExamples = [

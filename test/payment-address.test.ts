@@ -35,6 +35,19 @@ test('builds deterministic Base USDC deposit address response', () => {
   assert.match(result.depositAddress, /^0x[a-fA-F0-9]{40}$/);
 });
 
+test('builds deterministic Arbitrum USDC deposit address response', () => {
+  const result = buildPaymentAddress({
+    claim: claim({ sourceChain: 'arbitrum', sourceToken: 'USDC' }),
+    factoryAddress: '0x1234567890123456789012345678901234567890',
+  });
+
+  assert.equal(result.chain, 'arbitrum');
+  assert.equal(result.token, 'USDC');
+  assert.equal(result.amountUsd, 10);
+  assert.equal(result.paymentReference, 'PAY-ABC');
+  assert.match(result.depositAddress, /^0x[a-fA-F0-9]{40}$/);
+});
+
 test('rejects non-pending or expired payment claims', () => {
   assert.throws(() => buildPaymentAddress({
     claim: claim({ status: 'funded' }),
@@ -45,4 +58,11 @@ test('rejects non-pending or expired payment claims', () => {
     claim: claim({ expiresAt: Date.now() - 1 }),
     factoryAddress: '0x1234567890123456789012345678901234567890',
   }), /expired/);
+});
+
+test('rejects deterministic payment assets that are not enabled', () => {
+  assert.throws(() => buildPaymentAddress({
+    claim: claim({ sourceChain: 'celo', sourceToken: 'USDC' }),
+    factoryAddress: '0x1234567890123456789012345678901234567890',
+  }), /only active for Base or Arbitrum USDC/);
 });

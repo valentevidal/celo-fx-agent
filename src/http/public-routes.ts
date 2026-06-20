@@ -84,7 +84,7 @@ export async function handlePublicRoute(
       return true;
     }
 
-    const factoryAddress = getDepositFactoryAddress('base');
+    const factoryAddress = getDepositFactoryAddress(claim.sourceChain);
     if (!factoryAddress) {
       sendJson(res, 503, { error: 'Copy-address payments are not active yet' });
       return true;
