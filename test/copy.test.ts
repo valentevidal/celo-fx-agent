@@ -195,6 +195,40 @@ test('raw claim codes route to receiver claim flow before sender intake', async 
   assert.equal(session.pendingClaimCode, claim.code);
 });
 
+test('protected claim codes require the receiver PIN before payout selection', async () => {
+  const { store, processClaim, triggerText } = wired;
+  store.reset();
+  const claim = makeClaim({
+    code: 'STL-PIN001',
+    status: 'funded',
+    payoutDetails: { claimPin: '482913' },
+  });
+  store.claims.set(claim.code, claim);
+
+  const claimCtx = createCtx({ chatId: 113 });
+  await processClaim(claimCtx, claim.code);
+
+  assert.match(lastReplyText(claimCtx), /Enter the receiver PIN/);
+  assert.doesNotMatch(lastReplyText(claimCtx), /How would you like to receive it\?/);
+  assert.deepEqual(await store.getSession(113), {
+    stage: 'awaiting_claim_pin',
+    pendingClaimCode: claim.code,
+  });
+
+  const wrongPinCtx = createCtx({ chatId: 113, text: '000000' });
+  await triggerText(wrongPinCtx);
+  assert.match(lastReplyText(wrongPinCtx), /PIN doesn't match/);
+  assert.equal((await store.getSession(113)).stage, 'awaiting_claim_pin');
+
+  const rightPinCtx = createCtx({ chatId: 113, text: '482913' });
+  await triggerText(rightPinCtx);
+  assert.match(lastReplyText(rightPinCtx), /How would you like to receive it\?/);
+  const session = await store.getSession(113);
+  assert.equal(session.stage, 'awaiting_recipient_claim');
+  assert.equal(session.pendingClaimCode, claim.code);
+  assert.equal(session.verifiedClaimPin, claim.code);
+});
+
 test('claim delivery email is branded html with text fallback', async () => {
   const { buildClaimEmail } = await import('../src/email');
   const result = buildClaimEmail({
@@ -225,9 +259,12 @@ test('funded payment references can recover claim code or refund sender wallet',
   await triggerAction(`recover_payment_${payClaim.code}`, recoverCtx);
 
   assert.match(lastReplyText(recoverCtx), /Claim code generated/);
+  assert.match(lastReplyText(recoverCtx), /Receiver PIN: `\d{6}`/);
   const updatedPayClaim = await store.getClaim(payClaim.code);
   assert.equal(updatedPayClaim?.status, 'claimed');
   assert.equal(updatedPayClaim?.payoutDetails?.generatedClaimCode?.startsWith('STL-'), true);
+  const generatedClaim = await store.getClaim(updatedPayClaim!.payoutDetails!.generatedClaimCode!);
+  assert.match(generatedClaim?.payoutDetails?.claimPin || '', /^\d{6}$/);
 
   // Refund: no recorded token breakdown -> queued for manual reconciliation
   // rather than silently failing or attempting an unsafe automatic refund.

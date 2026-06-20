@@ -69,6 +69,20 @@ export async function processClaim(ctx: any, code: string): Promise<void> {
   }
 
   const s = await getSession((ctx as any).chat.id);
+  const claimPin = claim.payoutDetails?.claimPin;
+  if (claimPin && s.verifiedClaimPin !== code) {
+    s.stage = 'awaiting_claim_pin';
+    s.pendingClaimCode = code;
+    await saveSession((ctx as any).chat.id, s);
+    ctx.reply(
+      'Enter the receiver PIN for this claim. Ask the sender for the PIN if they sent it separately.',
+      Markup.inlineKeyboard([
+        [Markup.button.callback("I don't have a PIN", 'cancel_claim')],
+      ])
+    );
+    return;
+  }
+
   s.stage = 'awaiting_recipient_claim';
   s.pendingClaimCode = code;
   await saveSession((ctx as any).chat.id, s);
