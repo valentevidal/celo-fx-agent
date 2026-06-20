@@ -1,10 +1,26 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import { readFile } from 'fs/promises';
+import { join } from 'path';
 import { estimateUsdToCurrency, staticFallbackRates } from '../fx';
 import { CURRENCIES } from '../corridors';
 import { getClaim, updateClaimStatus } from '../state';
 import { sendJson } from '../http-helpers';
 import { getDepositFactoryAddress } from '../deposit-address';
 import { buildPaymentAddress } from '../payment-address';
+
+const PUBLIC_HTML_ROUTES: Record<string, string> = {
+  '/onramp-demo': 'onramp-demo.html',
+  '/onramp-demo.html': 'onramp-demo.html',
+};
+
+async function servePublicHtml(res: ServerResponse, fileName: string): Promise<void> {
+  const html = await readFile(join(process.cwd(), 'public', fileName), 'utf8');
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(html);
+}
 
 /**
  * Public (unauthenticated) routes: health check, payment-status polling, FX
@@ -21,6 +37,12 @@ export async function handlePublicRoute(
   if (req.method === 'GET' && (path === '/' || path === '/healthz')) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, service: 'settley-send' }));
+    return true;
+  }
+
+  const publicHtmlFile = PUBLIC_HTML_ROUTES[path];
+  if (req.method === 'GET' && publicHtmlFile) {
+    await servePublicHtml(res, publicHtmlFile);
     return true;
   }
 
