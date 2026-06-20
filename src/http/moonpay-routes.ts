@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import { createHmac } from 'crypto';
 import { config } from '../config';
 import { sendJson } from '../http-helpers';
-import { getSettlementAsset } from '../settlement-asset';
+import { getOnrampSettlementAsset } from '../settlement-asset';
 
 /**
  * MoonPay on-ramp routes: exposes the publishable key for the demo page and
@@ -18,7 +18,7 @@ export async function handleMoonpayRoute(
   url: URL,
 ): Promise<boolean> {
   if (req.method === 'GET' && path === '/api/moonpay/config') {
-    const settlementAsset = getSettlementAsset();
+    const settlementAsset = getOnrampSettlementAsset();
     sendJson(res, 200, {
       apiKey: config.MOONPAY_API_KEY,
       configured: Boolean(config.MOONPAY_API_KEY && config.MOONPAY_SECRET_KEY),

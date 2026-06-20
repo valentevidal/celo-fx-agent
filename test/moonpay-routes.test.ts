@@ -19,9 +19,9 @@ function createResponse() {
 
 test('MoonPay config follows the configured Arbitrum USDC settlement rail', async () => {
   process.env.TELEGRAM_BOT_TOKEN ||= 'test-telegram-token';
-  const previousSwitchAsset = process.env.SWITCH_ASSET;
+  const previousOnrampAsset = process.env.MOONPAY_SETTLEMENT_ASSET;
   const previousMoonpayCode = process.env.MOONPAY_CURRENCY_CODE;
-  process.env.SWITCH_ASSET = 'arbitrum:usdc';
+  process.env.MOONPAY_SETTLEMENT_ASSET = 'arbitrum:usdc';
   delete process.env.MOONPAY_CURRENCY_CODE;
   try {
     const { handleMoonpayRoute } = await import('../src/http/moonpay-routes');
@@ -41,10 +41,10 @@ test('MoonPay config follows the configured Arbitrum USDC settlement rail', asyn
     assert.equal(body.settlementToken, 'USDC');
     assert.equal(body.currencyCode, 'usdc_arbitrum');
   } finally {
-    if (previousSwitchAsset === undefined) {
-      delete process.env.SWITCH_ASSET;
+    if (previousOnrampAsset === undefined) {
+      delete process.env.MOONPAY_SETTLEMENT_ASSET;
     } else {
-      process.env.SWITCH_ASSET = previousSwitchAsset;
+      process.env.MOONPAY_SETTLEMENT_ASSET = previousOnrampAsset;
     }
     if (previousMoonpayCode === undefined) {
       delete process.env.MOONPAY_CURRENCY_CODE;

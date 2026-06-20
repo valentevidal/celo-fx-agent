@@ -7,7 +7,7 @@ import { CURRENCIES, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
 import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
-import { getSettlementAsset } from '../settlement-asset';
+import { getDirectPaymentAsset } from '../settlement-asset';
 import {
   parseWalletTransferPlan, executeWalletRefundPlan,
   parseCompletedRefundSourceTxHashes, pendingRefundTransfers,
@@ -212,7 +212,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       apiBase: PAY_API_BASE_URL,
       botUsername: ctx.botInfo.username,
     });
-    const settlementAsset = getSettlementAsset();
+    const settlementAsset = getDirectPaymentAsset();
     const now = Date.now();
     await setClaim(paymentReference, {
       id: paymentReference,

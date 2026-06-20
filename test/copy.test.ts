@@ -71,9 +71,11 @@ test('payment confirmation and payout paths do not use simulation/demo fallbacks
   }
 });
 
-test('payment confirmation uses Switch settlement asset for the funding claim', async () => {
+test('payment confirmation uses Base USDC for direct wallet funding', async () => {
   const previousSwitchAsset = process.env.SWITCH_ASSET;
+  const previousDirectAsset = process.env.DIRECT_PAYMENT_ASSET;
   process.env.SWITCH_ASSET = 'arbitrum:usdc';
+  delete process.env.DIRECT_PAYMENT_ASSET;
   try {
     const { store, triggerAction, processQuote } = wired;
     store.reset();
@@ -87,13 +89,18 @@ test('payment confirmation uses Switch settlement asset for the funding claim', 
     const paymentReference = session.pendingPaymentData?.paymentReference;
     assert.ok(paymentReference);
     const paymentClaim = await store.getClaim(paymentReference);
-    assert.equal(paymentClaim?.sourceChain, 'arbitrum');
+    assert.equal(paymentClaim?.sourceChain, 'base');
     assert.equal(paymentClaim?.sourceToken, 'USDC');
   } finally {
     if (previousSwitchAsset === undefined) {
       delete process.env.SWITCH_ASSET;
     } else {
       process.env.SWITCH_ASSET = previousSwitchAsset;
+    }
+    if (previousDirectAsset === undefined) {
+      delete process.env.DIRECT_PAYMENT_ASSET;
+    } else {
+      process.env.DIRECT_PAYMENT_ASSET = previousDirectAsset;
     }
   }
 });
