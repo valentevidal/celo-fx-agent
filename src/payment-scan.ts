@@ -3,6 +3,7 @@ import { type ChainId } from './chains';
 import { computeDepositAddress, getDepositFactoryAddress } from './deposit-address';
 import { sweepDepositAddress, type DepositSweepResult } from './deposit-sweep';
 import { scanDepositAddressForAmount, scanForAmount, type MatchResult } from './scanner';
+import { isDeterministicPaymentAsset } from './settlement-asset';
 import { type Claim } from './state';
 
 type ScanResult = { match: MatchResult; chains: ChainId[] };
@@ -48,8 +49,8 @@ export async function scanForPaymentClaim(
   const scanSharedWallet = opts.scanForAmount ?? scanForAmount;
   const sweepDeposit = opts.sweepDepositAddress ?? sweepDepositAddress;
 
-  const factoryAddress = claim.sourceChain === 'base' && claim.sourceToken === 'USDC'
-    ? getFactory('base')
+  const factoryAddress = isDeterministicPaymentAsset(claim.sourceChain, claim.sourceToken)
+    ? getFactory(claim.sourceChain)
     : undefined;
 
   if (factoryAddress) {
@@ -59,16 +60,16 @@ export async function scanForPaymentClaim(
     });
     const scan = await scanDepositAddress(
       claim.amountUsd,
-      'base',
+      claim.sourceChain,
       depositAddress,
-      'USDC',
+      claim.sourceToken,
     );
     if (scan.match.outcome !== 'unmatched') {
       const sweep = await sweepDeposit({
-        chainId: 'base',
+        chainId: claim.sourceChain,
         factoryAddress,
         paymentReference: claim.code,
-        tokenSymbol: 'USDC',
+        tokenSymbol: claim.sourceToken,
       });
       if (sweep.status !== 'swept') {
         return {

@@ -71,6 +71,40 @@ test('payment confirmation and payout paths do not use simulation/demo fallbacks
   }
 });
 
+test('payment confirmation uses Base USDC for direct wallet funding', async () => {
+  const previousSwitchAsset = process.env.SWITCH_ASSET;
+  const previousDirectAsset = process.env.DIRECT_PAYMENT_ASSET;
+  process.env.SWITCH_ASSET = 'arbitrum:usdc';
+  delete process.env.DIRECT_PAYMENT_ASSET;
+  try {
+    const { store, triggerAction, processQuote } = wired;
+    store.reset();
+    await store.saveSession(1130, { stage: 'idle', senderName: 'John' });
+    const quoteCtx = createCtx({ chatId: 1130 });
+    await processQuote(quoteCtx, 50, 'NGN', 'Ada');
+    const confirmCtx = createCtx({ chatId: 1130 });
+    await triggerAction('confirm_payment', confirmCtx);
+
+    const session = await store.getSession(1130);
+    const paymentReference = session.pendingPaymentData?.paymentReference;
+    assert.ok(paymentReference);
+    const paymentClaim = await store.getClaim(paymentReference);
+    assert.equal(paymentClaim?.sourceChain, 'base');
+    assert.equal(paymentClaim?.sourceToken, 'USDC');
+  } finally {
+    if (previousSwitchAsset === undefined) {
+      delete process.env.SWITCH_ASSET;
+    } else {
+      process.env.SWITCH_ASSET = previousSwitchAsset;
+    }
+    if (previousDirectAsset === undefined) {
+      delete process.env.DIRECT_PAYMENT_ASSET;
+    } else {
+      process.env.DIRECT_PAYMENT_ASSET = previousDirectAsset;
+    }
+  }
+});
+
 test('sender intake does not hardcode narrow transfer examples', async () => {
   const { senderNameReply, transferDetailsReply, composeMissingDetailsPrompt } = await import('../src/llm');
   const forbiddenSenderExamples = [

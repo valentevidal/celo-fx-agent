@@ -316,7 +316,7 @@
           <option value="eur">EUR</option>
         </select>
       </div>
-      <div class="amount-sub" id="amountSub">Settles as <strong>~35 USDC</strong> on Base, ready to send with Settley Send.</div>
+      <div class="amount-sub" id="amountSub">Settles as <strong>~35 USDC</strong> on the configured settlement network, ready to send with Settley Send.</div>
     </div>
 
     <div class="trust-bar">
@@ -342,7 +342,7 @@
     <div class="destination-box">
       <div class="destination-row">
         <span class="destination-label">Network</span>
-        <span class="destination-value">Base</span>
+        <span class="destination-value" id="networkValue">Configured network</span>
       </div>
       <div class="destination-row">
         <span class="destination-label">Asset</span>
@@ -375,6 +375,7 @@
     const currencySelect = document.getElementById('currencySelect');
     const amountSub = document.getElementById('amountSub');
     const walletValue = document.getElementById('walletValue');
+    const networkValue = document.getElementById('networkValue');
     const payBtn = document.getElementById('payBtn');
     const payStatus = document.getElementById('payStatus');
 
@@ -399,7 +400,7 @@
     function updateSummary() {
       const amount = amountInput.value || '0';
       const currency = currencySelect.value.toUpperCase();
-      amountSub.innerHTML = `Settles as <strong>~${amount} USDC</strong> on Base, ready to send with Settley Send. Final rate is set by MoonPay at checkout.`;
+      amountSub.innerHTML = `Settles as <strong>~${amount} USDC</strong> on the configured settlement network, ready to send with Settley Send. Final rate is set by MoonPay at checkout.`;
     }
 
     amountInput.addEventListener('input', updateSummary);
@@ -422,6 +423,13 @@
         if (!configRes.ok || !moonpayConfig.apiKey) {
           throw new Error('MoonPay on-ramp is not configured on this server yet');
         }
+        if (!moonpayConfig.currencyCode) {
+          throw new Error('MoonPay settlement asset is not configured on this server yet');
+        }
+        if (moonpayConfig.networkLabel) {
+          networkValue.textContent = moonpayConfig.networkLabel;
+          amountSub.innerHTML = `Settles as <strong>~${amount} USDC</strong> on ${moonpayConfig.networkLabel}, ready to send with Settley Send. Final rate is set by MoonPay at checkout.`;
+        }
 
         const moonPay = await loadMoonPay();
         if (!moonPay) throw new Error('Failed to load MoonPay SDK');
@@ -432,7 +440,7 @@
           variant: 'overlay',
           params: {
             apiKey: moonpayConfig.apiKey,
-            currencyCode: 'usdc_base',
+            currencyCode: moonpayConfig.currencyCode,
             walletAddress: ESCROW_WALLET,
             baseCurrencyCode: currencySelect.value,
             baseCurrencyAmount: amount,
