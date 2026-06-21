@@ -34,3 +34,25 @@ test('computes deterministic deposit address from factory and payment reference'
 test('factory address is disabled until configured for a chain', () => {
   assert.equal(getDepositFactoryAddress('arbitrum'), undefined);
 });
+
+test('factory address does not fall back across chains', () => {
+  const previousGeneric = process.env.DEPOSIT_FACTORY_ADDRESS;
+  const previousArbitrum = process.env.DEPOSIT_FACTORY_ARBITRUM_ADDRESS;
+  process.env.DEPOSIT_FACTORY_ADDRESS = '0x1234567890123456789012345678901234567890';
+  delete process.env.DEPOSIT_FACTORY_ARBITRUM_ADDRESS;
+
+  try {
+    assert.equal(getDepositFactoryAddress('arbitrum'), undefined);
+  } finally {
+    if (previousGeneric === undefined) {
+      delete process.env.DEPOSIT_FACTORY_ADDRESS;
+    } else {
+      process.env.DEPOSIT_FACTORY_ADDRESS = previousGeneric;
+    }
+    if (previousArbitrum === undefined) {
+      delete process.env.DEPOSIT_FACTORY_ARBITRUM_ADDRESS;
+    } else {
+      process.env.DEPOSIT_FACTORY_ARBITRUM_ADDRESS = previousArbitrum;
+    }
+  }
+});

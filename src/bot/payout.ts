@@ -1,7 +1,7 @@
 import { Markup, type Telegraf } from 'telegraf';
 import { fmt } from '../format';
 import { type ChainId } from '../chains';
-import { initiateSwitchBankPayout, type ParsedBankDetails } from '../switch';
+import { initiateSwitchBankPayout, type ParsedBankDetails, type SwitchPayoutOrder } from '../switch';
 import { executeEscrowTransferTo } from '../payout';
 import {
   getSession, saveSession, getClaim, updateClaimStatus, lockClaimForPayout,
@@ -11,6 +11,9 @@ import {
 /** Map raw Switch bank-payout errors to user-friendly messages. */
 function toFriendlyBankError(error: unknown): string {
   const msg = error instanceof Error ? error.message.toLowerCase() : '';
+  if (msg.includes('insufficient funds') || msg.includes('exceeds balance') || msg.includes('escrow wallet')) {
+    return 'The bank payout was created, but our payout wallet could not send the partner deposit. Your money is still safe — try again shortly or choose another payout method.';
+  }
   if (msg.includes('account') && (msg.includes('not found') || msg.includes('invalid') || msg.includes('mismatch'))) {
     return "We couldn't find that account. Please check the account number and bank name.";
   }
@@ -21,6 +24,25 @@ function toFriendlyBankError(error: unknown): string {
     return "We couldn't reach the bank network right now. Please try again in a moment.";
   }
   return "Something went wrong with the bank transfer. Please check your details and try again.";
+}
+
+function bankPayoutDetails(
+  parsedDetails: ParsedBankDetails,
+  payoutOrder: SwitchPayoutOrder,
+  receiverChatId: number,
+  depositTxHash?: string,
+): Record<string, string> {
+  return {
+    ...(parsedDetails as unknown as Record<string, string>),
+    provider: payoutOrder.provider,
+    providerStatus: payoutOrder.status,
+    providerReference: payoutOrder.reference || '',
+    depositAddress: payoutOrder.depositAddress || '',
+    depositAmount: payoutOrder.depositAmount || '',
+    depositAsset: payoutOrder.depositAsset || '',
+    receiverChatId: String(receiverChatId),
+    ...(depositTxHash ? { depositTxHash } : {}),
+  };
 }
 
 /** Wire the payout-method selection + bank-payout confirmation handlers. */
@@ -98,8 +120,9 @@ export function registerPayoutHandlers(bot: Telegraf): void {
     await ctx.reply('Processing your bank transfer...');
     await ctx.sendChatAction('typing');
 
+    let payoutOrder: SwitchPayoutOrder | undefined;
     try {
-      const payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails);
+      payoutOrder = await initiateSwitchBankPayout(claim, parsedDetails);
 
       if (!payoutOrder.depositAddress) {
         throw new Error('Bank payout service did not respond correctly. Please try again.');
@@ -107,6 +130,9 @@ export function registerPayoutHandlers(bot: Telegraf): void {
 
       const depositDisplayAmount = payoutOrder.depositAmount ?? String(claim.amountUsd);
       console.log(`Switch deposit: ${depositDisplayAmount} ${payoutOrder.depositToken} on ${payoutOrder.depositChain} → ${payoutOrder.depositAddress}`);
+      await updateClaimStatus(s.pendingClaimCode, 'paying', {
+        payoutDetails: bankPayoutDetails(parsedDetails, payoutOrder, ctx.chat!.id),
+      });
 
       const depositResult = await executeEscrowTransferTo(
         payoutOrder.depositChain as ChainId,
@@ -117,17 +143,7 @@ export function registerPayoutHandlers(bot: Telegraf): void {
       const depositTxHash = depositResult.txHash;
 
       await updateClaimStatus(s.pendingClaimCode, 'paying', {
-        payoutDetails: {
-          ...parsedDetails,
-          provider: payoutOrder.provider,
-          providerStatus: payoutOrder.status,
-          providerReference: payoutOrder.reference || '',
-          depositAddress: payoutOrder.depositAddress || '',
-          depositAmount: payoutOrder.depositAmount || '',
-          depositAsset: payoutOrder.depositAsset || '',
-          receiverChatId: String(ctx.chat!.id),
-          ...(depositTxHash ? { depositTxHash } : {}),
-        },
+        payoutDetails: bankPayoutDetails(parsedDetails, payoutOrder, ctx.chat!.id, depositTxHash),
       });
 
       s.stage = 'idle';
@@ -142,9 +158,17 @@ export function registerPayoutHandlers(bot: Telegraf): void {
         `Funds usually arrive within a few minutes.`
       );
     } catch (error) {
-      if (s.pendingClaimCode) await updateClaimStatus(s.pendingClaimCode, 'funded');
-      s.stage = 'idle';
-      s.pendingClaimCode = undefined;
+      const claimCode = s.pendingClaimCode;
+      if (claimCode) {
+        await updateClaimStatus(claimCode, 'funded', payoutOrder ? {
+          payoutDetails: {
+            ...bankPayoutDetails(parsedDetails, payoutOrder, ctx.chat!.id),
+            partnerDepositFailedAt: new Date().toISOString(),
+          },
+        } : {});
+      }
+      s.stage = claimCode ? 'awaiting_recipient_claim' : 'idle';
+      s.pendingClaimCode = claimCode;
       s.pendingBankDetails = undefined;
       s.payoutMethod = undefined;
       await saveSession(ctx.chat!.id, s);

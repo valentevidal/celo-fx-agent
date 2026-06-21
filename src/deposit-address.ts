@@ -32,6 +32,17 @@ export const DEPOSIT_FACTORY_ABI = [
     ],
     outputs: [{ name: 'amount', type: 'uint256' }],
   },
+  {
+    type: 'function',
+    name: 'rescue',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'paymentReference', type: 'bytes32' },
+      { name: 'token', type: 'address' },
+      { name: 'recipient', type: 'address' },
+    ],
+    outputs: [{ name: 'amount', type: 'uint256' }],
+  },
 ] as const;
 
 export function depositSalt(paymentReference: string): `0x${string}` {
@@ -53,6 +64,6 @@ export function computeDepositAddress(opts: {
 
 export function getDepositFactoryAddress(chain: ChainId): Address | undefined {
   const key = `DEPOSIT_FACTORY_${chain.toUpperCase()}_ADDRESS`;
-  const value = process.env[key] || process.env.DEPOSIT_FACTORY_ADDRESS || '';
+  const value = process.env[key] || '';
   return value && /^0x[a-fA-F0-9]{40}$/.test(value) ? (value as Address) : undefined;
 }

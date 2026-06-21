@@ -512,6 +512,18 @@ export async function scanDepositAddressForAmount(
 /** Minimum age (ms) before a deposit is eligible for auto-refund. */
 const REFUND_GRACE_MS = PAYMENT_REFUND_DELAY_SECONDS * 1000;
 
+async function isContractAddress(chainId: ChainId, address: string): Promise<boolean> {
+  const chain = getEvmChain(chainId);
+  if (!chain) return true;
+  try {
+    const code = await chain.client.getCode({ address: address as `0x${string}` });
+    return !!code && code !== '0x';
+  } catch {
+    // If we cannot classify the sender, do not auto-refund. Manual review is safer.
+    return true;
+  }
+}
+
 export interface ReconciliationResult {
   reviewed: number;
   linked: number;       // matched to a sender's claim
@@ -584,6 +596,14 @@ export async function reconcileDeposits(
     }
 
     // Step 3: no sender found — refund to the wallet that sent it.
+    // Never auto-refund to contracts. Deterministic deposit vaults are
+    // contracts and cannot be swept/refunded again after their first sweep;
+    // sending funds back to one strands them.
+    if (await isContractAddress(deposit.chain, deposit.from_address)) {
+      result.flagged++;
+      continue;
+    }
+
     if (actions.refundToWallet) {
       try {
         const refundTxHash = await actions.refundToWallet(

@@ -70,7 +70,8 @@ export async function processClaim(ctx: any, code: string): Promise<void> {
 
   const s = await getSession((ctx as any).chat.id);
   const claimPin = claim.payoutDetails?.claimPin;
-  if (claimPin && s.verifiedClaimPin !== code) {
+  const requiresClaimPin = claim.payoutDetails?.requireClaimPin === 'true';
+  if (requiresClaimPin && claimPin && s.verifiedClaimPin !== code) {
     s.stage = 'awaiting_claim_pin';
     s.pendingClaimCode = code;
     await saveSession((ctx as any).chat.id, s);

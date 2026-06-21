@@ -154,6 +154,26 @@ export async function updateClaimStatus(
   await setClaim(code, { ...existing, status, ...updates });
 }
 
+export async function updatePendingPaymentAsset(
+  code: string,
+  sourceChain: ChainId,
+  sourceToken: string,
+): Promise<boolean> {
+  const { data, error } = await supabase()
+    .from('claims')
+    .update({
+      source_chain: sourceChain,
+      source_token: sourceToken,
+    })
+    .eq('code', code)
+    .eq('status', 'pending')
+    .eq('source_tx_hash', '')
+    .select('code');
+
+  if (error) { console.error('updatePendingPaymentAsset error:', error.message); return false; }
+  return (data?.length ?? 0) > 0;
+}
+
 export async function getClaimBySourceTxHash(txHash: string): Promise<Claim | undefined> {
   const { data, error } = await supabase()
     .from('claims')
