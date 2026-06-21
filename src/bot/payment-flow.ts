@@ -1,5 +1,4 @@
 import { Markup, type Telegraf } from 'telegraf';
-import { randomInt } from 'crypto';
 import { chainLabel, type ChainId } from '../chains';
 import { txExplorerUrl, fmt } from '../format';
 import { estimateUsdToCurrency } from '../fx';
@@ -17,10 +16,6 @@ import {
   updateClaimStatus, markClaimFundedFromPending, getClaimBySourceTxHash, matchDeposit,
   type Claim,
 } from '../state';
-
-function generateReceiverPin(): string {
-  return randomInt(0, 1_000_000).toString().padStart(6, '0');
-}
 
 /**
  * Quote a USD→currency transfer and present the confirm/change summary to the
@@ -81,17 +76,19 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
   const existingGeneratedCode = paymentClaim.payoutDetails?.generatedClaimCode;
   if (existingGeneratedCode) {
     const existingPin = paymentClaim.payoutDetails?.generatedClaimPin;
+    const showExistingPin = paymentClaim.payoutDetails?.requireClaimPin === 'true' && existingPin;
     ctx.reply(
       `This payment already has a claim code:\n\n` +
         `\`${existingGeneratedCode}\`\n` +
-        (existingPin ? `Receiver PIN: \`${existingPin}\`\n\n` : '\n') +
+        (showExistingPin ? `Receiver PIN: \`${existingPin}\`\n\n` : '\n') +
         `Share it with the receiver so they can choose bank or wallet payout.`
     );
     return;
   }
 
   const claimCode = await generateClaimCode();
-  const claimPin = paymentClaim.payoutDetails?.claimPin || generateReceiverPin();
+  const requiresClaimPin = paymentClaim.payoutDetails?.requireClaimPin === 'true';
+  const claimPin = requiresClaimPin ? paymentClaim.payoutDetails?.claimPin : undefined;
   const claimLink = `https://t.me/${ctx.botInfo.username}?start=claim_${claimCode}`;
   await setClaim(claimCode, {
     id: claimCode,
@@ -113,7 +110,6 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
     payoutDetails: {
       ...(paymentClaim.payoutDetails || {}),
       generatedFromPaymentCode: paymentClaim.code,
-      claimPin,
     },
   });
 
@@ -121,7 +117,7 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
     payoutDetails: {
       ...(paymentClaim.payoutDetails || {}),
       generatedClaimCode: claimCode,
-      generatedClaimPin: claimPin,
+      ...(claimPin ? { generatedClaimPin: claimPin } : {}),
       generatedAt: new Date().toISOString(),
     },
   });
@@ -129,7 +125,7 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
   ctx.reply(
     `Claim code generated.\n\n` +
       `Code: \`${claimCode}\`\n` +
-      `Receiver PIN: \`${claimPin}\`\n\n` +
+      (claimPin ? `Receiver PIN: \`${claimPin}\`\n\n` : '\n') +
       `Share it with the receiver. They choose where it lands — bank, airtime, card, or wallet.`,
     Markup.inlineKeyboard([
       [Markup.button.callback('Copy link', 'delivery_link')],

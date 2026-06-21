@@ -150,6 +150,14 @@ test('payment page keeps copy-address flow through deterministic deposit address
   assert.doesNotMatch(source, /Manual address payments are not active/);
 });
 
+test('payment page requests deposit addresses for the selected chain and token', () => {
+  const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+
+  assert.match(source, /chain=\$\{encodeURIComponent\(selectedChain\)\}/);
+  assert.match(source, /token=\$\{encodeURIComponent\(selectedSymbol\)\}/);
+  assert.doesNotMatch(source, /Send only Base USDC to the address shown/);
+});
+
 test('sender name step resumes a captured transfer instead of restarting intake', async () => {
   const { store, triggerText } = wired;
   store.reset();
@@ -229,13 +237,33 @@ test('raw claim codes route to receiver claim flow before sender intake', async 
   assert.equal(session.pendingClaimCode, claim.code);
 });
 
+test('legacy claim PIN values do not block payout selection unless PIN protection is enabled', async () => {
+  const { store, processClaim } = wired;
+  store.reset();
+  const claim = makeClaim({
+    code: 'STL-LEGACYPIN',
+    status: 'funded',
+    payoutDetails: { claimPin: '482913' },
+  });
+  store.claims.set(claim.code, claim);
+
+  const claimCtx = createCtx({ chatId: 113 });
+  await processClaim(claimCtx, claim.code);
+
+  assert.match(lastReplyText(claimCtx), /How would you like to receive it\?/);
+  assert.doesNotMatch(lastReplyText(claimCtx), /Enter the receiver PIN/);
+  const session = await store.getSession(113);
+  assert.equal(session.stage, 'awaiting_recipient_claim');
+  assert.equal(session.pendingClaimCode, claim.code);
+});
+
 test('protected claim codes require the receiver PIN before payout selection', async () => {
   const { store, processClaim, triggerText } = wired;
   store.reset();
   const claim = makeClaim({
     code: 'STL-PIN001',
     status: 'funded',
-    payoutDetails: { claimPin: '482913' },
+    payoutDetails: { claimPin: '482913', requireClaimPin: 'true' },
   });
   store.claims.set(claim.code, claim);
 
@@ -293,12 +321,13 @@ test('funded payment references can recover claim code or refund sender wallet',
   await triggerAction(`recover_payment_${payClaim.code}`, recoverCtx);
 
   assert.match(lastReplyText(recoverCtx), /Claim code generated/);
-  assert.match(lastReplyText(recoverCtx), /Receiver PIN: `\d{6}`/);
+  assert.doesNotMatch(lastReplyText(recoverCtx), /Receiver PIN/);
   const updatedPayClaim = await store.getClaim(payClaim.code);
   assert.equal(updatedPayClaim?.status, 'claimed');
   assert.equal(updatedPayClaim?.payoutDetails?.generatedClaimCode?.startsWith('STL-'), true);
+  assert.equal(updatedPayClaim?.payoutDetails?.generatedClaimPin, undefined);
   const generatedClaim = await store.getClaim(updatedPayClaim!.payoutDetails!.generatedClaimCode!);
-  assert.match(generatedClaim?.payoutDetails?.claimPin || '', /^\d{6}$/);
+  assert.equal(generatedClaim?.payoutDetails?.claimPin, undefined);
 
   // Refund: no recorded token breakdown -> queued for manual reconciliation
   // rather than silently failing or attempting an unsafe automatic refund.
@@ -341,4 +370,40 @@ test('receiver claim flow only asks for code and payout destination', async () =
   }
   assert.match(lastReplyText(bankCtx), /bank name and account number/);
   assert.match(lastReplyText(walletCtx), /wallet address/);
+});
+
+test('failed bank payout keeps the claim in session so receiver can retry without re-entering code', async () => {
+  const { store, triggerAction } = wired;
+  store.reset();
+  const claim = makeClaim({
+    code: 'STL-BANKFAIL',
+    status: 'funded',
+    currency: 'KES',
+    country: 'Kenya',
+  });
+  store.claims.set(claim.code, claim);
+  await store.saveSession(114, {
+    stage: 'awaiting_bank_confirmation',
+    pendingClaimCode: claim.code,
+    payoutMethod: 'bank',
+    pendingBankDetails: {
+      bank: 'KCB',
+      accountNumber: '1234567890',
+      accountName: 'Test Receiver',
+    },
+  });
+
+  const confirmCtx = createCtx({ chatId: 114 });
+  await triggerAction('confirm_bank_payout', confirmCtx);
+
+  assert.match(lastReplyText(confirmCtx), /Something went wrong/);
+  assert.equal((await store.getClaim(claim.code))?.status, 'funded');
+
+  const retryCtx = createCtx({ chatId: 114 });
+  await triggerAction('payout_bank', retryCtx);
+
+  assert.match(lastReplyText(retryCtx), /Enter your bank name and account number/);
+  const session = await store.getSession(114);
+  assert.equal(session.pendingClaimCode, claim.code);
+  assert.equal(session.stage, 'awaiting_payout_details');
 });
