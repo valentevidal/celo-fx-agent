@@ -227,6 +227,9 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       paymentLink,
       createdAt: now,
       expiresAt: now + 5 * 60 * 1000,
+      payoutDetails: {
+        recipientName: data.recipientName,
+      },
     });
 
     ctx.reply(

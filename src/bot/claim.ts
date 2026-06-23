@@ -119,31 +119,49 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     const statusLabel: Record<string, string> = {
-      pending: 'Awaiting payment',
-      funded: 'Ready to claim',
-      delivering: 'Sent to receiver',
-      claimed: 'Claimed',
-      paying: 'Processing payout',
-      settled: 'Completed',
-      expired: 'Expired',
-      refund_pending: 'Refund pending',
-      refunding: 'Refunding',
-      refunded: 'Refunded',
-      bridging: 'Bridging',
+      pending: '⏳ Awaiting payment',
+      funded: '✅ Ready to claim',
+      delivering: '📤 Sent to receiver',
+      claimed: '🎯 Claimed',
+      paying: '⚙️ Processing payout',
+      settled: '✅ Completed',
+      expired: '⚠️ Expired',
+      refund_pending: '💰 Refund pending',
+      refunding: '💰 Refunding',
+      refunded: '💰 Refunded',
+      bridging: '🌉 Bridging',
     };
 
-    const unspent = codes.filter(c => !['claimed', 'settled', 'refunded'].includes(c.status));
+    // Separate by status for better UX
+    const expiredUnpaid = codes.filter(c => c.status === 'expired' && !c.sourceTxHash);
+    const active = codes.filter(c => ['pending', 'funded', 'bridging', 'delivering', 'paying'].includes(c.status));
     const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
+    const otherExpired = codes.filter(c => c.status === 'expired' && c.sourceTxHash);
 
     const lines: string[] = [];
     const buttons: any[][] = [];
 
-    if (unspent.length) {
-      lines.push('*Unspent transfers*');
-      for (const c of unspent) {
-        const label = statusLabel[c.status] || c.status;
-        const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-        lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+    const formatClaim = (c: typeof codes[0], showActions: boolean = true) => {
+      const recipient = c.payoutDetails?.recipientName || 'Unknown recipient';
+      const country = c.country || '';
+      const amount = c.expectedLocalAmount 
+        ? `~${fmt(c.expectedLocalAmount)} ${c.currency}`
+        : `$${c.amountUsd}`;
+      const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const status = statusLabel[c.status] || c.status;
+      
+      return {
+        header: `**${recipient}**${country ? ` · ${country}` : ''}`,
+        details: `${amount} · ${status} · ${date}`,
+        code: `\`${c.code}\``,
+      };
+    };
+
+    if (active.length) {
+      lines.push('*🔄 Active transfers*');
+      for (const c of active) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
 
         const row: any[] = [];
         row.push(Markup.button.callback('Copy link', `mycodes_link_${c.code}`));
@@ -157,16 +175,32 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     if (completed.length) {
-      lines.push('\n*Completed*');
+      lines.push('\n*✅ Completed*');
       for (const c of completed) {
-        const label = statusLabel[c.status] || c.status;
-        const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-        lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+        const { header, details, code } = formatClaim(c, false);
+        lines.push(`${header}\n${details}\n${code}`);
+      }
+    }
+
+    if (expiredUnpaid.length) {
+      lines.push('\n*⚠️ Expired (payment not received)*');
+      lines.push('_These transfers expired before payment arrived. No charge was made._');
+      for (const c of expiredUnpaid) {
+        const { header, details, code } = formatClaim(c, false);
+        lines.push(`${header}\n${details}\n${code}`);
+      }
+    }
+
+    if (otherExpired.length) {
+      lines.push('\n*⚠️ Other expired*');
+      for (const c of otherExpired) {
+        const { header, details, code } = formatClaim(c, false);
+        lines.push(`${header}\n${details}\n${code}`);
       }
     }
 
     await ctx.reply(
-      lines.join('\n') + '\n\nTap below to copy a link, send an email, or request a refund.',
+      lines.join('\n') + (buttons.length ? '\n\nTap below to copy a link, send an email, or request a refund.' : ''),
       buttons.length
         ? Markup.inlineKeyboard(buttons)
         : {}
