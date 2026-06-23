@@ -35,6 +35,7 @@ contract DeterministicDepositFactory {
     event DepositDeployed(bytes32 indexed paymentReference, address indexed deposit);
     event Swept(bytes32 indexed paymentReference, address indexed deposit, address indexed token, uint256 amount);
     event Refunded(bytes32 indexed paymentReference, address indexed deposit, address indexed token, address recipient, uint256 amount);
+    event Rescued(bytes32 indexed paymentReference, address indexed deposit, address indexed token, address recipient, uint256 amount);
 
     constructor(address _operator, address _settlementWallet) {
         require(_operator != address(0), "operator required");
@@ -83,5 +84,19 @@ contract DeterministicDepositFactory {
         amount = DeterministicDepositVault(deposit).transferToken(token, recipient);
         refunded[paymentReference] = true;
         emit Refunded(paymentReference, deposit, token, recipient, amount);
+    }
+
+    /**
+     * @notice Recover tokens that arrive in a deterministic deposit vault after
+     *         its normal sweep/refund lifecycle has already completed.
+     * @dev This is intentionally operator-only and does not mutate swept/refunded
+     *      state. It exists for late, duplicate, or accidental token transfers
+     *      into already-used vault addresses.
+     */
+    function rescue(bytes32 paymentReference, address token, address recipient) external onlyOperator returns (uint256 amount) {
+        require(recipient != address(0), "recipient required");
+        address deposit = _deploy(paymentReference);
+        amount = DeterministicDepositVault(deposit).transferToken(token, recipient);
+        emit Rescued(paymentReference, deposit, token, recipient, amount);
     }
 }

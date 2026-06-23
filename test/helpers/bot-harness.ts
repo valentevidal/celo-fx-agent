@@ -32,7 +32,7 @@ export function createCtx(opts: {
   const ctx: FakeCtx = {
     chat: { id: opts.chatId ?? 1 },
     from: { id: opts.chatId ?? 1 },
-    botInfo: { username: opts.botUsername ?? 'SettleysendBot' },
+    botInfo: { username: opts.botUsername ?? 'settleysendbot' },
     replies,
     reply: async (text: string, extra?: any) => {
       replies.push({ text, extra });

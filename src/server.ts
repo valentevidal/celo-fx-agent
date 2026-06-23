@@ -5,6 +5,7 @@ import {
   PORT, DOMAIN, WEBHOOK_URL, HOOK_PATH, apiCorsHeaders,
 } from './config';
 import { handlePublicRoute } from './http/public-routes';
+import { handleMoonpayRoute } from './http/moonpay-routes';
 import { handleAdminRoute } from './http/admin-routes';
 import { processSwitchWebhook } from './http/switch-webhook';
 import type { AdminEscrowBalance } from './admin';
@@ -18,7 +19,7 @@ export interface ServerDeps {
 
 /**
  * Create and start the HTTP server: Fly webhook + API. Wires the router
- * (CORS preflight → public → admin → switch webhook → Telegram webhook → 404),
+ * (CORS preflight → public → moonpay → admin → switch webhook → Telegram webhook → 404),
  * begins listening, configures the Telegram webhook + command menu, and
  * registers SIGINT/SIGTERM handlers for clean shutdown.
  */
@@ -38,6 +39,7 @@ export function startServer(bot: Telegraf, deps: ServerDeps): void {
     }
 
     if (await handlePublicRoute(req, res, path, url)) return;
+    if (await handleMoonpayRoute(req, res, path, url)) return;
     if (await handleAdminRoute(req, res, path, url, deps)) return;
 
     // Switch payment webhook

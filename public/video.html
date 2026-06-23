@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How Settley Send Works | Telegram USDC Remittance Video</title>
+  <meta name="description" content="Watch how Settley Send lets someone start a transfer in Telegram, pay with Base USDC, and let the receiver choose bank, wallet, or airtime.">
+  <link rel="canonical" href="https://settleysend.com/video.html">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta property="og:title" content="How Settley Send Works">
+  <meta property="og:description" content="Send money in Telegram, pay with Base USDC, and let the receiver choose how it lands.">
+  <meta property="og:type" content="video.other">
+  <meta property="og:url" content="https://settleysend.com/video.html">
+  <meta property="og:image" content="https://settleysend.com/assets/settleysend-video-poster.png">
+  <meta property="og:video" content="https://settleysend.com/assets/settleysend-linkedin.mp4">
+  <meta property="og:video:type" content="video/mp4">
+  <meta property="og:video:width" content="1080">
+  <meta property="og:video:height" content="1080">
+  <meta name="twitter:card" content="player">
+  <meta name="twitter:title" content="How Settley Send Works">
+  <meta name="twitter:description" content="A short walkthrough of sending and receiving money with Settley Send.">
+  <meta name="twitter:image" content="https://settleysend.com/assets/settleysend-video-poster.png">
+  <meta name="twitter:player" content="https://settleysend.com/assets/settleysend-linkedin.mp4">
+  <meta name="twitter:player:width" content="1080">
+  <meta name="twitter:player:height" content="1080">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoObject",
+    "name": "How Settley Send Works",
+    "description": "A short walkthrough showing how Settley Send lets a sender start in Telegram, pay with Base USDC, and let the receiver choose bank, wallet, or airtime.",
+    "thumbnailUrl": "https://settleysend.com/assets/settleysend-video-poster.png",
+    "uploadDate": "2026-06-19",
+    "duration": "PT23S",
+    "contentUrl": "https://settleysend.com/assets/settleysend-linkedin.mp4",
+    "embedUrl": "https://settleysend.com/video.html",
+    "publisher": {
+      "@type": "Organization",
+      "name": "Settley Send",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://settleysend.com/assets/settleysend-logo.svg"
+      }
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --color-ink: #111111;
+      --color-muted: #6b6b6b;
+      --color-paper: #ffffff;
+      --color-line: rgba(0, 0, 0, 0.1);
+      --color-accent: #0f6b4b;
+      --color-accent-dark: #084b35;
+      --color-accent-tint: #f2f8f5;
+      --font-display: Georgia, "Times New Roman", serif;
+      --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--color-paper);
+      color: var(--color-ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .shell {
+      width: min(1120px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 22px 0;
+    }
+
+    .topbar img {
+      height: 44px;
+      display: block;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--color-muted);
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .nav a {
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      border-radius: 8px;
+    }
+
+    .nav a:hover {
+      background: rgba(0, 0, 0, 0.04);
+      color: var(--color-ink);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 0.86fr) minmax(360px, 1fr);
+      gap: 44px;
+      align-items: center;
+      padding: 58px 0 84px;
+    }
+
+    .eyebrow {
+      margin: 0 0 18px;
+      color: var(--color-accent);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      max-width: 620px;
+      font-family: var(--font-display);
+      font-size: clamp(48px, 6vw, 82px);
+      line-height: 0.98;
+      font-weight: 400;
+      letter-spacing: 0;
+      text-wrap: balance;
+    }
+
+    .lead {
+      margin: 22px 0 0;
+      max-width: 620px;
+      color: var(--color-muted);
+      font-size: 20px;
+      line-height: 1.55;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 30px;
+    }
+
+    .button {
+      min-height: 46px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 18px;
+      border-radius: 8px;
+      border: 1px solid var(--color-line);
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .button.primary {
+      border-color: var(--color-accent);
+      background: var(--color-accent);
+      color: #ffffff;
+    }
+
+    .button.primary:hover {
+      background: var(--color-accent-dark);
+    }
+
+    .video-frame {
+      overflow: hidden;
+      border: 1px solid var(--color-line);
+      border-radius: 14px;
+      background: var(--color-accent-tint);
+      box-shadow: 0 24px 70px rgba(15, 60, 40, 0.1), 0 6px 20px rgba(0, 0, 0, 0.04);
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      background: #eef2f6;
+    }
+
+    .details {
+      border-top: 1px solid var(--color-line);
+      background: #fcfcfc;
+      padding: 56px 0 72px;
+    }
+
+    .details-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .detail-card {
+      min-height: 160px;
+      padding: 24px;
+      border: 1px solid var(--color-line);
+      border-radius: 10px;
+      background: #ffffff;
+    }
+
+    .detail-card h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+    }
+
+    .detail-card p {
+      margin: 0;
+      color: var(--color-muted);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-weight: 800;
+    }
+
+    @media (max-width: 840px) {
+      .hero,
+      .details-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding: 34px 0 56px;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .shell {
+        width: min(100% - 28px, 1120px);
+      }
+
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .nav {
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="shell topbar">
+    <a href="/" aria-label="Settley Send home">
+      <img src="/assets/settleysend-logo.svg" alt="Settley Send">
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/">Home</a>
+      <a href="/trust.html">Trust</a>
+      <a href="https://t.me/settleysendbot?start=send">Start transfer</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="shell hero">
+      <div>
+        <p class="eyebrow">Product walkthrough</p>
+        <h1>Send in Telegram. Let them choose how it lands.</h1>
+        <p class="lead">
+          This short walkthrough shows the Settley Send flow: create the transfer in Telegram, pay with Base USDC, and let the receiver choose bank, wallet, or airtime.
+        </p>
+        <div class="actions">
+          <a class="button primary" href="https://t.me/settleysendbot?start=send">Try a $10 transfer</a>
+          <a class="button" href="/trust.html">How your money is protected</a>
+        </div>
+      </div>
+      <div class="video-frame">
+        <video
+          controls
+          preload="metadata"
+          poster="/assets/settleysend-video-poster.png"
+          width="1080"
+          height="1080">
+          <source src="/assets/settleysend-linkedin.mp4" type="video/mp4">
+          Watch the Settley Send walkthrough at https://settleysend.com/assets/settleysend-linkedin.mp4
+        </video>
+      </div>
+    </section>
+
+    <section class="details">
+      <div class="shell details-grid">
+        <article class="detail-card">
+          <h2>Start in Telegram</h2>
+          <p>The sender uses <span class="mono">settleysendbot</span> to create a transfer and review the quote before paying.</p>
+        </article>
+        <article class="detail-card">
+          <h2>Pay with Base USDC</h2>
+          <p>The pay page shows the amount, network, token, unique deposit address, and payment reference clearly.</p>
+        </article>
+        <article class="detail-card">
+          <h2>Receiver chooses payout</h2>
+          <p>The receiver claims with a code and chooses the payout option that fits them: bank, wallet, or airtime.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

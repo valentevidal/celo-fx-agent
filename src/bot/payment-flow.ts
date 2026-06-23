@@ -6,6 +6,7 @@ import { CURRENCIES, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
 import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
+import { getDirectPaymentAsset } from '../settlement-asset';
 import {
   parseWalletTransferPlan, executeWalletRefundPlan,
   parseCompletedRefundSourceTxHashes, pendingRefundTransfers,
@@ -74,15 +75,20 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
 
   const existingGeneratedCode = paymentClaim.payoutDetails?.generatedClaimCode;
   if (existingGeneratedCode) {
+    const existingPin = paymentClaim.payoutDetails?.generatedClaimPin;
+    const showExistingPin = paymentClaim.payoutDetails?.requireClaimPin === 'true' && existingPin;
     ctx.reply(
       `This payment already has a claim code:\n\n` +
-        `\`${existingGeneratedCode}\`\n\n` +
+        `\`${existingGeneratedCode}\`\n` +
+        (showExistingPin ? `Receiver PIN: \`${existingPin}\`\n\n` : '\n') +
         `Share it with the receiver so they can choose bank or wallet payout.`
     );
     return;
   }
 
   const claimCode = await generateClaimCode();
+  const requiresClaimPin = paymentClaim.payoutDetails?.requireClaimPin === 'true';
+  const claimPin = requiresClaimPin ? paymentClaim.payoutDetails?.claimPin : undefined;
   const claimLink = `https://t.me/${ctx.botInfo.username}?start=claim_${claimCode}`;
   await setClaim(claimCode, {
     id: claimCode,
@@ -111,13 +117,15 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
     payoutDetails: {
       ...(paymentClaim.payoutDetails || {}),
       generatedClaimCode: claimCode,
+      ...(claimPin ? { generatedClaimPin: claimPin } : {}),
       generatedAt: new Date().toISOString(),
     },
   });
 
   ctx.reply(
     `Claim code generated.\n\n` +
-      `Code: \`${claimCode}\`\n\n` +
+      `Code: \`${claimCode}\`\n` +
+      (claimPin ? `Receiver PIN: \`${claimPin}\`\n\n` : '\n') +
       `Share it with the receiver. They choose where it lands — bank, airtime, card, or wallet.`,
     Markup.inlineKeyboard([
       [Markup.button.callback('Copy link', 'delivery_link')],
@@ -200,6 +208,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       apiBase: PAY_API_BASE_URL,
       botUsername: ctx.botInfo.username,
     });
+    const settlementAsset = getDirectPaymentAsset();
     const now = Date.now();
     await setClaim(paymentReference, {
       id: paymentReference,
@@ -207,8 +216,8 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       senderChatId: ctx.chat!.id,
       senderName: data.senderName || s.senderName,
       amountUsd: data.amountUsd,
-      sourceChain: 'base',
-      sourceToken: 'USDC',
+      sourceChain: settlementAsset.chain,
+      sourceToken: settlementAsset.token,
       sourceTxHash: '',
       currency: data.toCurrency,
       country: data.country,

@@ -1,5 +1,7 @@
 import { getAddress, type Address } from 'viem';
+import { type ChainId } from './chains';
 import { computeDepositAddress } from './deposit-address';
+import { isDeterministicPaymentAsset } from './settlement-asset';
 import { type Claim } from './state';
 
 export interface PaymentAddressResponse {
@@ -8,6 +10,25 @@ export interface PaymentAddressResponse {
   token: string;
   amountUsd: number;
   depositAddress: Address;
+}
+
+export interface PaymentAddressSelection {
+  response: PaymentAddressResponse;
+  claimUpdates?: Pick<Claim, 'sourceChain' | 'sourceToken'>;
+}
+
+function normalizeRequestedChain(value?: string | null): ChainId | undefined {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (normalized === 'base' || normalized === 'arbitrum' || normalized === 'celo' || normalized === 'solana') {
+    return normalized;
+  }
+  throw new Error('Unsupported payment network');
+}
+
+function normalizeRequestedToken(value?: string | null): string | undefined {
+  const normalized = value?.trim().toUpperCase();
+  return normalized || undefined;
 }
 
 export function buildPaymentAddress(opts: {
@@ -23,8 +44,8 @@ export function buildPaymentAddress(opts: {
   if (opts.claim.expiresAt < Date.now()) {
     throw new Error('Payment link has expired');
   }
-  if (opts.claim.sourceChain !== 'base' || opts.claim.sourceToken !== 'USDC') {
-    throw new Error('Copy-address payments are only active for Base USDC');
+  if (!isDeterministicPaymentAsset(opts.claim.sourceChain, opts.claim.sourceToken)) {
+    throw new Error('Copy-address payments are only active for Base or Arbitrum USDC');
   }
 
   return {
@@ -37,4 +58,28 @@ export function buildPaymentAddress(opts: {
       paymentReference: opts.claim.code,
     }),
   };
+}
+
+export function resolvePaymentAddressSelection(opts: {
+  claim: Claim;
+  factoryAddress: Address;
+  requestedChain?: string | null;
+  requestedToken?: string | null;
+}): PaymentAddressSelection {
+  const selectedChain = normalizeRequestedChain(opts.requestedChain) ?? opts.claim.sourceChain;
+  const selectedToken = normalizeRequestedToken(opts.requestedToken) ?? opts.claim.sourceToken;
+  const selectedClaim = {
+    ...opts.claim,
+    sourceChain: selectedChain,
+    sourceToken: selectedToken,
+  };
+  const response = buildPaymentAddress({
+    claim: selectedClaim,
+    factoryAddress: opts.factoryAddress,
+  });
+  const claimUpdates = selectedChain !== opts.claim.sourceChain || selectedToken !== opts.claim.sourceToken
+    ? { sourceChain: selectedChain, sourceToken: selectedToken }
+    : undefined;
+
+  return { response, claimUpdates };
 }

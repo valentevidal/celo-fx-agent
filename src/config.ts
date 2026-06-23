@@ -18,6 +18,11 @@ export const config = {
   SWITCH_WEBHOOK_SECRET: (process.env.SWITCH_WEBHOOK_SECRET || '').trim(),
   ADMIN_USERNAME: (process.env.ADMIN_USERNAME || '').trim(),
   ADMIN_PASSWORD: (process.env.ADMIN_PASSWORD || '').trim(),
+  // MoonPay on-ramp (GBP/EUR card/bank -> USDC). Publishable key is safe for
+  // the frontend; the secret key signs widget URLs server-side only and must
+  // never reach client code, mirroring the SWITCH_WEBHOOK_SECRET pattern.
+  MOONPAY_API_KEY: (process.env.MOONPAY_API_KEY || '').trim(),
+  MOONPAY_SECRET_KEY: (process.env.MOONPAY_SECRET_KEY || '').trim(),
 };
 
 export const ADMIN_AUTH_CONFIGURED = Boolean(config.ADMIN_USERNAME && config.ADMIN_PASSWORD);

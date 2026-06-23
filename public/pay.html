@@ -468,7 +468,7 @@
     <div class="amount-section">
       <div class="amount-eyebrow">Amount due</div>
       <div class="amount-display" id="amountDisplay">$50</div>
-      <div class="amount-sub">USDC on Base</div>
+      <div class="amount-sub" id="amountSub">USDC on Base</div>
     </div>
 
     <div class="trust-bar">
@@ -487,7 +487,7 @@
     </div>
 
     <div class="compliance-note">
-      <strong>Important:</strong> use Base USDC. Connect wallet for the fastest path, or copy the payment address and send from any wallet.
+      <strong>Important:</strong> use the network and token shown on this page. Connect wallet when available, or copy the payment address and send from any wallet.
     </div>
 
     <div class="section-label">Select network</div>
@@ -498,7 +498,7 @@
       </button>
       <button class="chain-opt" data-chain="arbitrum">
         <span class="chain-name">Arbitrum</span>
-        <span class="chain-tokens">USDC · USDT</span>
+        <span class="chain-tokens">USDC only</span>
       </button>
       <button class="chain-opt selected" data-chain="base">
         <span class="chain-name">Base</span>
@@ -536,16 +536,17 @@
   </div>
 
   <p class="pay-footer">
-    Payment link expires in 5 minutes. Send only Base USDC to the address shown for this payment.<br>
+    Settley Send is operated by Settley LLC.<br>
+    Payment link expires in 5 minutes. Send only the selected token on the selected network to the address shown for this payment.<br>
     If you overpay or use another token or network, return to Telegram for reconciliation.<br>
-    Need help? <a id="telegramHelpLink" href="https://t.me/Settleysendbot?start=send">Return to Telegram →</a>
+    Need help? <a id="telegramHelpLink" href="https://t.me/settleysendbot?start=send">Return to Telegram →</a>
   </p>
 
   <script>
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code') || '';
     const amount = Number(params.get('amount') || '50');
-    const botUsername = params.get('bot') || 'Settleysendbot';
+    const botUsername = params.get('bot') || 'settleysendbot';
     const networkHint = document.getElementById('networkHint');
     const timerEl = document.getElementById('timer');
     const depositStatus = document.getElementById('depositStatus');
@@ -555,6 +556,7 @@
     const copyBtn = document.querySelector('.copy-btn');
     const helpLink = document.getElementById('telegramHelpLink');
     const amountDisplay = document.getElementById('amountDisplay');
+    const amountSub = document.getElementById('amountSub');
     const addressText = document.getElementById('addressText');
 
     const telegramStartLink = `https://t.me/${botUsername}?start=send`;
@@ -589,7 +591,6 @@
       ],
       arbitrum: [
         { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
-        { symbol: 'USDT', address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
       ],
       base: [
         { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
@@ -665,7 +666,7 @@
         name: 'Arbitrum',
         escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
         paymentRouter: '',
-        supported: false,
+        supported: true,
       },
       base: {
         chainId: 8453,
@@ -691,6 +692,8 @@
       });
     });
 
+    tokenSelect.addEventListener('change', updateAddress);
+
     function showExpiredState() {
       clearInterval(pollInterval);
       timerEl.textContent = 'Expired';
@@ -703,7 +706,8 @@
     }
 
     async function loadDepositAddress() {
-      if (!code || selectedChain !== 'base') {
+      const selectedSymbol = tokenSelect.value;
+      if (!code || !selectedSymbol) {
         depositAddress = '';
         addressText.textContent = 'Not available';
         copyBtn.disabled = true;
@@ -713,11 +717,12 @@
       addressText.textContent = 'Loading payment address...';
       copyBtn.disabled = true;
       try {
-        const res = await fetch(`${apiBase}/api/payment-address?code=${encodeURIComponent(code)}`);
+        const res = await fetch(`${apiBase}/api/payment-address?code=${encodeURIComponent(code)}&chain=${encodeURIComponent(selectedChain)}&token=${encodeURIComponent(selectedSymbol)}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Payment address unavailable');
         depositAddress = data.depositAddress;
         addressText.textContent = depositAddress;
+        amountSub.textContent = `${data.token} on ${CHAINS[data.chain]?.name || data.chain}`;
         copyBtn.disabled = false;
       } catch (err) {
         depositAddress = '';
@@ -731,12 +736,15 @@
     function updateAddress() {
       const chain = CHAINS[selectedChain];
       const supported = Boolean(chain.supported);
+      const walletSupported = supported && Boolean(chain.paymentRouter);
       renderTokenOptions();
-      connectBtn.disabled = !supported;
+      const selectedSymbol = tokenSelect.value;
+      connectBtn.disabled = !walletSupported;
       copyBtn.disabled = true;
-      document.getElementById('methodConnect').disabled = !supported;
+      document.getElementById('methodConnect').disabled = !walletSupported;
       document.getElementById('methodAddress').disabled = !supported;
       tokenSelect.disabled = !supported || (CHAIN_TOKENS[selectedChain] || []).length === 0;
+      amountSub.textContent = selectedSymbol ? `${selectedSymbol} on ${chain.name}` : chain.name;
 
       if (supported) {
         networkHint.classList.remove('warn');
@@ -746,7 +754,7 @@
           : tokens.map((t) => t.symbol).join(' or ');
         networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
         loadDepositAddress();
-        showMethod('connect');
+        showMethod(walletSupported ? 'connect' : 'address');
         return;
       }
 

@@ -61,6 +61,43 @@ test('scans deterministic deposit address and sweeps when matched', async () => 
   assert.equal(result.sweep?.status, 'swept');
 });
 
+test('scans and sweeps Arbitrum deterministic deposit addresses when configured', async () => {
+  const factory = getAddress('0x1234567890123456789012345678901234567890');
+  const expectedDepositAddress = computeDepositAddress({ factory, paymentReference: 'PAY-ABC' });
+  const calls: string[] = [];
+
+  const result = await scanForPaymentClaim(claim({ sourceChain: 'arbitrum', sourceToken: 'USDC' }), {
+    getFactoryAddress: (chainId) => chainId === 'arbitrum' ? factory : undefined,
+    scanDepositAddressForAmount: async (_amount, chainId, depositAddress, token) => {
+      calls.push(`${chainId}:${depositAddress}:${token}`);
+      return {
+        chains: ['arbitrum'],
+        match: {
+          outcome: 'funded',
+          payer: '0x1111111111111111111111111111111111111111',
+          txHashes: ['0xpay'],
+          token: 'USDC',
+          tokenSummary: 'USDC',
+          unmatchedDeposits: [],
+          matchedTransfers: [],
+        },
+      };
+    },
+    scanForAmount: async () => {
+      throw new Error('fallback scanner should not run');
+    },
+    sweepDepositAddress: async (opts) => {
+      calls.push(`sweep:${opts.chainId}:${opts.tokenSymbol}`);
+      return { status: 'swept', txHash: '0xsweep' };
+    },
+  });
+
+  assert.deepEqual(calls, [`arbitrum:${expectedDepositAddress}:USDC`, 'sweep:arbitrum:USDC']);
+  assert.equal(result.scan.match.outcome, 'funded');
+  assert.equal(result.depositAddress, expectedDepositAddress);
+  assert.equal(result.sweep?.status, 'swept');
+});
+
 test('blocks deterministic deposit funding when sweep does not succeed', async () => {
   let fallbackRan = false;
   const result = await scanForPaymentClaim(claim(), {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import solc from 'solc';
 
-test('deposit factory contract compiles with sweep and refund entrypoints', () => {
+test('deposit factory contract compiles with sweep, refund, and rescue entrypoints', () => {
   const source = readFileSync(new URL('../contracts/DeterministicDepositFactory.sol', import.meta.url), 'utf8');
   const input = {
     language: 'Solidity',
@@ -20,5 +20,6 @@ test('deposit factory contract compiles with sweep and refund entrypoints', () =
   assert.ok(names.includes('computeDepositAddress'));
   assert.ok(names.includes('sweep'));
   assert.ok(names.includes('refund'));
+  assert.ok(names.includes('rescue'));
   assert.ok(factory.evm.bytecode.object.length > 0);
 });

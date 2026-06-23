@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://settleysend.com/</loc>
+    <lastmod>2026-06-19</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://settleysend.com/video.html</loc>
+    <lastmod>2026-06-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <video:video>
+      <video:thumbnail_loc>https://settleysend.com/assets/settleysend-video-poster.png</video:thumbnail_loc>
+      <video:title>How Settley Send Works</video:title>
+      <video:description>Watch how Settley Send lets someone start a transfer in Telegram, pay with Base USDC, and let the receiver choose bank, wallet, or airtime.</video:description>
+      <video:content_loc>https://settleysend.com/assets/settleysend-linkedin.mp4</video:content_loc>
+      <video:player_loc>https://settleysend.com/video.html</video:player_loc>
+      <video:duration>23</video:duration>
+      <video:publication_date>2026-06-19T00:00:00+00:00</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
+    </video:video>
+  </url>
+  <url>
+    <loc>https://settleysend.com/trust.html</loc>
+    <lastmod>2026-06-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://settleysend.com/legal.html</loc>
+    <lastmod>2026-06-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://settleysend.com/send-to.html?country=nigeria</loc>
+    <lastmod>2026-06-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+</urlset>

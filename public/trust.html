@@ -99,6 +99,28 @@
       text-wrap: pretty;
     }
 
+    .first-transfer {
+      margin-top: 28px;
+      padding: 18px 20px;
+      border: 1px solid rgba(15, 107, 75, 0.2);
+      border-radius: 12px;
+      background: var(--color-accent-tint);
+    }
+
+    .first-transfer strong {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--color-ink);
+      font-size: 15px;
+    }
+
+    .first-transfer p {
+      margin: 0;
+      color: var(--color-muted);
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
     /* ── Protection cards ── */
     main { padding: 48px 0 56px; }
 
@@ -164,6 +186,68 @@
       font-weight: 800;
     }
 
+    .trust-section {
+      margin-top: 44px;
+    }
+
+    .trust-section h2 {
+      margin: 0 0 12px;
+      font-family: var(--font-display);
+      font-size: clamp(30px, 4vw, 44px);
+      line-height: 1;
+      font-weight: 400;
+    }
+
+    .trust-section > p {
+      max-width: 680px;
+      margin: 0 0 18px;
+      color: var(--color-muted);
+      font-size: 16px;
+      line-height: 1.58;
+    }
+
+    .trust-list {
+      display: grid;
+      gap: 10px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .trust-list li {
+      padding: 14px 16px;
+      border: 1px solid var(--color-line);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--color-muted);
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    .trust-list strong {
+      color: var(--color-ink);
+    }
+
+    .support-box {
+      margin-top: 14px;
+      padding: 18px 20px;
+      border-radius: 12px;
+      background: #111111;
+      color: rgba(255,255,255,0.72);
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    .support-box strong {
+      display: block;
+      margin-bottom: 6px;
+      color: #fff;
+    }
+
+    .support-box a {
+      color: #9ff3df;
+      font-weight: 800;
+    }
+
     /* ── Disclosure ── */
     .disclosure {
       margin-top: 40px;
@@ -209,6 +293,10 @@
     <section class="trust-hero">
       <h1>How your money is protected.</h1>
       <p>When you send with Settley, your money doesn't sit in someone's account. It sits on the blockchain until the person you're sending to claims it. Here's how that works.</p>
+      <div class="first-transfer">
+        <strong>Start small on your first transfer.</strong>
+        <p>Use $10-$20 first if you're trying Settley Send for the first time. You will see the quote, network, token, deposit address, payment reference, expiry, and receiver claim path before relying on it for larger support money.</p>
+      </div>
     </section>
 
     <main>
@@ -268,13 +356,44 @@
         </article>
       </div>
 
+      <section class="trust-section" id="first-transfer">
+        <h2>What you see before you pay.</h2>
+        <p>Trust starts with a clear transfer screen. Before sending funds, the payment page should make the important details visible and copyable.</p>
+        <ul class="trust-list">
+          <li><strong>Exact amount:</strong> the stablecoin amount to send and the estimated local amount before the receiver claims.</li>
+          <li><strong>Network and token:</strong> Base USDC is the active route for this flow; unsupported rails should not appear on the payment surface.</li>
+          <li><strong>Unique payment address:</strong> each payment gets its own deterministic address so matching does not depend on guessing between payments.</li>
+          <li><strong>Payment reference:</strong> support can use the reference, claim code, sender name, amount, and transaction hash to investigate quickly.</li>
+        </ul>
+      </section>
+
+      <section class="trust-section" id="refunds">
+        <h2>Refund and review rules.</h2>
+        <p>If a transfer cannot safely complete, the user should see a clear next step instead of a vague success message.</p>
+        <ul class="trust-list">
+          <li><strong>Expired payment link:</strong> make a new link in Telegram. Do not reuse an old payment screen after its expiry.</li>
+          <li><strong>Underpayment:</strong> the transfer stays pending until the expected amount is reached from the same payment path.</li>
+          <li><strong>Overpayment or suspicious activity:</strong> the transfer goes to manual review instead of completing automatically.</li>
+          <li><strong>Unclaimed or unmatched funds:</strong> support will use the payment reference and onchain record to recover the claim code or explain the refund path.</li>
+        </ul>
+      </section>
+
+      <section class="trust-section" id="support">
+        <h2>Human support while the product is young.</h2>
+        <p>Early users should not feel like they are sending money into a black box. Support needs enough information to investigate without asking for secrets.</p>
+        <div class="support-box">
+          <strong>For help, send the payment reference, claim code if you have one, amount, date, network, and transaction hash.</strong>
+          Never share seed phrases or private keys. Reach support through <a href="https://t.me/settleysendbot?start=send">settleysendbot on Telegram</a>.
+        </div>
+      </section>
+
       <div class="disclosure">
         <strong>What this is, and isn't.</strong> These protections are built into the software. But stablecoins are digital assets, not bank deposits — they aren't government-insured, and blockchain transfers can't always be reversed. Bank payouts run through third-party partners. Read the full <a href="legal.html#risk">Risk Disclosure</a> and <a href="legal.html#licenses">Regulatory Status</a>.
       </div>
     </main>
 
     <footer class="trust-footer">
-      Questions or something looks wrong? <a href="https://t.me/Settleysendbot?start=send">Reach support in Telegram</a> or read our full <a href="legal.html">Trust &amp; safety policies</a>.
+      Settley Send is operated by Settley LLC. Questions or something looks wrong? <a href="https://t.me/settleysendbot?start=send">Reach support in Telegram</a> or read our full <a href="legal.html">Trust &amp; safety policies</a>.
     </footer>
   </div>
 </body>

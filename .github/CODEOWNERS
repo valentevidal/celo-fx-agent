@@ -1,0 +1,78 @@
+# CODEOWNERS — Steward OS membrane for celo-fx-agent
+#
+# Payment-critical paths require explicit human approval before merge.
+# An agent (or any contributor) can review these files but CANNOT satisfy
+# the CODEOWNER requirement — only @temisangerrard can.
+#
+# Everything else can be reviewed and merged by trusted agents once CI passes.
+
+# ─── 💸 PAYMENT RAILS (customer funds) ───────────────────────────
+# Recovery, refund, sweep, scan — any bug here moves real money wrong.
+/src/recovery.ts            @temisangerrard
+/src/deposit-sweep.ts       @temisangerrard
+/src/payment-scan.ts        @temisangerrard
+/src/scanner.ts             @temisangerrard
+/src/payout.ts              @temisangerrard
+/src/payment-contract.ts    @temisangerrard
+/src/deposit-address.ts     @temisangerrard
+/src/deposit-policy.ts      @temisangerrard
+/src/payment-address.ts     @temisangerrard
+
+# ─── 💸 RECONCILIATION & CRON ────────────────────────────────────
+# The reconciliation cron in index.ts moves money. formatUnits bugs here
+# caused the PR #31 P1 incident (50M USDC instead of 50).
+/src/index.ts               @temisangerrard
+
+# ─── 💸 CHAIN & CONFIG ───────────────────────────────────────────
+# Enabling/disabling chains, changing factory addresses, rail config.
+# Rule 2: no cross-chain factory fallbacks.
+/src/chains.ts              @temisangerrard
+/src/config.ts              @temisangerrard
+/src/corridors.ts           @temisangerrard
+/src/settlement-asset.ts    @temisangerrard
+
+# ─── 💸 BOT PAYMENT FLOWS ────────────────────────────────────────
+# Rule 3: persist the payer's selected rail before showing deposit address.
+/src/bot/payment-flow.ts    @temisangerrard
+/src/bot/claim.ts           @temisangerrard
+/src/bot/payout.ts          @temisangerrard
+
+# ─── 💸 CONTRACTS ────────────────────────────────────────────────
+# Solidity — immutable once deployed. Rule 5: recoverability before launch.
+/contracts/                 @temisangerrard
+
+# ─── 💸 DATABASE SCHEMA ──────────────────────────────────────────
+# Migrations are irreversible in production. State changes affect fund tracking.
+/supabase/migrations/       @temisangerrard
+
+# ─── 💸 EXTERNAL WEBHOOKS ────────────────────────────────────────
+# Switch and Moonpay handle real money.
+/src/http/switch-webhook.ts @temisangerrard
+/src/http/moonpay-routes.ts @temisangerrard
+
+# ─── 🔒 STATE MANAGEMENT ────────────────────────────────────────
+# State transitions (claim status, deposit tracking) must be correct.
+/src/state.ts               @temisangerrard
+
+# ─── 🔒 FX RATES ────────────────────────────────────────────────
+# Wrong rates = wrong payouts.
+/src/fx.ts                  @temisangerrard
+
+# ─── ✅ SAFE PATHS (agent can review + merge with CI green) ──────
+# These are explicitly NOT listed above, so they fall through to default
+# reviewers. Listed here for documentation only.
+#
+# public/                    — static HTML, CSS, JS (no payment logic)
+# src/bot/text-router.ts     — message routing (no fund movement)
+# src/bot/keyboards.ts       — UI keyboards
+# src/bot/onboarding.ts      — onboarding copy
+# src/bot/transfer-form.ts   — transfer form UI
+# src/email.ts               — email templates
+# src/admin.ts               — admin panel
+# src/format.ts              — display formatting
+# src/llm.ts                 — LLM integration
+# src/switch.ts              — Switch API client (non-webhook)
+# src/http/public-routes.ts  — public info routes
+# src/http/admin-routes.ts   — admin routes
+# src/http-helpers.ts        — HTTP helpers
+# src/server.ts              — Express server setup
