@@ -5,7 +5,7 @@ import solc from 'solc';
 import { createPublicClient, createWalletClient, http, type Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { arbitrum, base, celo } from 'viem/chains';
-import { getEvmChain, type ChainId } from '../src/chains';
+import { getEvmChain, requireEvmEscrowWallet, type ChainId } from '../src/chains';
 
 const TARGET_CHAINS = (process.argv[2] || 'celo')
   .split(',')
@@ -60,8 +60,9 @@ async function deploy(chainId: ChainId, abi: any, bytecode: `0x${string}`) {
   if (!chain) throw new Error(`Unsupported chain: ${chainId}`);
 
   const account = privateKeyToAccount(getPrivateKey());
-  if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
-    throw new Error(`${chainId}: deploy key address ${account.address} does not match EVM_ESCROW_WALLET ${chain.escrowWallet}`);
+  const escrowWallet = requireEvmEscrowWallet(chainId);
+  if (account.address.toLowerCase() !== escrowWallet.toLowerCase()) {
+    throw new Error(`${chainId}: deploy key address ${account.address} does not match EVM_ESCROW_WALLET ${escrowWallet}`);
   }
 
   const viemChain = getViemChain(chainId);
@@ -71,7 +72,7 @@ async function deploy(chainId: ChainId, abi: any, bytecode: `0x${string}`) {
   const hash = await walletClient.deployContract({
     abi,
     bytecode,
-    args: [chain.escrowWallet as Address],
+    args: [escrowWallet as Address],
   });
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
 

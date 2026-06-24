@@ -251,7 +251,7 @@ function paymentEventKey(txHash: string, payer: string, token: string, amount: b
  */
 export async function scanEvmChain(chainId: ChainId): Promise<EvmScanResult | null> {
   const chain = getEvmChain(chainId);
-  if (!chain) return null;
+  if (!chain || !chain.escrowWallet) return null;
 
   let blockNumber: bigint;
   try {

@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, http, parseUnits, type Address, type Hash } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { arbitrum, base, celo } from 'viem/chains';
-import { getEvmChain, type ChainId } from './chains';
+import { getEvmChain, requireEvmEscrowWallet, type ChainId } from './chains';
 import { type Claim } from './state';
 
 const ERC20_ABI = [
@@ -107,7 +107,7 @@ async function executeWalletTransferPlan(
   if (!chain) throw new Error(`Unsupported ${errorLabel} chain: ${claim.sourceChain}`);
 
   const account = privateKeyToAccount(getEvmPayoutPrivateKey());
-  if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
+  if (account.address.toLowerCase() !== requireEvmEscrowWallet(claim.sourceChain).toLowerCase()) {
     throw new Error('Escrow wallet address does not match configured payout private key');
   }
 
@@ -155,7 +155,7 @@ export async function executeWalletPayout(claim: Claim, recipient: Address): Pro
   if (!token) throw new Error(`Unsupported payout token ${claim.sourceToken} on ${claim.sourceChain}`);
 
   const account = privateKeyToAccount(getEvmPayoutPrivateKey());
-  if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
+  if (account.address.toLowerCase() !== requireEvmEscrowWallet(claim.sourceChain).toLowerCase()) {
     throw new Error('Escrow wallet address does not match configured payout private key');
   }
 
@@ -201,7 +201,7 @@ export async function executeWalletRefund(claim: Claim, recipient: Address): Pro
   if (!token) throw new Error(`Unsupported refund token ${claim.sourceToken} on ${claim.sourceChain}`);
 
   const account = privateKeyToAccount(getEvmPayoutPrivateKey());
-  if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
+  if (account.address.toLowerCase() !== requireEvmEscrowWallet(claim.sourceChain).toLowerCase()) {
     throw new Error('Escrow wallet address does not match configured payout private key');
   }
 
@@ -240,7 +240,7 @@ export async function executeEscrowTransferTo(
   if (!token) throw new Error(`Token ${tokenSymbol} not found on ${chainId}`);
 
   const account = privateKeyToAccount(getEvmPayoutPrivateKey());
-  if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
+  if (account.address.toLowerCase() !== requireEvmEscrowWallet(chainId).toLowerCase()) {
     throw new Error('Escrow wallet address does not match configured payout private key');
   }
 
