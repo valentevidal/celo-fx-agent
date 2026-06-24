@@ -228,7 +228,8 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       createdAt: now,
       expiresAt: now + 5 * 60 * 1000,
       payoutDetails: {
-        recipientName: data.recipientName,
+        // The guard above makes this required before a payment claim exists.
+        recipientName: data.recipientName!,
       },
     });
 

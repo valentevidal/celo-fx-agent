@@ -134,14 +134,16 @@ export function registerClaimHandlers(bot: Telegraf): void {
 
     // Separate by status for better UX
     const expiredUnpaid = codes.filter(c => c.status === 'expired' && !c.sourceTxHash);
-    const active = codes.filter(c => ['pending', 'funded', 'bridging', 'delivering', 'paying'].includes(c.status));
+    const active = codes.filter(c => [
+      'pending', 'funded', 'bridging', 'delivering', 'paying', 'refund_pending', 'refunding',
+    ].includes(c.status));
     const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
     const otherExpired = codes.filter(c => c.status === 'expired' && c.sourceTxHash);
 
     const lines: string[] = [];
     const buttons: any[][] = [];
 
-    const formatClaim = (c: typeof codes[0], showActions: boolean = true) => {
+    const formatClaim = (c: typeof codes[0]) => {
       const recipient = c.payoutDetails?.recipientName || 'Unknown recipient';
       const country = c.country || '';
       const amount = c.expectedLocalAmount 
@@ -157,27 +159,30 @@ export function registerClaimHandlers(bot: Telegraf): void {
       };
     };
 
+    const appendActions = (c: typeof codes[0]) => {
+      buttons.push([
+        Markup.button.callback('Copy link', `mycodes_link_${c.code}`),
+        Markup.button.callback('Send email', `resend_email_${c.code}`),
+      ]);
+      if (isSelfRefundable(c)) {
+        buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
+      }
+    };
+
     if (active.length) {
       lines.push('*🔄 Active transfers*');
       for (const c of active) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
 
-        const row: any[] = [];
-        row.push(Markup.button.callback('Copy link', `mycodes_link_${c.code}`));
-        row.push(Markup.button.callback('Send email', `resend_email_${c.code}`));
-        buttons.push(row);
-
-        if (isSelfRefundable(c)) {
-          buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
-        }
+        appendActions(c);
       }
     }
 
     if (completed.length) {
       lines.push('\n*✅ Completed*');
       for (const c of completed) {
-        const { header, details, code } = formatClaim(c, false);
+        const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
       }
     }
@@ -186,7 +191,7 @@ export function registerClaimHandlers(bot: Telegraf): void {
       lines.push('\n*⚠️ Expired (payment not received)*');
       lines.push('_These transfers expired before payment arrived. No charge was made._');
       for (const c of expiredUnpaid) {
-        const { header, details, code } = formatClaim(c, false);
+        const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
       }
     }
@@ -194,8 +199,9 @@ export function registerClaimHandlers(bot: Telegraf): void {
     if (otherExpired.length) {
       lines.push('\n*⚠️ Other expired*');
       for (const c of otherExpired) {
-        const { header, details, code } = formatClaim(c, false);
+        const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
+        appendActions(c);
       }
     }
 

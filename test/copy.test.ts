@@ -105,6 +105,35 @@ test('payment confirmation uses Base USDC for direct wallet funding', async () =
   }
 });
 
+test('/mycodes keeps refund-in-progress and funded-expired transfers visible and actionable', async () => {
+  const { store, triggerCommand } = wired;
+  store.reset();
+  const chatId = 1140;
+  const refunding = makeClaim({
+    code: 'STL-REFUNDING', senderChatId: chatId, status: 'refunding',
+    payoutDetails: { recipientName: 'Ada' },
+  });
+  const fundedExpired = makeClaim({
+    code: 'STL-EXPIRED', senderChatId: chatId, status: 'expired', sourceTxHash: '0xfunded',
+    payoutDetails: {
+      recipientName: 'Mum',
+      refundTransfers: JSON.stringify([{ token: 'USDC', amount: '1000000', decimals: 6, txHash: '0xfunded' }]),
+    },
+  });
+  store.claims.set(refunding.code, refunding);
+  store.claims.set(fundedExpired.code, fundedExpired);
+
+  const ctx = createCtx({ chatId });
+  await triggerCommand('mycodes', ctx);
+
+  assert.match(lastReplyText(ctx), /STL-REFUNDING/);
+  assert.match(lastReplyText(ctx), /STL-EXPIRED/);
+  const callbacks = ctx.replies.flatMap((reply) =>
+    (reply.extra?.reply_markup?.inline_keyboard || []).flat().map((button: any) => button.callback_data),
+  );
+  assert.ok(callbacks.includes('refund_self_STL-EXPIRED'));
+});
+
 test('sender intake does not hardcode narrow transfer examples', async () => {
   const { senderNameReply, transferDetailsReply, composeMissingDetailsPrompt } = await import('../src/llm');
   const forbiddenSenderExamples = [
