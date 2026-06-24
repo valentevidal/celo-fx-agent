@@ -748,15 +748,14 @@
 
       if (supported) {
         networkHint.classList.remove('warn');
-        networkHint.classList.remove('warn');
-          const tokens = (CHAIN_TOKENS[selectedChain] || []);
-          const tokenList = tokens.length === 1
-            ? `${tokens[0].symbol} only`
-            : tokens.map((t) => t.symbol).join(' or ');
-          networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
-          loadDepositAddress();
-          showMethod('address');
-          return;
+        const tokens = (CHAIN_TOKENS[selectedChain] || []);
+        const tokenList = tokens.length === 1
+          ? `${tokens[0].symbol} only`
+          : tokens.map((t) => t.symbol).join(' or ');
+        networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
+        loadDepositAddress();
+        showMethod('address');
+        return;
       }
 
       networkHint.classList.add('warn');
