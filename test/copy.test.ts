@@ -134,6 +134,25 @@ test('/mycodes keeps refund-in-progress and funded-expired transfers visible and
   assert.ok(callbacks.includes('refund_self_STL-EXPIRED'));
 });
 
+test('/mycodes escapes recipient HTML and never hides an unknown status', async () => {
+  const { store, triggerCommand } = wired;
+  store.reset();
+  const chatId = 1141;
+  const claim = makeClaim({
+    code: 'STL-FUTURE', senderChatId: chatId, status: 'future_status' as any,
+    payoutDetails: { recipientName: '<Ada & Mum>' },
+  });
+  store.claims.set(claim.code, claim);
+
+  const ctx = createCtx({ chatId });
+  await triggerCommand('mycodes', ctx);
+
+  assert.match(lastReplyText(ctx), /Other transfers/);
+  assert.match(lastReplyText(ctx), /&lt;Ada &amp; Mum&gt;/);
+  assert.doesNotMatch(lastReplyText(ctx), /<Ada & Mum>/);
+  assert.equal(ctx.replies.at(-1)?.extra?.parse_mode, 'HTML');
+});
+
 test('sender intake does not hardcode narrow transfer examples', async () => {
   const { senderNameReply, transferDetailsReply, composeMissingDetailsPrompt } = await import('../src/llm');
   const forbiddenSenderExamples = [

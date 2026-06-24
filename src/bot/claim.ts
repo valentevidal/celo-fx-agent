@@ -10,6 +10,13 @@ import { payoutMethodKeyboard } from './keyboards';
 
 const SELF_REFUNDABLE_STATUSES: ClaimStatus[] = ['pending', 'funded', 'bridging', 'delivering', 'expired', 'refund_pending'];
 
+function escapeTelegramHtml(value: unknown): string {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
 function isSelfRefundable(claim: Claim): boolean {
   return SELF_REFUNDABLE_STATUSES.includes(claim.status) && parseWalletTransferPlan(claim.payoutDetails).length > 0;
 }
@@ -139,23 +146,25 @@ export function registerClaimHandlers(bot: Telegraf): void {
     ].includes(c.status));
     const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
     const otherExpired = codes.filter(c => c.status === 'expired' && c.sourceTxHash);
+    const categorized = new Set([...active, ...completed, ...expiredUnpaid, ...otherExpired]);
+    const uncategorized = codes.filter(c => !categorized.has(c));
 
     const lines: string[] = [];
     const buttons: any[][] = [];
 
     const formatClaim = (c: typeof codes[0]) => {
-      const recipient = c.payoutDetails?.recipientName || 'Unknown recipient';
-      const country = c.country || '';
+      const recipient = escapeTelegramHtml(c.payoutDetails?.recipientName || 'Unknown recipient');
+      const country = escapeTelegramHtml(c.country || '');
       const amount = c.expectedLocalAmount 
-        ? `~${fmt(c.expectedLocalAmount)} ${c.currency}`
+        ? `~${fmt(c.expectedLocalAmount)} ${escapeTelegramHtml(c.currency || '')}`.trim()
         : `$${c.amountUsd}`;
       const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-      const status = statusLabel[c.status] || c.status;
+      const status = escapeTelegramHtml(statusLabel[c.status] || c.status);
       
       return {
-        header: `**${recipient}**${country ? ` · ${country}` : ''}`,
+        header: `<b>${recipient}</b>${country ? ` · ${country}` : ''}`,
         details: `${amount} · ${status} · ${date}`,
-        code: `\`${c.code}\``,
+        code: `<code>${escapeTelegramHtml(c.code)}</code>`,
       };
     };
 
@@ -170,7 +179,7 @@ export function registerClaimHandlers(bot: Telegraf): void {
     };
 
     if (active.length) {
-      lines.push('*🔄 Active transfers*');
+      lines.push('<b>🔄 Active transfers</b>');
       for (const c of active) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
@@ -180,7 +189,7 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     if (completed.length) {
-      lines.push('\n*✅ Completed*');
+      lines.push('\n<b>✅ Completed</b>');
       for (const c of completed) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
@@ -188,8 +197,8 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     if (expiredUnpaid.length) {
-      lines.push('\n*⚠️ Expired (payment not received)*');
-      lines.push('_These transfers expired before payment arrived. No charge was made._');
+      lines.push('\n<b>⚠️ Expired (payment not received)</b>');
+      lines.push('<i>These transfers expired before payment arrived. No charge was made.</i>');
       for (const c of expiredUnpaid) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
@@ -197,8 +206,17 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     if (otherExpired.length) {
-      lines.push('\n*⚠️ Other expired*');
+      lines.push('\n<b>⚠️ Other expired</b>');
       for (const c of otherExpired) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+        appendActions(c);
+      }
+    }
+
+    if (uncategorized.length) {
+      lines.push('\n<b>Other transfers</b>');
+      for (const c of uncategorized) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
         appendActions(c);
@@ -208,8 +226,8 @@ export function registerClaimHandlers(bot: Telegraf): void {
     await ctx.reply(
       lines.join('\n') + (buttons.length ? '\n\nTap below to copy a link, send an email, or request a refund.' : ''),
       buttons.length
-        ? Markup.inlineKeyboard(buttons)
-        : {}
+        ? { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+        : { parse_mode: 'HTML' }
     );
   });
 
