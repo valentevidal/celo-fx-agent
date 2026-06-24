@@ -70,11 +70,12 @@ test('Hermes workflow supports manual SHA-bound verdicts', () => {
   }
 });
 
-test('Hermes retries invalid verdict formatting and reviews the complete bounded diff', () => {
+test('Hermes uses one structured verdict and fails closed on invalid output', () => {
   const workflow = readFileSync('.github/workflows/pr-reviewer.yml', 'utf8');
-  assert.match(workflow, /Retry verdict classification/);
-  assert.match(workflow, /handle\.read\(50000\)/);
-  assert.match(workflow, /Return exactly APPROVE or REQUEST_CHANGES/);
+  assert.match(workflow, /handle\.read\(30000\)/);
+  assert.match(workflow, /response_format=\{'type': 'json_object'\}/);
+  assert.match(workflow, /json\.loads\(content\)/);
+  assert.doesNotMatch(workflow, /Retry verdict classification/);
 });
 
 test('Steward workflow uses the safe owner-confirmed approval path', () => {
