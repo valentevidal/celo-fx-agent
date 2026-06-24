@@ -195,10 +195,11 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       }));
       return;
     }
+    const recipientName = verified.recipientName;
 
     // Transition to payment phase. No claim code exists yet.
     const paymentReference = createPaymentReference();
-    const data = { ...verified, paymentReference };
+    const data = { ...verified, recipientName, paymentReference };
     s.stage = 'awaiting_payment';
     s.pendingVerificationData = undefined;
     s.pendingPaymentData = data;
@@ -227,6 +228,9 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       paymentLink,
       createdAt: now,
       expiresAt: now + 5 * 60 * 1000,
+      payoutDetails: {
+        recipientName: data.recipientName,
+      },
     });
 
     ctx.reply(
