@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 
@@ -46,4 +47,18 @@ test('requires successful named checks', () => {
   assert.equal(policy.requiredChecksGreen([
     { name: 'review', conclusion: 'success' },
   ]), false);
+});
+
+test('Hermes workflow supports manual SHA-bound verdicts', () => {
+  const workflow = readFileSync('.github/workflows/pr-reviewer.yml', 'utf8');
+  for (const required of [
+    'workflow_dispatch:',
+    'pr_number:',
+    'VERDICT: APPROVE',
+    'VERDICT: REQUEST_CHANGES',
+    'hermes-review',
+    'github.event.pull_request.head.sha',
+  ]) {
+    assert.match(workflow, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
 });
