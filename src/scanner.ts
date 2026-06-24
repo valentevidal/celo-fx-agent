@@ -1,5 +1,5 @@
 import { type Address, parseUnits, formatUnits } from 'viem';
-import { type ChainId, getEvmChain, ERC20_TRANSFER_EVENT, solanaChain } from './chains';
+import { type ChainId, getEvmChain, ERC20_TRANSFER_EVENT, solanaChain, isTreasuryTopupWallet } from './chains';
 import {
   encodePaymentReference,
   getPaymentRouterAddress,
@@ -526,9 +526,10 @@ async function isContractAddress(chainId: ChainId, address: string): Promise<boo
 
 export interface ReconciliationResult {
   reviewed: number;
-  linked: number;       // matched to a sender's claim
-  refunded: number;     // sent back to the originating wallet
-  flagged: number;      // couldn't resolve — left for admin
+  linked: number;          // matched to a sender's claim
+  refunded: number;        // sent back to the originating wallet
+  flagged: number;         // couldn't resolve — left for admin
+  treasuryTopups: number;  // recognized operator top-up, absorbed into escrow
 }
 
 export interface ReconciliationActions {
@@ -549,11 +550,21 @@ export async function reconcileDeposits(
 ): Promise<ReconciliationResult> {
   const deposits = await getUnmatchedDeposits(50);
   const now = Date.now();
-  const result: ReconciliationResult = { reviewed: 0, linked: 0, refunded: 0, flagged: 0 };
+  const result: ReconciliationResult = {
+    reviewed: 0, linked: 0, refunded: 0, flagged: 0, treasuryTopups: 0,
+  };
 
   for (const deposit of deposits) {
     result.reviewed++;
     const age = now - deposit.detected_at;
+
+    // Step 0: a deliberate operator top-up, not a customer payment — never
+    // wait out the grace period or refund this back out.
+    if (isTreasuryTopupWallet(deposit.from_address)) {
+      await matchDeposit(deposit.tx_hash, deposit.log_index, 'TREASURY_TOPUP');
+      result.treasuryTopups++;
+      continue;
+    }
 
     // Step 1: can we find the sender who made this deposit?
     const linkedClaim = await findClaimByPayerWallet(deposit.from_address);
@@ -627,7 +638,8 @@ export async function reconcileDeposits(
 
   console.log(
     `[reconcile] reviewed ${result.reviewed}, linked ${result.linked}, ` +
-    `refunded ${result.refunded}, flagged ${result.flagged}`,
+    `refunded ${result.refunded}, flagged ${result.flagged}, ` +
+    `treasuryTopups ${result.treasuryTopups}`,
   );
   return result;
 }

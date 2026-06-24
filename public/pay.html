@@ -490,23 +490,15 @@
       <strong>Important:</strong> use the network and token shown on this page. Connect wallet when available, or copy the payment address and send from any wallet.
     </div>
 
-    <div class="section-label">Select network</div>
+    <div class="section-label">Network</div>
     <div class="chain-grid" id="chainGrid">
-      <button class="chain-opt" data-chain="celo">
-        <span class="chain-name">Celo</span>
-        <span class="chain-tokens">USDC · USDT</span>
-      </button>
-      <button class="chain-opt" data-chain="arbitrum">
-        <span class="chain-name">Arbitrum</span>
-        <span class="chain-tokens">USDC only</span>
-      </button>
       <button class="chain-opt selected" data-chain="base">
         <span class="chain-name">Base</span>
         <span class="chain-tokens">USDC only</span>
       </button>
     </div>
     <div class="network-hint" id="networkHint">
-      Base is active now. Celo and Arbitrum will be enabled after their routers are deployed.
+      We support Base USDC right now. More networks are on the way.
     </div>
 
     <div class="section-label">Payment method</div>
@@ -578,24 +570,16 @@
 
     const apiBase = resolveApiBase();
     const amountRaw = params.get('amount') || '50';
-    const EXPLORERS = {
-      celo: 'https://celoscan.io/tx/',
-      arbitrum: 'https://arbiscan.io/tx/',
-      base: 'https://basescan.org/tx/',
-    };
 
-    const CHAIN_TOKENS = {
-      celo: [
-        { symbol: 'USDC', address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C', decimals: 6 },
-        { symbol: 'USDT', address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', decimals: 6 },
-      ],
-      arbitrum: [
-        { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
-      ],
-      base: [
-        { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
-      ],
-    };
+    // Networks shown on this page. Everything else (router/factory/token
+    // addresses) comes from /api/pay-config — nothing financial is
+    // hardcoded here, so this list is the only thing to edit when another
+    // network is ready to go live.
+    const VISIBLE_CHAINS = ['base'];
+
+    let EXPLORERS = {};
+    let CHAIN_TOKENS = {};
+    let CHAINS = {};
 
     function parseUnits(value, decimals) {
       const normalized = String(value).trim();
@@ -653,30 +637,6 @@
       tokenSelect.disabled = tokens.length === 0;
     }
 
-    const CHAINS = {
-      celo: {
-        chainId: 42220,
-        name: 'Celo',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '',
-        supported: false,
-      },
-      arbitrum: {
-        chainId: 42161,
-        name: 'Arbitrum',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '',
-        supported: true,
-      },
-      base: {
-        chainId: 8453,
-        name: 'Base',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '0x7772281614be6f5392a43864f1fa4917d98176f6',
-        supported: true,
-      },
-    };
-
     let selectedChain = 'base';
     let depositAddress = '';
     let pollInterval;
@@ -693,6 +653,33 @@
     });
 
     tokenSelect.addEventListener('change', updateAddress);
+
+    /** Pull every chain/token/router address from the backend's env config
+     * instead of hardcoding any of it here — if a value isn't configured
+     * server-side, that rail just shows as unsupported instead of the page
+     * shipping a stale address. */
+    async function loadPayConfig() {
+      try {
+        const res = await fetch(`${apiBase}/api/pay-config`);
+        if (!res.ok) throw new Error('pay-config request failed');
+        const data = await res.json();
+        for (const id of VISIBLE_CHAINS) {
+          const chain = data.chains?.[id];
+          if (!chain) continue;
+          EXPLORERS[id] = chain.explorer;
+          CHAIN_TOKENS[id] = chain.tokens;
+          CHAINS[id] = {
+            chainId: chain.chainId,
+            name: chain.name,
+            paymentRouter: chain.paymentRouter || '',
+            supported: Boolean(chain.paymentRouter) || Boolean(chain.depositFactory),
+          };
+        }
+      } catch (err) {
+        // Leave CHAINS empty — updateAddress() below already handles an
+        // unsupported/missing chain by disabling both payment methods.
+      }
+    }
 
     function showExpiredState() {
       clearInterval(pollInterval);
@@ -733,8 +720,10 @@
       }
     }
 
+    const UNCONFIGURED_CHAIN = { name: 'This network', supported: false, paymentRouter: '' };
+
     function updateAddress() {
-      const chain = CHAINS[selectedChain];
+      const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
       const supported = Boolean(chain.supported);
       const walletSupported = supported && Boolean(chain.paymentRouter);
       renderTokenOptions();
@@ -766,10 +755,10 @@
       depositStatus.textContent = `${chain.name} payments are not active yet.`;
     }
 
-    updateAddress();
+    loadPayConfig().then(updateAddress);
 
     function showMethod(method) {
-      const chain = CHAINS[selectedChain];
+      const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
       if (!chain.supported) return;
       document.getElementById('methodConnect').classList.toggle('selected', method === 'connect');
       document.getElementById('methodAddress').classList.toggle('selected', method === 'address');
@@ -778,7 +767,7 @@
     }
 
     async function connectWallet() {
-      const chain = CHAINS[selectedChain];
+      const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
       if (!chain.supported) return;
       const selectedSymbol = tokenSelect.value;
       const token = (CHAIN_TOKENS[selectedChain] || []).find((item) => item.symbol === selectedSymbol);
