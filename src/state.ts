@@ -656,3 +656,44 @@ export async function getUnmatchedDeposits(limit = 50): Promise<any[]> {
   if (error) { console.error('getUnmatchedDeposits error:', error.message); return []; }
   return data || [];
 }
+
+/**
+ * Permanently delete PAY- claims that finished their lifecycle as 'expired'
+ * and are well past every revival lookback window (48h in
+ * findClaimByPayerWallet, 24h in getExpiredUnmatchedClaims) — nothing can
+ * still match them, so keeping them around is pure bloat. Never touches a
+ * claim that was ever funded.
+ */
+export async function purgeStaleExpiredClaims(retentionMs = 72 * 60 * 60 * 1000): Promise<number> {
+  const cutoff = Date.now() - retentionMs;
+  const { data, error } = await supabase()
+    .from('claims')
+    .delete()
+    .eq('status', 'expired')
+    .lt('created_at', cutoff)
+    .select('code');
+  if (error) { console.error('purgeStaleExpiredClaims error:', error.message); return 0; }
+  return data?.length ?? 0;
+}
+
+/**
+ * Permanently delete unmatched deposits below a dust threshold — test-sized
+ * transfers that can never satisfy a real claim and would otherwise sit
+ * flagged forever. Never touches a deposit with real value; those stay for
+ * manual review per AGENTS.md ("manual review beats unsafe automation").
+ */
+export async function purgeDustDeposits(
+  thresholdUsd = 0.01,
+  minAgeMs = 30 * 60 * 1000,
+): Promise<number> {
+  const cutoff = Date.now() - minAgeMs;
+  const { data, error } = await supabase()
+    .from('deposits')
+    .delete()
+    .is('matched_claim_code', null)
+    .lt('amount_usd', thresholdUsd)
+    .lt('detected_at', cutoff)
+    .select('tx_hash');
+  if (error) { console.error('purgeDustDeposits error:', error.message); return 0; }
+  return data?.length ?? 0;
+}
