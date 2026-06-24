@@ -748,6 +748,7 @@
 
       if (supported) {
         networkHint.classList.remove('warn');
+        networkHint.classList.remove('danger');
         const tokens = (CHAIN_TOKENS[selectedChain] || []);
         const tokenList = tokens.length === 1
           ? `${tokens[0].symbol} only`
