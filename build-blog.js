@@ -6,50 +6,47 @@
 
 const fs = require('fs');
 const path = require('path');
+const MarkdownIt = require('markdown-it');
+const sanitizeHtml = require('sanitize-html');
 
-// Simple markdown parser (no external deps)
+const markdown = new MarkdownIt({ html: true, linkify: false, typographer: false });
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 function parseMarkdown(md) {
-  let html = md;
-  
-  // Remove frontmatter
-  html = html.replace(/^---\n[\s\S]*?\n---\n/, '');
-  
-  // Headers
-  html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
-  html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
-  html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
-  
-  // Bold
-  html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-  
-  // Italic
-  html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
-  
-  // Links
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
-  
-  // Tables
-  html = html.replace(/^\|(.+)\|$/gm, (match, content) => {
-    const cells = content.split('|').map(c => c.trim()).filter(c => c);
-    if (cells.every(c => /^[-:]+$/.test(c))) return ''; // separator row
-    const isHeader = false; // simplified
-    const tag = 'td';
-    const row = cells.map(c => `<${tag}>${c}</${tag}>`).join('');
-    return `<tr>${row}</tr>`;
+  const body = String(md ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  return sanitizeHtml(markdown.render(body), {
+    allowedTags: [
+      'a', 'blockquote', 'br', 'code', 'em', 'h1', 'h2', 'h3', 'h4',
+      'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 'strong', 'table',
+      'tbody', 'td', 'th', 'thead', 'tr', 'ul',
+    ],
+    allowedAttributes: {
+      a: ['href', 'title'],
+      code: ['class'],
+      th: ['style'],
+      td: ['style'],
+    },
+    allowedSchemes: ['http', 'https'],
+    allowProtocolRelative: false,
+    allowedSchemesByTag: { a: ['http', 'https'] },
+    transformTags: {
+      a: (_tagName, attribs) => ({
+        tagName: 'a',
+        attribs: {
+          ...attribs,
+          href: attribs.href && attribs.href.startsWith('/') ? attribs.href : attribs.href,
+        },
+      }),
+    },
   });
-  html = html.replace(/(<tr>[\s\S]*?<\/tr>\n?)+/g, '<table>$1</table>');
-  
-  // Lists
-  html = html.replace(/^\- (.*$)/gim, '<li>$1</li>');
-  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
-  
-  // Paragraphs
-  html = html.replace(/^(?!<[hult]|<table|<tr)(.+)$/gm, '<p>$1</p>');
-  
-  // Clean up empty lines
-  html = html.replace(/<p><\/p>/g, '');
-  
-  return html;
 }
 
 // Extract frontmatter
@@ -76,14 +73,16 @@ function extractFrontmatter(md) {
 
 // HTML template matching existing design
 function articleTemplate(title, description, content) {
+  const safeTitle = escapeHtml(title);
+  const safeDescription = escapeHtml(description);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title} — SettleySend</title>
+  <title>${safeTitle} — SettleySend</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <meta name="description" content="${description}">
+  <meta name="description" content="${safeDescription}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -273,8 +272,8 @@ function articleTemplate(title, description, content) {
     </header>
 
     <section class="article-hero">
-      <h1>${title}</h1>
-      <p class="lead">${description}</p>
+      <h1>${safeTitle}</h1>
+      <p class="lead">${safeDescription}</p>
     </section>
 
     <main>
@@ -290,10 +289,10 @@ function articleTemplate(title, description, content) {
 // Index template
 function indexTemplate(articles) {
   const articleCards = articles.map(a => `
-    <a href="/blog/${a.slug}.html" class="article-card">
-      <div class="article-category">${a.category}</div>
-      <h2>${a.title}</h2>
-      <p>${a.description}</p>
+    <a href="/blog/${encodeURIComponent(a.slug)}.html" class="article-card">
+      <div class="article-category">${escapeHtml(a.category)}</div>
+      <h2>${escapeHtml(a.title)}</h2>
+      <p>${escapeHtml(a.description)}</p>
     </a>
   `).join('\n');
 
@@ -471,26 +470,13 @@ function indexTemplate(articles) {
 </html>`;
 }
 
-// Build process
-const contentDir = path.join(__dirname, 'content');
-const outputDir = path.join(__dirname, 'public', 'blog');
-
-// Create output directory
-if (!fs.existsSync(outputDir)) {
-  fs.mkdirSync(outputDir, { recursive: true });
-}
-
-// Collect all articles
-const articles = [];
-
-// Recursively find all markdown files
-function findMarkdownFiles(dir, category) {
+function findMarkdownFiles(dir, category, articles, outputDir) {
   const files = fs.readdirSync(dir);
   files.forEach(file => {
     const filePath = path.join(dir, file);
     const stat = fs.statSync(filePath);
     if (stat.isDirectory()) {
-      findMarkdownFiles(filePath, file);
+      findMarkdownFiles(filePath, file, articles, outputDir);
     } else if (file.endsWith('.md')) {
       const md = fs.readFileSync(filePath, 'utf8');
       const fm = extractFrontmatter(md);
@@ -515,11 +501,36 @@ function findMarkdownFiles(dir, category) {
   });
 }
 
-findMarkdownFiles(contentDir, '');
+function buildBlog({
+  contentDir = path.join(__dirname, 'content'),
+  outputDir = path.join(__dirname, 'public', 'blog'),
+} = {}) {
+  if (!fs.existsSync(contentDir) || !fs.statSync(contentDir).isDirectory()) {
+    throw new Error(`Blog content directory does not exist: ${contentDir}`);
+  }
 
-// Write index page
-const indexHtml = indexTemplate(articles);
-fs.writeFileSync(path.join(outputDir, 'index.html'), indexHtml);
-console.log(`✓ Generated: blog/index.html (${articles.length} articles)`);
+  // public/blog is generated output; recreating it prevents stale pages for
+  // deleted markdown files from remaining deployable.
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+  const articles = [];
+  findMarkdownFiles(contentDir, '', articles, outputDir);
 
-console.log('\nBlog build complete!');
+  fs.writeFileSync(path.join(outputDir, 'index.html'), indexTemplate(articles));
+  console.log(`✓ Generated: blog/index.html (${articles.length} articles)`);
+  console.log('\nBlog build complete!');
+  return articles;
+}
+
+module.exports = {
+  articleTemplate,
+  buildBlog,
+  escapeHtml,
+  extractFrontmatter,
+  indexTemplate,
+  parseMarkdown,
+};
+
+if (require.main === module) {
+  buildBlog();
+}

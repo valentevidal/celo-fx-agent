@@ -7,7 +7,8 @@
   "scripts": {
     "start": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx src/index.ts",
     "dev": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx watch src/index.ts",
-    "test": "node --experimental-test-module-mocks --import tsx --test test/*.test.ts",
+    "test": "node --experimental-test-module-mocks --import tsx --test test/*.test.ts test/*.test.cjs",
+    "build:blog": "node build-blog.js",
     "typecheck": "tsc --noEmit",
     "serve": "npx --yes serve public -l 8080",
     "deploy:deposit-factory": "tsx scripts/deploy-deposit-factory.ts",
@@ -22,13 +23,17 @@
     "@supabase/supabase-js": "^2.108.2",
     "@types/ws": "^8.18.1",
     "dotenv": "^17.4.2",
+    "markdown-it": "^14.2.0",
+    "sanitize-html": "^2.17.5",
     "telegraf": "^4.16.3",
     "tsx": "^4.22.4",
     "viem": "^2.52.2",
     "ws": "^8.21.0"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
     "@types/node": "^25.9.2",
+    "@types/sanitize-html": "^2.16.1",
     "solc": "^0.8.35",
     "typescript": "^6.0.3"
   }
