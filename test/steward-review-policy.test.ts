@@ -21,18 +21,25 @@ test('accepts confirmation only from the repository owner', () => {
     ...comments,
     { user: { login: 'temisangerrard' }, body: 'LGTM' },
   ], 'temisangerrard'), true);
+  assert.equal(policy.hasOwnerConfirmation([
+    { user: { login: 'temisangerrard' }, body: 'Confirmed', created_at: '2026-06-24T10:00:00Z' },
+  ], 'temisangerrard', '2026-06-24T10:01:00Z'), false);
 });
 
 test('accepts only a current-SHA Hermes verdict', () => {
   const comments = [
-    { body: '<!-- hermes-review {"sha":"old","verdict":"approve"} -->' },
-    { body: '<!-- hermes-review {"sha":"current","verdict":"changes_requested"} -->' },
+    { user: { login: 'github-actions[bot]' }, created_at: '2026-06-24T10:00:00Z', body: '<!-- hermes-review {"sha":"old","verdict":"approve"} -->' },
+    { user: { login: 'github-actions[bot]' }, created_at: '2026-06-24T10:01:00Z', body: '<!-- hermes-review {"sha":"current","verdict":"changes_requested"} -->' },
   ];
   assert.deepEqual(policy.findHermesVerdict(comments, 'current'), {
     sha: 'current',
     verdict: 'changes_requested',
+    createdAt: '2026-06-24T10:01:00Z',
   });
   assert.equal(policy.findHermesVerdict(comments, 'missing'), undefined);
+  assert.equal(policy.findHermesVerdict([
+    { user: { login: 'attacker' }, body: '<!-- hermes-review {"sha":"current","verdict":"approve"} -->' },
+  ], 'current'), undefined);
 });
 
 test('requires successful named checks', () => {
@@ -61,4 +68,22 @@ test('Hermes workflow supports manual SHA-bound verdicts', () => {
   ]) {
     assert.match(workflow, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
+});
+
+test('Steward workflow uses the safe owner-confirmed approval path', () => {
+  const workflow = readFileSync('.github/workflows/steward-goal-review.yml', 'utf8');
+  for (const required of [
+    'pull_request_target:',
+    'issue_comment:',
+    'check_suite:',
+    'github.event.repository.default_branch',
+    'persist-credentials: false',
+    'steward-review-policy.cjs',
+    'context.repo.owner',
+    "event: 'APPROVE'",
+  ]) {
+    assert.match(workflow, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+  assert.doesNotMatch(workflow, /continue-on-error/);
+  assert.doesNotMatch(workflow, /github\.event\.pull_request\.head\.ref/);
 });

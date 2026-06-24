@@ -1,181 +1,141 @@
-# Steward OS — Goal-Based Review
-#
-# When a PR is opened, the bot tries to understand the goal:
-#   1. Reads PR title, body, commit messages
-#   2. Infers the goal/user story
-#   3. If goal is clear + CI green → approve (Tier 3) or ask user to confirm (Tier 1)
-#   4. If goal is unclear → ask user "What is the goal of this change?"
-#
-# This implements "bot handles it all, asks when confused" autonomy.
-
 name: Steward OS Goal Review
 
 on:
-  pull_request:
-    types: [opened, edited, synchronize]
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created]
   check_suite:
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to evaluate
+        required: true
+        type: number
 
 permissions:
   contents: read
+  checks: read
   pull-requests: write
   issues: write
 
 jobs:
   goal-review:
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request) || (github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0])
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
+      (github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0])
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout trusted policy from the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
-      - name: Analyze PR goal
-        id: analyze
+      - name: Evaluate current pull request state
         uses: actions/github-script@v7
+        env:
+          MANUAL_PR_NUMBER: ${{ inputs.pr_number }}
         with:
           script: |
-            const prNumber = context.payload.pull_request?.number || context.payload.issue?.number || context.payload.check_suite?.pull_requests?.[0]?.number;
-            if (!prNumber) return;
+            const policy = require('./scripts/steward-review-policy.cjs');
+            const prNumber = Number(
+              context.payload.pull_request?.number ||
+              context.payload.issue?.number ||
+              context.payload.check_suite?.pull_requests?.[0]?.number ||
+              process.env.MANUAL_PR_NUMBER
+            );
+            if (!prNumber) {
+              core.setFailed('No pull request number was available for this event.');
+              return;
+            }
 
             const { data: pr } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: prNumber,
             });
+            if (pr.state !== 'open' || pr.draft) {
+              core.notice(`PR #${prNumber} is not an open, ready pull request.`);
+              return;
+            }
 
-            const { data: files } = await github.rest.pulls.listFiles({
+            const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: prNumber,
               per_page: 100,
             });
-
-            // Check if PR touches payment-critical paths
-            const paymentPaths = [
-              'src/recovery.ts', 'src/deposit-sweep.ts', 'src/payment-scan.ts',
-              'src/scanner.ts', 'src/payout.ts', 'src/payment-contract.ts',
-              'src/deposit-address.ts', 'src/deposit-policy.ts', 'src/payment-address.ts',
-              'src/index.ts', 'src/chains.ts', 'src/config.ts', 'src/corridors.ts',
-              'src/settlement-asset.ts', 'src/state.ts', 'src/fx.ts',
-              'src/bot/payment-flow.ts', 'src/bot/claim.ts', 'src/bot/payout.ts',
-              'src/http/switch-webhook.ts', 'src/http/moonpay-routes.ts',
-              'contracts/', 'supabase/migrations/',
-            ];
-
-            const touchesPayment = files.some(f => paymentPaths.some(p => f.filename.startsWith(p)));
-            const tier = touchesPayment ? 1 : 3;
-
-            // Try to infer goal from PR body
-            const body = pr.body || '';
-            const title = pr.title || '';
-            const combined = (title + ' ' + body).toLowerCase();
-
-            // Heuristics for "clear goal"
-            const hasGoalKeywords = /\b(goal|user story|because|so that|fix|add|implement|refactor|update|change)\b/.test(combined);
-            const hasMinLength = body.length >= 50;
-            const hasDescription = body.includes('##') || body.includes('**') || body.length >= 100;
-
-            const goalIsClear = hasGoalKeywords && hasMinLength && hasDescription;
-
-            // Check CI status
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+              per_page: 100,
+            });
             const { data: checks } = await github.rest.checks.listForRef({
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: pr.head.sha,
-            });
-
-            const allPassed = checks.check_runs.every(cr =>
-              cr.conclusion === 'success' || cr.conclusion === 'skipped'
-            );
-            const hasChecks = checks.check_runs.length > 0;
-            const ciGreen = hasChecks && allPassed;
-
-            // Check if we already posted comments
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
               per_page: 100,
             });
 
-            const alreadyAsked = comments.some(c =>
-              c.body.includes('What is the goal of this change?') && c.user.login === 'github-actions[bot]'
+            const verdict = policy.findHermesVerdict(comments, pr.head.sha);
+            if (!verdict) {
+              core.notice(`Waiting for a Hermes verdict for ${pr.head.sha}.`);
+              return;
+            }
+            if (verdict.verdict !== 'approve') {
+              core.notice(`Hermes requested changes for ${pr.head.sha}.`);
+              return;
+            }
+            if (!policy.requiredChecksGreen(checks.check_runs)) {
+              core.notice(`Waiting for required checks on ${pr.head.sha}.`);
+              return;
+            }
+
+            const paymentCritical = policy.touchesPaymentCritical(files);
+            if (
+              paymentCritical &&
+              !policy.hasOwnerConfirmation(comments, context.repo.owner, verdict.createdAt)
+            ) {
+              const marker = `<!-- steward-confirmation-request sha="${pr.head.sha}" -->`;
+              const alreadyRequested = comments.some((comment) =>
+                comment.user?.login === 'github-actions[bot]' && comment.body?.includes(marker)
+              );
+              if (!alreadyRequested) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prNumber,
+                  body: `## 🔒 Steward OS: Hermes approved — please confirm\n\n` +
+                    `Hermes reviewed commit \`${pr.head.sha}\` and required checks are green. ` +
+                    `Because this PR touches payment-critical code, the repository owner must reply ` +
+                    `with **Confirmed** or **LGTM** before Steward submits the formal approval.\n\n` +
+                    `${marker}`,
+                });
+              }
+              core.notice(`Waiting for ${context.repo.owner} to confirm PR #${prNumber}.`);
+              return;
+            }
+
+            const alreadyApproved = reviews.some((review) =>
+              review.user?.login === 'github-actions[bot]' &&
+              review.state === 'APPROVED' &&
+              review.commit_id === pr.head.sha
             );
-
-            const alreadyApproved = comments.some(c =>
-              c.body.includes('Goal understood') && c.user.login === 'github-actions[bot]'
-            );
-
-            const alreadyRequestedConfirmation = comments.some(c =>
-              c.body.includes('please confirm') && c.user.login === 'github-actions[bot]'
-            );
-
-            core.setOutput('tier', tier.toString());
-            core.setOutput('goal-clear', goalIsClear.toString());
-            core.setOutput('ci-green', ciGreen.toString());
-            core.setOutput('already-asked', alreadyAsked.toString());
-            core.setOutput('already-approved', alreadyApproved.toString());
-            core.setOutput('already-requested-confirmation', alreadyRequestedConfirmation.toString());
-            core.setOutput('pr-number', prNumber.toString());
-            core.setOutput('title', title);
-
-      - name: Ask for goal clarification (if unclear)
-        if: steps.analyze.outputs.goal-clear == 'false' && steps.analyze.outputs.already-asked == 'false'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const prNumber = parseInt(process.env.PR_NUMBER);
-            const tier = process.env.TIER;
-
-            const body = `## 🤔 Steward OS: What is the goal of this change?
-
-I'm trying to understand the intent behind this PR so I can review it properly.
-
-**Please tell me:**
-1. **What problem does this solve?** (or what feature does it add?)
-2. **Who is this for?** (which user/persona benefits?)
-3. **What's the expected behavior?** (how should it work after this change?)
-
-Once I understand the goal, I'll approve this PR${tier === '1' ? ' (after you confirm, since it touches payment-critical code)' : ' and enable auto-merge'}.
-
----
-*Automated by Steward OS goal-based review*`;
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              body,
-            });
-        env:
-          PR_NUMBER: ${{ steps.analyze.outputs.pr-number }}
-          TIER: ${{ steps.analyze.outputs.tier }}
-
-      - name: Approve Tier 3 PRs with clear goals and green CI
-        if: steps.analyze.outputs.tier == '3' && steps.analyze.outputs.goal-clear == 'true' && steps.analyze.outputs.ci-green == 'true' && steps.analyze.outputs.already-approved == 'false'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const prNumber = parseInt(process.env.PR_NUMBER);
-            const title = process.env.TITLE;
-
-            const { data: pr } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: prNumber,
-            });
-
-            const body = `## ✅ Steward OS: Goal understood — auto-approved
-
-**Inferred goal:** ${title}
-
-This PR has a clear description, doesn't touch payment-critical code, and CI is green. Approving and enabling auto-merge.
-
-If I misunderstood the goal, edit the PR description and I'll re-review.
-
----
-*Automated by Steward OS goal-based review*`;
+            if (alreadyApproved) {
+              core.notice(`PR #${prNumber} already has a Steward approval for ${pr.head.sha}.`);
+              return;
+            }
 
             await github.rest.pulls.createReview({
               owner: context.repo.owner,
@@ -183,10 +143,18 @@ If I misunderstood the goal, edit the PR description and I'll re-review.
               pull_number: prNumber,
               commit_id: pr.head.sha,
               event: 'APPROVE',
-              body,
+              body: paymentCritical
+                ? '## ✅ Steward OS: Hermes approved and owner confirmed\n\nPayment-critical review gates passed for this commit.'
+                : '## ✅ Steward OS: Hermes approved\n\nReview and required checks passed for this commit.',
             });
 
-            // Enable auto-merge
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body: `✅ Steward submitted the required formal approval for \`${pr.head.sha}\`.`,
+            });
+
             try {
               await github.graphql(`
                 mutation($pullRequestId: ID!) {
@@ -198,105 +166,6 @@ If I misunderstood the goal, edit the PR description and I'll re-review.
                   }
                 }
               `, { pullRequestId: pr.node_id });
-            } catch (e) {
-              console.log('Could not enable auto-merge:', e.message);
-            }
-        env:
-          PR_NUMBER: ${{ steps.analyze.outputs.pr-number }}
-          TITLE: ${{ steps.analyze.outputs.title }}
-
-      - name: Request confirmation for Tier 1 PRs with clear goals
-        if: steps.analyze.outputs.tier == '1' && steps.analyze.outputs.goal-clear == 'true' && steps.analyze.outputs.already-requested-confirmation == 'false' && steps.analyze.outputs.already-approved == 'false'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const prNumber = parseInt(process.env.PR_NUMBER);
-            const title = process.env.TITLE;
-
-            const body = `## 🔒 Steward OS: Goal understood — please confirm
-
-**Inferred goal:** ${title}
-
-This PR touches payment-critical code, so I need your explicit confirmation before approving.
-
-**Reply with:**
-- ✅ **"Confirmed"** or **"LGTM"** → I'll approve and you can merge
-- ❌ **"Wait"** or **"Let me review"** → I'll hold off
-
----
-*Automated by Steward OS goal-based review*`;
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              body,
-            });
-        env:
-          PR_NUMBER: ${{ steps.analyze.outputs.pr-number }}
-          TITLE: ${{ steps.analyze.outputs.title }}
-
-      - name: Listen for user confirmation on Tier 1 PRs
-        if: github.event_name == 'issue_comment'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const comment = context.payload.comment;
-            const prNumber = context.payload.issue.number;
-            const body = (comment.body || '').toLowerCase();
-
-            // Check if this is a confirmation comment
-            const isConfirmation = /\b(confirmed|lgtm|approve|yes|go ahead|ship it)\b/.test(body);
-            const isHold = /\b(wait|hold|stop|no|let me review)\b/.test(body);
-
-            if (!isConfirmation && !isHold) return;
-
-            // Check if we already asked for confirmation
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              per_page: 100,
-            });
-
-            const askedForConfirmation = comments.some(c =>
-              c.body.includes('please confirm') && c.user.login === 'github-actions[bot]'
-            );
-
-            if (!askedForConfirmation) return;
-
-            const { data: pr } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: prNumber,
-            });
-
-            if (isConfirmation) {
-              await github.rest.pulls.createReview({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: prNumber,
-                commit_id: pr.head.sha,
-                event: 'APPROVE',
-                body: `## ✅ Steward OS: Confirmed — approved
-
-User confirmed the goal. Approving this payment-critical PR.
-
----
-*Automated by Steward OS goal-based review*`,
-              });
-
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                body: `✅ Approved. You can merge now.`,
-              });
-            } else if (isHold) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                body: `⏸️ Holding off. Let me know when you're ready.`,
-              });
+            } catch (error) {
+              core.notice(`Auto-merge was not enabled: ${error.message}`);
             }

@@ -35,15 +35,18 @@ function touchesPaymentCritical(files) {
   );
 }
 
-function hasOwnerConfirmation(comments, repositoryOwner) {
+function hasOwnerConfirmation(comments, repositoryOwner, after) {
+  const afterTime = after ? Date.parse(after) : undefined;
   return comments.some((comment) =>
     comment?.user?.login === repositoryOwner &&
-    /\b(confirmed|lgtm)\b/i.test(comment?.body || ''),
+    /\b(confirmed|lgtm)\b/i.test(comment?.body || '') &&
+    (afterTime === undefined || Date.parse(comment?.created_at || '') > afterTime),
   );
 }
 
 function findHermesVerdict(comments, headSha) {
   for (let index = comments.length - 1; index >= 0; index -= 1) {
+    if (comments[index]?.user?.login !== 'github-actions[bot]') continue;
     const body = comments[index]?.body || '';
     const matches = [...body.matchAll(HERMES_MARKER)];
     for (let markerIndex = matches.length - 1; markerIndex >= 0; markerIndex -= 1) {
@@ -53,7 +56,11 @@ function findHermesVerdict(comments, headSha) {
           marker.sha === headSha &&
           (marker.verdict === 'approve' || marker.verdict === 'changes_requested')
         ) {
-          return { sha: marker.sha, verdict: marker.verdict };
+          return {
+            sha: marker.sha,
+            verdict: marker.verdict,
+            createdAt: comments[index]?.created_at,
+          };
         }
       } catch {
         // Ignore malformed external comments. They never grant approval.
