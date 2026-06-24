@@ -641,6 +641,7 @@
     let depositAddress = '';
     let pollInterval;
     let hasReportedApiError = false;
+    let payConfigLoadFailed = false;
     let expiresAt = Date.now() + 5 * 60 * 1000;
 
     document.querySelectorAll('.chain-opt').forEach(btn => {
@@ -676,8 +677,7 @@
           };
         }
       } catch (err) {
-        // Leave CHAINS empty — updateAddress() below already handles an
-        // unsupported/missing chain by disabling both payment methods.
+        payConfigLoadFailed = true;
       }
     }
 
@@ -724,6 +724,17 @@
 
     function updateAddress() {
       const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
+      if (payConfigLoadFailed) {
+        networkHint.classList.remove('warn');
+        networkHint.classList.add('danger');
+        networkHint.textContent = "We couldn't load payment network settings. Refresh the page before sending funds.";
+        connectBtn.disabled = true;
+        copyBtn.disabled = true;
+        document.getElementById('methodConnect').disabled = true;
+        document.getElementById('methodAddress').disabled = true;
+        tokenSelect.disabled = true;
+        return;
+      }
       const supported = Boolean(chain.supported);
       const walletSupported = supported && Boolean(chain.paymentRouter);
       renderTokenOptions();
@@ -737,6 +748,7 @@
 
       if (supported) {
         networkHint.classList.remove('warn');
+        networkHint.classList.remove('danger');
         const tokens = (CHAIN_TOKENS[selectedChain] || []);
         const tokenList = tokens.length === 1
           ? `${tokens[0].symbol} only`

@@ -9,7 +9,7 @@ import { type AdminEscrowBalance } from './admin';
 import {
   getClaim, updateClaimStatus, getPendingClaims,
   markClaimFundedFromPending, getExpiredUnmatchedClaims, reviveExpiredToFunded,
-  matchDeposit, purgeStaleExpiredClaims, purgeDustDeposits, type Claim,
+  matchDeposit, type Claim,
 } from './state';
 import { config, ERC20_BALANCE_ABI } from './config';
 import { startServer } from './server';
@@ -341,24 +341,6 @@ setInterval(async () => {
     console.error('Reconciliation cron error:', error);
   }
 }, 60000); // Check every 60 seconds
-
-// ---------------------------------------------------------------------------
-// Cleanup cron — keep claims/deposits from accumulating dead test/quote
-// clutter. Only deletes rows that finished their lifecycle without ever
-// holding real, unaccounted-for money — see purgeStaleExpiredClaims /
-// purgeDustDeposits for exactly what's safe to remove.
-// ---------------------------------------------------------------------------
-setInterval(async () => {
-  try {
-    const purgedClaims = await purgeStaleExpiredClaims();
-    const purgedDeposits = await purgeDustDeposits();
-    if (purgedClaims || purgedDeposits) {
-      console.log(`[cleanup] purged ${purgedClaims} stale expired claims, ${purgedDeposits} dust deposits`);
-    }
-  } catch (error) {
-    console.error('Cleanup cron error:', error);
-  }
-}, 10 * 60 * 1000); // Check every 10 minutes
 
 // ---------------------------------------------------------------------------
 // HTTP server (Fly.io webhook + API) — see src/server.ts

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { buildPayConfig } from '../src/pay-config';
 
@@ -42,4 +43,10 @@ test('pay config never hardcodes an address — leaves a chain unconfigured when
     if (previous !== undefined) process.env.PAYMENT_ROUTER_CELO_ADDRESS = previous;
     if (previousFactory !== undefined) process.env.DEPOSIT_FACTORY_CELO_ADDRESS = previousFactory;
   }
+});
+
+test('pay page visibly fails closed when rail configuration cannot load', () => {
+  const html = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+  assert.match(html, /networkHint\.classList\.add\('danger'\)/);
+  assert.match(html, /We couldn't load payment network settings/);
 });

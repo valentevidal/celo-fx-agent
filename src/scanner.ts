@@ -64,6 +64,18 @@ export interface MatchResult {
 /** USD tolerance: payments within this band of the expected amount fund. */
 export const TOLERANCE_USD = 0.01;
 
+/** Reserved ledger marker for an operator-funded treasury deposit. */
+export const TREASURY_TOPUP_MATCH_CODE = 'SYSTEM:TREASURY_TOPUP';
+
+export function classifyTreasuryTopupDeposit(
+  deposit: { from_address: string },
+  allowlist = process.env.TREASURY_TOPUP_WALLETS,
+): typeof TREASURY_TOPUP_MATCH_CODE | undefined {
+  return isTreasuryTopupWallet(deposit.from_address, allowlist)
+    ? TREASURY_TOPUP_MATCH_CODE
+    : undefined;
+}
+
 function toUsdMicros(amount: bigint, decimals: number): bigint {
   const usdDecimals = 6n;
   const tokenDecimals = BigInt(decimals);
@@ -560,8 +572,12 @@ export async function reconcileDeposits(
 
     // Step 0: a deliberate operator top-up, not a customer payment — never
     // wait out the grace period or refund this back out.
-    if (isTreasuryTopupWallet(deposit.from_address)) {
-      await matchDeposit(deposit.tx_hash, deposit.log_index, 'TREASURY_TOPUP');
+    const treasuryTopupMarker = classifyTreasuryTopupDeposit(deposit);
+    if (treasuryTopupMarker) {
+      // matched_claim_code is intentionally nullable without a claims FK. A
+      // reserved non-null system marker keeps this operator deposit out of
+      // customer matching and refund queries, which only select NULL rows.
+      await matchDeposit(deposit.tx_hash, deposit.log_index, treasuryTopupMarker);
       result.treasuryTopups++;
       continue;
     }

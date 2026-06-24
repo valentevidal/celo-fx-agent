@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 // Sessions now live in Supabase (no local SQLite), so every session test needs
 // the same SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY gate the claim tests use.
 const SUPABASE_AVAILABLE = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+
+test('financial claims and deposits have no permanent-delete cleanup path', async () => {
+  const state = await import('../src/state');
+  const indexSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+
+  assert.equal('purgeStaleExpiredClaims' in state, false);
+  assert.equal('purgeDustDeposits' in state, false);
+  assert.doesNotMatch(indexSource, /purgeStaleExpiredClaims|purgeDustDeposits|\[cleanup\] purged/);
+});
 
 test('prevents reusing a source transaction hash across different claims', { skip: !SUPABASE_AVAILABLE }, async () => {
   const { setClaim, markClaimFundedFromPending, getClaimBySourceTxHash } = await import('../src/state');
@@ -163,50 +173,4 @@ test('generates high-entropy claim codes in STL-<12 hex> format', { skip: !SUPAB
   const { generateClaimCode } = await import('../src/state');
   const code = await generateClaimCode();
   assert.match(code, /^STL-[A-F0-9]{12}$/);
-});
-
-test('purges expired claims only once past every revival lookback window', { skip: !SUPABASE_AVAILABLE }, async () => {
-  const { setClaim, getClaim, purgeStaleExpiredClaims } = await import('../src/state');
-  const now = Date.now();
-
-  // Recently expired — still inside the 24h/48h revival lookback windows.
-  await setClaim('PAY-RECENT-EXPIRED', {
-    id: 'PAY-RECENT-EXPIRED', code: 'PAY-RECENT-EXPIRED', senderChatId: 1, amountUsd: 5,
-    sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '', currency: 'NGN', country: 'Nigeria',
-    status: 'expired', paymentLink: 'https://example.com/p1', createdAt: now, expiresAt: now,
-  });
-
-  // Long past every revival window — pure bloat, safe to delete.
-  await setClaim('PAY-OLD-EXPIRED', {
-    id: 'PAY-OLD-EXPIRED', code: 'PAY-OLD-EXPIRED', senderChatId: 1, amountUsd: 5,
-    sourceChain: 'celo', sourceToken: 'USDT', sourceTxHash: '', currency: 'NGN', country: 'Nigeria',
-    status: 'expired', paymentLink: 'https://example.com/p2',
-    createdAt: now - (100 * 60 * 60 * 1000), expiresAt: now - (100 * 60 * 60 * 1000),
-  });
-
-  const purged = await purgeStaleExpiredClaims();
-  assert.ok(purged >= 1);
-  assert.equal(await getClaim('PAY-OLD-EXPIRED'), undefined);
-  assert.ok(await getClaim('PAY-RECENT-EXPIRED'));
-});
-
-test('purges dust deposits but never touches a deposit with real value', { skip: !SUPABASE_AVAILABLE }, async () => {
-  const { recordDeposits, getUnmatchedDeposits, purgeDustDeposits } = await import('../src/state');
-  const old = Date.now() - (60 * 60 * 1000);
-
-  await recordDeposits([
-    {
-      chain: 'base', token: 'USDC', amountRaw: '10', amountUsd: 0.00001,
-      fromAddress: '0xdust00000000000000000000000000000000001', txHash: '0xdust1', logIndex: 0, detectedAt: old,
-    },
-    {
-      chain: 'base', token: 'USDC', amountRaw: '5000000', amountUsd: 5,
-      fromAddress: '0xreal00000000000000000000000000000000001', txHash: '0xreal1', logIndex: 0, detectedAt: old,
-    },
-  ] as any);
-
-  await purgeDustDeposits();
-  const remaining = (await getUnmatchedDeposits(50)).map((d: any) => d.tx_hash);
-  assert.ok(!remaining.includes('0xdust1'));
-  assert.ok(remaining.includes('0xreal1'));
 });
