@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Send Money to Kenya with SettleySend — Stablecoin Remittance via Telegram — SettleySend</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="description" content="Send USDT or USDC to Kenya in minutes. Recipients claim via M-Pesa or bank transfer. Fees under $0.01. No bank details needed from the sender.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --color-ink: #111111;
+      --color-muted: #6b6b6b;
+      --color-paper: #ffffff;
+      --color-accent: #0f6b4b;
+      --color-accent-dark: #084b35;
+      --color-accent-tint: #f2f8f5;
+      --color-line: rgba(0, 0, 0, 0.08);
+      --shadow-card: 0 0 0 1px rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.06), 0 20px 64px rgba(0,0,0,0.09);
+      --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-display: Georgia, "Times New Roman", serif;
+      --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; }
+
+    html, body {
+      background: var(--color-paper);
+      color: var(--color-ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.6;
+    }
+
+    a { color: var(--color-accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .shell {
+      width: min(840px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    .article-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 0;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .article-header img {
+      height: 36px;
+      width: auto;
+      outline: 1px solid rgba(0, 0, 0, 0.1);
+      outline-offset: -1px;
+      border-radius: 3px;
+    }
+
+    .back-link {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-muted);
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      border-radius: 8px;
+      transition: background-color 150ms, color 150ms;
+    }
+
+    .back-link:hover { background: rgba(0,0,0,0.04); color: var(--color-ink); text-decoration: none; }
+
+    .article-hero {
+      padding: 48px 0;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .article-hero h1 {
+      font-family: var(--font-display);
+      font-size: clamp(36px, 5vw, 56px);
+      line-height: 1.05;
+      text-wrap: balance;
+    }
+
+    .article-hero .lead {
+      max-width: 620px;
+      margin: 18px 0 0;
+      color: var(--color-muted);
+      font-size: 18px;
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+
+    main {
+      padding: 48px 0 56px;
+    }
+
+    .article-content h2 {
+      font-size: 28px;
+      margin: 48px 0 16px;
+      line-height: 1.2;
+    }
+
+    .article-content h3 {
+      font-size: 20px;
+      margin: 32px 0 12px;
+      line-height: 1.3;
+    }
+
+    .article-content p {
+      margin: 0 0 16px;
+      font-size: 16px;
+      line-height: 1.7;
+      color: var(--color-ink);
+    }
+
+    .article-content ul, .article-content ol {
+      margin: 0 0 16px 24px;
+    }
+
+    .article-content li {
+      margin: 0 0 8px;
+      font-size: 16px;
+      line-height: 1.7;
+    }
+
+    .article-content table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 24px 0;
+      font-size: 15px;
+    }
+
+    .article-content th, .article-content td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .article-content th {
+      font-weight: 600;
+      background: var(--color-accent-tint);
+    }
+
+    .article-content strong {
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    .cta-box {
+      margin: 48px 0 0;
+      padding: 32px;
+      border-radius: 14px;
+      background: var(--color-accent-tint);
+      border: 1px solid var(--color-accent);
+    }
+
+    .cta-box p {
+      margin: 0 0 12px;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .cta-box a {
+      display: inline-block;
+      padding: 12px 24px;
+      background: var(--color-accent);
+      color: white;
+      border-radius: 8px;
+      font-weight: 600;
+      transition: background 150ms;
+    }
+
+    .cta-box a:hover {
+      background: var(--color-accent-dark);
+      text-decoration: none;
+    }
+
+    @media (max-width: 640px) {
+      .article-hero h1 { font-size: 32px; }
+      .article-content h2 { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="article-header">
+      <a href="/">
+        <img src="/assets/settleysend-logo.svg" alt="SettleySend">
+      </a>
+      <a href="/blog" class="back-link">← All articles</a>
+    </header>
+
+    <section class="article-hero">
+      <h1>Send Money to Kenya with SettleySend — Stablecoin Remittance via Telegram</h1>
+      <p class="lead">Send USDT or USDC to Kenya in minutes. Recipients claim via M-Pesa or bank transfer. Fees under $0.01. No bank details needed from the sender.</p>
+    </section>
+
+    <main>
+      <article class="article-content">
+        <h1>Send Money to Kenya with SettleySend</h1>
+<p>Kenya is the birthplace of mobile money. M-Pesa has 40 million+ active users and handles more domestic transactions than most countries' banking systems. Yet sending money <em>into</em> Kenya from abroad still means paying 5-10% to remittance operators and waiting hours or days for settlement.</p>
+<p>SettleySend lets you send USDT or USDC from Telegram. Your recipient in Kenya claims the funds directly to M-Pesa, or to a bank account at KCB, Equity, Co-op, NCBA, or any Kenyan bank. Settlement takes minutes. The fee is under a cent.</p>
+<h2>Why This Matters for Kenya</h2>
+<p>Kenya receives roughly $4 billion in remittances annually. The diaspora — concentrated in the US, UK, Canada, and Australia — sends money home for everything from family upkeep to land purchases to school fees. The World Bank estimates the average cost of sending $200 to Sub-Saharan Africa at around 8%. That's $16 in fees on a $200 transfer.</p>
+<p>SettleySend's fee is under $0.01 regardless of amount. The savings are dramatic for regular senders.</p>
+<h3>Who Uses SettleySend for Kenya</h3>
+<ul>
+<li><strong>Diaspora families</strong> — Kenyans abroad sending monthly support that goes directly to M-Pesa without the 8% haircut</li>
+<li><strong>Freelancers and remote workers</strong> — international clients paying Kenyan talent without wire transfer fees or multi-day delays</li>
+<li><strong>Safari and tourism operators</strong> — international partners settling payments with Kenyan-based guides, lodges, and operators</li>
+<li><strong>NGOs and development orgs</strong> — moving program funds to beneficiaries quickly and transparently</li>
+<li><strong>Diaspora investments</strong> — Kenyans abroad funding construction, land purchases, or business capital back home</li>
+</ul>
+<h2>How It Works</h2>
+<h3>Step 1: Open SettleySend in Telegram</h3>
+<p>Search for the SettleySend bot in Telegram. No app download, no registration form, no document uploads for standard transfers. The bot is your interface.</p>
+<h3>Step 2: Initiate a Send to Kenya</h3>
+<p>Tell the bot the amount and destination country. You'll receive a deposit address for USDT or USDC on Celo, Arbitrum, or Base. Transfer your stablecoins to that address.</p>
+<h3>Step 3: Deposit Confirms, Claim Code Generates</h3>
+<p>On Celo or Arbitrum, your deposit confirms in seconds. The bot immediately generates a unique claim code. Share it with your recipient via WhatsApp, SMS, or a phone call. You don't need their M-Pesa number, bank account, or ID.</p>
+<h3>Step 4: Recipient Claims to M-Pesa or Bank</h3>
+<p>Your recipient opens SettleySend on their Telegram, enters the claim code, and selects their payout method:</p>
+<ul>
+<li><strong>M-Pesa</strong> — the money lands in their M-Pesa wallet instantly</li>
+<li><strong>Bank transfer</strong> — funds go to their Kenyan bank account (Equity, KCB, Co-op Bank, NCBA, Absa, Stanbic, DTB, I&amp;M, and others)</li>
+</ul>
+<h3>Step 5: Funds Arrive in Minutes</h3>
+<p>M-Pesa payouts are near-instant. Bank transfers settle within minutes during business hours. Your recipient gets a confirmation message when the funds are available.</p>
+<h2>Fees and Limits</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Network fee</strong></td>
+<td>Under $0.01 (Celo, Arbitrum, or Base)</td>
+</tr>
+<tr>
+<td><strong>SettleySend fee</strong></td>
+<td>Shown transparently before confirmation</td>
+</tr>
+<tr>
+<td><strong>Minimum send</strong></td>
+<td>$5 equivalent</td>
+</tr>
+<tr>
+<td><strong>Maximum send</strong></td>
+<td>Depends on verification level</td>
+</tr>
+<tr>
+<td><strong>Settlement time</strong></td>
+<td>1-5 minutes</td>
+</tr>
+</tbody>
+</table>
+<p>No spread markup on the exchange rate. The KES amount your recipient receives is calculated at market rate at the time of claim.</p>
+<h2>Supported Payout Methods in Kenya</h2>
+<ul>
+<li><strong>M-Pesa</strong> — Safaricom's mobile money platform, used by 80%+ of Kenyan adults</li>
+<li><strong>Airtel Money</strong> — Airtel's mobile money service</li>
+<li><strong>Bank transfers</strong> — all Kenyan commercial banks via EFT/RTGS</li>
+<li><strong>Equity Bank</strong> — Kenya's largest bank by customers</li>
+<li><strong>KCB Group</strong> — major regional bank</li>
+<li><strong>Co-operative Bank</strong> — popular with SACCO members</li>
+</ul>
+<p>All payouts are in Kenyan Shillings (KES).</p>
+<h2>M-Pesa: The Natural Fit</h2>
+<p>M-Pesa is why stablecoin remittance works so well in Kenya. Unlike countries where recipients need bank accounts (which require documentation, minimum balances, and branch visits), M-Pesa is already in everyone's pocket. A recipient just needs a phone number registered with Safaricom.</p>
+<p>The flow is: stablecoins in → claim code → M-Pesa out. The recipient never touches crypto. They see KES in their M-Pesa balance, exactly like receiving a transfer from a relative in Nairobi.</p>
+<h2>How This Compares to Existing Options</h2>
+<p><strong>Western Union / MoneyGram:</strong> 7-10% fees, cash pickup required (or bank deposit with delays). SettleySend: under $0.01 fee, M-Pesa delivery.</p>
+<p><strong>WorldRemit / Sendwave / Chipper Cash:</strong> 2-5% fees, 1-24 hour settlement. SettleySend: near-zero fees, minutes.</p>
+<p><strong>Bank wire (SWIFT):</strong> $25-50 in fees, 2-5 business days, recipient bank may charge receiving fees. SettleySend: pennies, minutes.</p>
+<p><strong>Binance P2P:</strong> Works but requires both parties to have exchange accounts, navigate P2P markets, and deal with counterparty risk. SettleySend: the sender just needs to send stablecoins; the recipient just needs Telegram.</p>
+<h2>Common Questions</h2>
+<h3>Does my recipient need a crypto wallet?</h3>
+<p>No. Your recipient receives Kenyan Shillings in M-Pesa or their bank account. They never interact with crypto, private keys, or blockchain transactions.</p>
+<h3>What if my recipient doesn't have M-Pesa?</h3>
+<p>They can choose bank transfer instead. Any Kenyan commercial bank account works.</p>
+<h3>Can I send from an exchange like Binance?</h3>
+<p>Yes. As long as you can withdraw USDT or USDC to Celo, Arbitrum, or Base, you can fund the SettleySend deposit address. Most major exchanges support at least one of these networks.</p>
+<h3>Is there a limit on how much I can send?</h3>
+<p>Initial limits are set conservatively. As you build transaction history and complete optional verification, limits increase. Check the bot for your current limits.</p>
+<h3>What if the M-Pesa number is wrong?</h3>
+<p>The recipient enters their own M-Pesa number when claiming. If they make an error, they can correct it before confirming the payout. Funds aren't released until the recipient confirms the details.</p>
+<h3>What's the exchange rate?</h3>
+<p>The rate is the prevailing market rate at the time the recipient claims. There's no hidden markup. You can check the approximate rate before sending.</p>
+<h3>Can the recipient get cash from the M-Pesa payout?</h3>
+<p>Yes. M-Pesa balances can be withdrawn at any M-Pesa agent (there are over 230,000 across Kenya), transferred to a bank account, or used directly for payments via Lipa Na M-Pesa.</p>
+<h2>Start Sending to Kenya</h2>
+<p>The next time you need to send money to Kenya, skip the 8% fee. Open Telegram, find SettleySend, and send stablecoins. Your recipient gets shillings on M-Pesa in minutes.</p>
+<p><strong><a href="https://settleysend.com">Open SettleySend on Telegram →</a></strong></p>
+<hr />
+<p><strong>Related:</strong> <a href="/use-cases/send-money-to-nigeria">Send money to Nigeria</a> · <a href="/use-cases/send-money-to-ghana">Send money to Ghana</a> · <a href="/use-cases/send-money-to-philippines">Send money to Philippines</a></p>
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>
