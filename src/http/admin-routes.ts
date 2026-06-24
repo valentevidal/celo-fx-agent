@@ -5,11 +5,13 @@ import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from
 import { parseWalletTransferPlan } from '../payout';
 import {
   getAllClaims, updateClaimStatus, getClaim, getUnmatchedDeposits,
+  markClaimFundedFromPending, reviveExpiredToFunded, matchDeposit,
 } from '../state';
 import {
   refundClaimToPayer, refundDepositToSender, findUnmatchedDeposit,
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
+import { scanForPaymentClaim, paymentScanPayoutDetails } from '../payment-scan';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
@@ -128,9 +130,112 @@ export async function handleAdminRoute(
       createdAt: claim.createdAt,
       refundable: parseWalletTransferPlan(claim.payoutDetails).length > 0
         && !['refunded', 'refund_pending', 'refunding'].includes(claim.status),
+      // Deterministic-deposit-vault diagnostics — set when a payment was
+      // detected in a per-claim vault but the sweep into escrow stalled.
+      // See paymentScanPayoutDetails() in payment-scan.ts.
+      paymentReviewReason: claim.payoutDetails?.paymentReviewReason || '',
+      depositAddress: claim.payoutDetails?.depositAddress || '',
+      sweepStatus: claim.payoutDetails?.sweepStatus || '',
+      sweepReason: claim.payoutDetails?.sweepReason || '',
+      sweepError: claim.payoutDetails?.sweepError || '',
+      sweepReviewAt: claim.payoutDetails?.sweepReviewAt || '',
     }));
 
     sendJson(res, 200, { claims: rows, total: rows.length });
+    return true;
+  }
+
+  // ── /api/admin/claims/retry-sweep ──
+  // Forces an immediate re-check of a stuck claim instead of waiting on the
+  // 10s background poller. Re-runs the same deposit-vault sweep the poller
+  // attempts; if the sweep still can't complete, returns the concrete
+  // reason (missing/mismatched operator key, failed tx, etc.) instead of
+  // the generic "needs operator review" message senders see.
+  if (req.method === 'POST' && path === '/api/admin/claims/retry-sweep') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { code?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.code) {
+      sendJson(res, 400, { error: 'code is required' });
+      return true;
+    }
+
+    const claim = await getClaim(body.code);
+    if (!claim) {
+      sendJson(res, 404, { error: 'Claim not found' });
+      return true;
+    }
+    if (claim.status !== 'pending' && claim.status !== 'expired') {
+      sendJson(res, 400, { error: `Claim is "${claim.status}", not awaiting a payment sweep` });
+      return true;
+    }
+
+    const paymentScan = await scanForPaymentClaim(claim, {
+      expectedPayer: claim.payoutDetails?.payer,
+    });
+    const scanDetails = paymentScanPayoutDetails(paymentScan);
+
+    if (paymentScan.blockedReason) {
+      await updateClaimStatus(claim.code, claim.status, {
+        payoutDetails: {
+          ...(claim.payoutDetails || {}),
+          ...scanDetails,
+          sweepReviewAt: new Date().toISOString(),
+        },
+      });
+      sendJson(res, 200, {
+        resolved: false,
+        code: claim.code,
+        blockedReason: paymentScan.blockedReason,
+        ...scanDetails,
+      });
+      return true;
+    }
+
+    const match = paymentScan.scan.match;
+    if ((match.outcome !== 'funded' && match.outcome !== 'overpayment') || !match.payer || !match.txHashes.length) {
+      sendJson(res, 200, { resolved: false, code: claim.code, outcome: match.outcome });
+      return true;
+    }
+
+    const resultChain = match.chain || paymentScan.scan.chains[0] || claim.sourceChain;
+    const resultToken = match.token || claim.sourceToken || 'USDC';
+    const resultTxHash = match.txHashes.join(',');
+    const payoutDetails = {
+      ...(claim.payoutDetails || {}),
+      payer: match.payer,
+      tokenSummary: match.tokenSummary || resultToken,
+      refundTransfers: JSON.stringify(match.matchedTransfers.map((t) => ({
+        token: t.token, amount: t.amount.toString(), decimals: t.decimals, txHash: t.txHash,
+      }))),
+      ...scanDetails,
+    };
+
+    const funded = claim.status === 'pending'
+      ? await markClaimFundedFromPending(claim.code, resultChain, resultToken, resultTxHash, payoutDetails)
+      : await reviveExpiredToFunded(claim.code, resultChain, resultToken, resultTxHash, payoutDetails);
+
+    if (!funded) {
+      sendJson(res, 200, { resolved: false, code: claim.code, outcome: match.outcome, reason: 'fund_write_conflict' });
+      return true;
+    }
+
+    for (const t of match.matchedTransfers) {
+      await matchDeposit(t.txHash, t.logIndex ?? null, claim.code);
+    }
+
+    sendJson(res, 200, {
+      resolved: true,
+      code: claim.code,
+      chain: resultChain,
+      token: resultToken,
+      txHash: resultTxHash,
+    });
     return true;
   }
 
