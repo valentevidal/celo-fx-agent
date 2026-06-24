@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settley Send — Privacy Policy</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="description" content="What Settley Send collects, why, who it's shared with, and what stays public forever once it's onchain.">
+  <style>
+    :root {
+      --ink: #111111;
+      --muted: #666666;
+      --paper: #ffffff;
+      --panel: #f6f6f3;
+      --line: rgba(0, 0, 0, 0.1);
+      --accent: #0f6b4b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    code {
+      font-family: "SF Mono", "JetBrains Mono", Consolas, monospace;
+      background: var(--panel);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 0.92em;
+    }
+
+    .shell {
+      width: min(760px, calc(100% - 36px));
+      margin: 0 auto;
+    }
+
+    header {
+      padding: 22px 0 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .legal-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 24px;
+    }
+
+    .legal-topbar img {
+      height: 36px;
+      width: auto;
+      outline: 1px solid rgba(0, 0, 0, 0.1);
+      outline-offset: -1px;
+      border-radius: 3px;
+    }
+
+    .legal-back {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      border-radius: 8px;
+      transition: background-color 150ms, color 150ms;
+    }
+
+    .legal-back:hover { background: rgba(0,0,0,0.04); color: var(--ink); text-decoration: none; }
+
+    h1 {
+      max-width: 760px;
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(38px, 7vw, 64px);
+      line-height: 0.98;
+      letter-spacing: 0;
+    }
+
+    .lead {
+      max-width: 680px;
+      margin: 16px 0 0;
+      color: var(--muted);
+      font-size: 17px;
+    }
+
+    .meta {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    nav.crumbs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+
+    nav.crumbs a {
+      min-height: 32px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    main { padding: 34px 0 56px; }
+
+    section {
+      padding: 26px 0;
+      border-bottom: 1px solid var(--line);
+      scroll-margin-top: 20px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      line-height: 1.2;
+    }
+
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 16px;
+      color: var(--ink);
+    }
+
+    p { margin: 0 0 12px; color: var(--muted); }
+    ul, ol { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
+    li + li { margin-top: 6px; }
+    strong { color: var(--ink); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 16px;
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      color: var(--muted);
+      vertical-align: top;
+    }
+    th { color: var(--ink); font-weight: 700; }
+
+    .notice {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .onchain-warning {
+      margin: 6px 0 16px;
+      padding: 14px 16px;
+      border-radius: 8px;
+      border: 1px solid rgba(15, 107, 75, 0.25);
+      background: #f2f8f5;
+      color: var(--ink);
+      font-size: 14px;
+    }
+
+    footer {
+      padding: 26px 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <div class="legal-topbar">
+        <a href="index.html" aria-label="Settley Send home"><img src="assets/settleysend-logo.svg" alt="Settley Send" /></a>
+        <a class="legal-back" href="legal.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          Back to Trust & Safety
+        </a>
+      </div>
+      <h1>Privacy Policy</h1>
+      <p class="lead">What we collect when you send or receive money through Settley Send, why we collect it, who it's shared with, and what's permanently public the moment it touches a blockchain.</p>
+      <p class="meta">Last updated: June 24, 2026 · Effective for all use of Settley Send</p>
+      <nav class="crumbs" aria-label="Related policies">
+        <a href="terms.html">Terms of Service</a>
+        <a href="legal.html">Trust & Safety overview</a>
+        <a href="settley-send-kyc-aml-policy.html">KYC/AML Policy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="who-we-are">
+      <h2>1. Who this policy covers</h2>
+      <p>Settley Send is operated by <strong>Settley LLC</strong>, a Delaware limited liability company ("Settley," "we," "us"). This policy explains what we collect through the Settley Send Telegram bot and the <code>settleysend.com</code> payment pages, why we collect it, and what happens to it.</p>
+      <p>This policy doesn't cover Telegram itself. Your conversation with our bot runs inside Telegram's app, so Telegram's own privacy policy also applies to that layer — we only see what the bot is given access to, not your full Telegram account.</p>
+    </section>
+
+    <section id="what-we-collect">
+      <h2>2. What we collect</h2>
+      <h3>From a sender</h3>
+      <ul>
+        <li>Telegram identity: your numeric chat ID and display name, used to keep the conversation and find your transfers.</li>
+        <li>What you type to the bot: the amount, destination country, and recipient name you give in natural language.</li>
+        <li>The wallet address you pay from — recorded so we know who to refund if a payment doesn't match a claim.</li>
+        <li>Transaction data: chain, token, amount, and transaction hash for any payment you send.</li>
+      </ul>
+      <h3>From a receiver</h3>
+      <ul>
+        <li>Whatever you provide when claiming: your chosen payout method (bank, wallet, airtime, or card) and the account/address details that method needs.</li>
+        <li>For bank payouts, the account name and number our payout partner needs to send the money, and the institution it resolves to.</li>
+        <li>Where a transfer's size or destination requires it: identity information such as name, date of birth, or address (see our <a href="settley-send-kyc-aml-policy.html">KYC/AML Policy</a>).</li>
+      </ul>
+      <h3>Collected automatically</h3>
+      <ul>
+        <li>Support and error logs generated while the bot or payment page processes your request.</li>
+        <li>Basic technical data from the payment page (browser type, IP address) needed to serve the page and detect abuse.</li>
+      </ul>
+    </section>
+
+    <section id="onchain">
+      <h2>3. Onchain data is not private</h2>
+      <div class="onchain-warning">
+        <strong>Important:</strong> Settley Send settles transfers using public blockchains (Celo, Base, Arbitrum). Once a payment is sent, the sending wallet address, the receiving address, the token, and the amount are permanently visible to anyone on that chain's public explorer. We cannot delete, edit, or hide a transaction once it's confirmed onchain — no one can. Don't treat a wallet address as private once you've used it to pay.
+      </div>
+    </section>
+
+    <section id="how-we-use-it">
+      <h2>4. How we use what we collect</h2>
+      <ul>
+        <li><strong>To run the transfer</strong> — match your payment to your claim, generate the receiver's claim code, and execute the payout you or the receiver chose.</li>
+        <li><strong>To keep money safe</strong> — detect and resolve underpayments, overpayments, expired links, and deposits that don't match any open claim (see our refund mechanics in the <a href="legal.html#refunds">Trust & Safety page</a>).</li>
+        <li><strong>To meet legal and partner obligations</strong> — screening against sanctions/PEP lists, reporting where required by law, and satisfying the requirements of payout partners like our bank-payout provider.</li>
+        <li><strong>For support</strong> — looking up a claim code or transaction hash you give us when something needs investigating.</li>
+        <li><strong>We do not sell your data</strong>, and we do not use it for third-party advertising.</li>
+      </ul>
+    </section>
+
+    <section id="sharing">
+      <h2>5. Who we share data with</h2>
+      <table>
+        <tr><th>Who</th><th>What they get</th><th>Why</th></tr>
+        <tr><td>Bank-payout partner (e.g. Switch)</td><td>Receiver's bank/account details, payout amount</td><td>To actually deliver a bank payout</td></tr>
+        <tr><td>Blockchain RPC providers</td><td>Wallet addresses, transaction data — already public onchain</td><td>To read and submit transactions</td></tr>
+        <tr><td>Compliance/screening tools</td><td>Names, wallet addresses, transaction details</td><td>Sanctions and fraud screening</td></tr>
+        <tr><td>Regulators / law enforcement</td><td>Whatever is lawfully requested</td><td>Where we're legally compelled</td></tr>
+      </table>
+      <p>We don't hand your data to anyone outside this list for marketing, resale, or unrelated purposes.</p>
+    </section>
+
+    <section id="retention">
+      <h2>6. How long we keep it</h2>
+      <ul>
+        <li>Transfer records (claims, payouts, refunds) are kept as long as needed for support, dispute resolution, and the record-keeping periods our compliance obligations require — typically several years after a transfer settles.</li>
+        <li>A pending payment link that's never paid expires quickly and is removed from active use; we don't keep indefinite records of conversations that never turned into a real transfer.</li>
+        <li>Onchain data isn't something we control the retention of — it's permanent by the nature of the blockchain it's recorded on.</li>
+      </ul>
+    </section>
+
+    <section id="security">
+      <h2>7. Security</h2>
+      <p>We apply standard safeguards — encrypted connections, access controls on internal tools, and isolating funds in dedicated settlement wallets — to reduce the risk of unauthorized access. No system is perfectly secure, and we can't guarantee against every possible compromise; we disclose what we can control and remain transparent about incidents that affect you.</p>
+    </section>
+
+    <section id="your-rights">
+      <h2>8. Your choices and rights</h2>
+      <ul>
+        <li>You can ask what data we hold about you and request a correction by contacting support.</li>
+        <li>You can request deletion of data we're not legally required to keep — but we can't delete onchain transaction history, and we may need to retain records tied to an active or completed transfer for compliance and audit purposes.</li>
+        <li>If you're in a jurisdiction with specific data-protection rights (e.g. GDPR, UK GDPR, or similar regimes), those rights apply to the extent the law requires, and we'll honor lawful requests through support.</li>
+      </ul>
+    </section>
+
+    <section id="children">
+      <h2>9. Age restriction</h2>
+      <p>Settley Send isn't directed at children and isn't intended for use by anyone under 18 (or the age of majority in their jurisdiction). We don't knowingly collect data from minors.</p>
+    </section>
+
+    <section id="changes">
+      <h2>10. Changes to this policy</h2>
+      <p>We may update this policy as the product or our legal obligations change. Material changes will be reflected here with an updated date at the top of the page.</p>
+    </section>
+
+    <section id="contact">
+      <h2>11. Contact</h2>
+      <ul>
+        <li>Email: <a href="mailto:support@settley.co">support@settley.co</a></li>
+        <li>Telegram: <a href="https://t.me/settleysendbot">@settleysendbot</a></li>
+      </ul>
+      <div class="notice">This page is product disclosure copy, not legal advice. Final production text — including any jurisdiction-specific data-protection language — should be reviewed by qualified counsel before this is relied on as a binding privacy policy.</div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell">Settley Send is operated by Settley LLC. · <a href="terms.html">Terms of Service</a> · <a href="legal.html">Trust &amp; Safety</a></div>
+  </footer>
+</body>
+</html>

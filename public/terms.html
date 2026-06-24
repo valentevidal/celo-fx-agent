@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settley Send — Terms of Service</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="description" content="The rules for sending and receiving money through Settley Send, including refunds, claim codes, fees, and liability.">
+  <style>
+    :root {
+      --ink: #111111;
+      --muted: #666666;
+      --paper: #ffffff;
+      --panel: #f6f6f3;
+      --line: rgba(0, 0, 0, 0.1);
+      --accent: #0f6b4b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    code {
+      font-family: "SF Mono", "JetBrains Mono", Consolas, monospace;
+      background: var(--panel);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 0.92em;
+    }
+
+    .shell {
+      width: min(760px, calc(100% - 36px));
+      margin: 0 auto;
+    }
+
+    header {
+      padding: 22px 0 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .legal-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 24px;
+    }
+
+    .legal-topbar img {
+      height: 36px;
+      width: auto;
+      outline: 1px solid rgba(0, 0, 0, 0.1);
+      outline-offset: -1px;
+      border-radius: 3px;
+    }
+
+    .legal-back {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      border-radius: 8px;
+      transition: background-color 150ms, color 150ms;
+    }
+
+    .legal-back:hover { background: rgba(0,0,0,0.04); color: var(--ink); text-decoration: none; }
+
+    h1 {
+      max-width: 760px;
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(38px, 7vw, 64px);
+      line-height: 0.98;
+      letter-spacing: 0;
+    }
+
+    .lead {
+      max-width: 680px;
+      margin: 16px 0 0;
+      color: var(--muted);
+      font-size: 17px;
+    }
+
+    .meta {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    nav.crumbs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+
+    nav.crumbs a {
+      min-height: 32px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    main { padding: 34px 0 56px; }
+
+    section {
+      padding: 26px 0;
+      border-bottom: 1px solid var(--line);
+      scroll-margin-top: 20px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      line-height: 1.2;
+    }
+
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 16px;
+      color: var(--ink);
+    }
+
+    p { margin: 0 0 12px; color: var(--muted); }
+    ul, ol { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
+    li + li { margin-top: 6px; }
+    strong { color: var(--ink); }
+
+    .notice {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .warn {
+      margin: 6px 0 16px;
+      padding: 14px 16px;
+      border-radius: 8px;
+      border: 1px solid rgba(209, 17, 17, 0.2);
+      background: #fdf2f2;
+      color: var(--ink);
+      font-size: 14px;
+    }
+
+    footer {
+      padding: 26px 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <div class="legal-topbar">
+        <a href="index.html" aria-label="Settley Send home"><img src="assets/settleysend-logo.svg" alt="Settley Send" /></a>
+        <a class="legal-back" href="legal.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          Back to Trust & Safety
+        </a>
+      </div>
+      <h1>Terms of Service</h1>
+      <p class="lead">The rules for using Settley Send to send or receive money — what we promise, what we don't, and what you're responsible for.</p>
+      <p class="meta">Last updated: June 24, 2026 · Governed by the laws of the State of Delaware, USA</p>
+      <nav class="crumbs" aria-label="Related policies">
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="legal.html">Trust & Safety overview</a>
+        <a href="settley-send-kyc-aml-policy.html">KYC/AML Policy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="acceptance">
+      <h2>1. Acceptance of these terms</h2>
+      <p>Settley Send is operated by <strong>Settley LLC</strong>, a Delaware limited liability company ("Settley," "we," "us"). By starting a conversation with our Telegram bot or opening a Settley Send payment page, you agree to these terms. If you don't agree, don't use the service.</p>
+      <p>You must be at least 18 (or the age of majority where you live) and legally able to send or receive funds to use Settley Send.</p>
+    </section>
+
+    <section id="what-we-do">
+      <h2>2. What Settley Send is</h2>
+      <p>Settley Send lets a sender give an amount and a destination through natural-language chat, see an estimated local-currency amount, fund that amount in a supported stablecoin, and hand the receiver a claim code. The receiver opens the claim link and chooses how they want to be paid — currently bank payout (via our payout partner) or direct wallet transfer.</p>
+      <p>A transfer is not "done" the moment you pay. It's complete only once the payment is confirmed onchain, the receiver claims it, any required checks pass, and the payout provider settles the funds on the receiver's side.</p>
+    </section>
+
+    <section id="accounts">
+      <h2>3. Your Telegram identity, not an account</h2>
+      <p>We don't run a separate login system. Your Telegram account is how we recognize you across a conversation. You're responsible for the security of your own Telegram account and any wallet you connect or send from — we can't recover funds lost because your device, wallet, or Telegram account was compromised.</p>
+    </section>
+
+    <section id="custody">
+      <h2>4. How your funds are held</h2>
+      <p>Once you pay a Settley Send payment link, your stablecoins are swept into a settlement wallet that Settley controls until the receiver's payout is executed. This means:</p>
+      <ul>
+        <li>Settley holds your funds in custody between payment and payout — we are not a bank, and funds held this way are not government-insured deposits.</li>
+        <li>If a deposit can't be matched to an open claim (wrong amount, expired link, or no claim at all), our system may automatically refund it back to the wallet it came from after a short grace period, without further instruction from you.</li>
+        <li>Settley staff can also manually trigger a refund or payout on a claim through internal tools — for example, to recover a deposit support has confirmed belongs to you, or to resolve a dispute.</li>
+      </ul>
+    </section>
+
+    <section id="claim-codes">
+      <h2>5. Claim codes are bearer instruments — protect them</h2>
+      <div class="warn">
+        <strong>Anyone who has a valid claim code can attempt to claim the funds it represents.</strong> We don't verify that the person claiming is the intended receiver beyond what the claim flow itself checks. Don't post a claim code publicly, and don't forward it to anyone you don't want to receive the money.
+      </div>
+    </section>
+
+    <section id="fees-fx">
+      <h2>6. Fees and FX rates are estimates until settlement</h2>
+      <ul>
+        <li>The local-currency amount shown before payment is an estimate based on the rate at quote time. The amount actually delivered depends on the rate, network conditions, and payout-provider terms at the time of settlement.</li>
+        <li>We may charge a fee for the service, shown before you pay. Banking, network, and provider fees may apply on top and are outside our control.</li>
+      </ul>
+    </section>
+
+    <section id="prohibited">
+      <h2>7. Prohibited use</h2>
+      <p>You may not use Settley Send for, or in connection with:</p>
+      <ul>
+        <li>Fraud, scams, coercion, or money obtained through illegal means.</li>
+        <li>Sanctions evasion, terrorist financing, or transactions involving a sanctioned person, entity, or jurisdiction.</li>
+        <li>Illegal goods or services, or any activity that violates applicable law in your jurisdiction or the receiver's.</li>
+        <li>Attempting to interfere with, reverse-engineer, or abuse the bot, payment pages, or underlying smart contracts.</li>
+      </ul>
+      <p>We may pause, reject, reverse, or report a transfer we reasonably believe violates this section, with or without notice, as described in our <a href="settley-send-kyc-aml-policy.html">KYC/AML Policy</a>.</p>
+    </section>
+
+    <section id="refunds-disputes">
+      <h2>8. Refunds, errors, and disputes</h2>
+      <ul>
+        <li>An expired payment link can't be reused — start a new one in Telegram. If you already paid against an expired link, our system will generally still pick it up; contact support if it doesn't within a reasonable time.</li>
+        <li>Underpayments stay pending until the full expected amount is received via the same payment path; we don't part-credit a claim.</li>
+        <li>Overpayments, payments from an unexpected wallet, or anything that looks unusual may require manual review before a claim or refund is released — this protects everyone, including you, from another user's mistake being credited to the wrong transfer.</li>
+        <li>To dispute a transfer, contact support with your claim code, the transaction hash, the amount, and the date. See our <a href="legal.html#complaints">complaints process</a> for what to expect.</li>
+      </ul>
+    </section>
+
+    <section id="availability">
+      <h2>9. Service availability</h2>
+      <p>Settley Send depends on third parties we don't control — blockchain networks, RPC providers, banking partners, and Telegram itself. We make a best effort to keep the service available but don't guarantee uninterrupted access, and we're not responsible for delays or failures caused by those third parties.</p>
+    </section>
+
+    <section id="liability">
+      <h2>10. Limitation of liability</h2>
+      <p>Settley Send is provided "as is." To the maximum extent permitted by law, Settley LLC is not liable for indirect, incidental, or consequential damages, including loss of funds sent to the wrong claim code, loss caused by a compromised wallet or Telegram account, or delays caused by third-party providers. Nothing in these terms limits liability that can't be limited under applicable law.</p>
+    </section>
+
+    <section id="termination">
+      <h2>11. Suspension and termination</h2>
+      <p>We may suspend or refuse service to anyone we reasonably believe is violating these terms, applicable law, or our risk and compliance policies. You can stop using Settley Send at any time by simply not using the bot or payment pages.</p>
+    </section>
+
+    <section id="changes">
+      <h2>12. Changes to these terms</h2>
+      <p>We may update these terms as the product or our legal obligations change. Continued use after an update means you accept the revised terms. Material changes will be reflected here with an updated date.</p>
+    </section>
+
+    <section id="governing-law">
+      <h2>13. Governing law</h2>
+      <p>These terms are governed by the laws of the State of Delaware, USA, without regard to conflict-of-law principles, except where local consumer-protection law requires otherwise.</p>
+    </section>
+
+    <section id="contact">
+      <h2>14. Contact</h2>
+      <ul>
+        <li>Email: <a href="mailto:support@settley.co">support@settley.co</a></li>
+        <li>Telegram: <a href="https://t.me/settleysendbot">@settleysendbot</a></li>
+      </ul>
+      <div class="notice">This page is product disclosure copy, not legal advice. Final production text should be reviewed by qualified counsel in each jurisdiction Settley Send operates in before being relied on as a binding contract.</div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell">Settley Send is operated by Settley LLC. · <a href="privacy.html">Privacy Policy</a> · <a href="legal.html">Trust &amp; Safety</a></div>
+  </footer>
+</body>
+</html>
