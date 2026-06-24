@@ -6,6 +6,7 @@ const {
   buildBlog,
   extractFrontmatter,
   parseMarkdown,
+  safeSlugFromFilename,
 } = require('../build-blog');
 
 test('extracts quoted, array, empty, and missing frontmatter values', () => {
@@ -14,6 +15,7 @@ test('extracts quoted, array, empty, and missing frontmatter values', () => {
     { title: 'Safe: title', tags: ['one', 'two'], empty: '' },
   );
   assert.deepEqual(extractFrontmatter('Body only'), {});
+  assert.equal(extractFrontmatter('---\r\ntitle: Windows\r\ntags: [one, two]\r\n---\r\nBody').title, 'Windows');
 });
 
 test('renders common markdown structures correctly', () => {
@@ -77,4 +79,9 @@ test('build fails with a clear error when the content directory is missing', () 
     () => buildBlog({ contentDir: '/definitely/missing/blog-content', outputDir: '/tmp/unused-blog-output' }),
     /Blog content directory does not exist/,
   );
+});
+
+test('rejects filenames that cannot become a safe output slug', () => {
+  assert.equal(safeSlugFromFilename('safe-article.md'), 'safe-article');
+  assert.throws(() => safeSlugFromFilename('../evil<script>.md'), /Unsafe blog slug/);
 });

@@ -9,6 +9,8 @@ const path = require('path');
 const MarkdownIt = require('markdown-it');
 const sanitizeHtml = require('sanitize-html');
 
+// Raw HTML is enabled so sanitize-html can remove dangerous tags and
+// attributes instead of rendering them back as attacker-controlled text.
 const markdown = new MarkdownIt({ html: true, linkify: false, typographer: false });
 
 function escapeHtml(value) {
@@ -31,31 +33,20 @@ function parseMarkdown(md) {
     allowedAttributes: {
       a: ['href', 'title'],
       code: ['class'],
-      th: ['style'],
-      td: ['style'],
     },
     allowedSchemes: ['http', 'https'],
     allowProtocolRelative: false,
     allowedSchemesByTag: { a: ['http', 'https'] },
-    transformTags: {
-      a: (_tagName, attribs) => ({
-        tagName: 'a',
-        attribs: {
-          ...attribs,
-          href: attribs.href && attribs.href.startsWith('/') ? attribs.href : attribs.href,
-        },
-      }),
-    },
   });
 }
 
 // Extract frontmatter
 function extractFrontmatter(md) {
-  const match = md.match(/^---\n([\s\S]*?)\n---/);
+  const match = md.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return {};
   
   const fm = {};
-  match[1].split('\n').forEach(line => {
+  match[1].split(/\r?\n/).forEach(line => {
     const [key, ...valueParts] = line.split(':');
     if (key && valueParts.length) {
       let value = valueParts.join(':').trim();
@@ -470,6 +461,14 @@ function indexTemplate(articles) {
 </html>`;
 }
 
+function safeSlugFromFilename(file) {
+  const slug = path.basename(file, '.md');
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(slug)) {
+    throw new Error(`Unsafe blog slug: ${slug}`);
+  }
+  return slug;
+}
+
 function findMarkdownFiles(dir, category, articles, outputDir) {
   const files = fs.readdirSync(dir);
   files.forEach(file => {
@@ -480,7 +479,7 @@ function findMarkdownFiles(dir, category, articles, outputDir) {
     } else if (file.endsWith('.md')) {
       const md = fs.readFileSync(filePath, 'utf8');
       const fm = extractFrontmatter(md);
-      const slug = path.basename(file, '.md');
+      const slug = safeSlugFromFilename(file);
       const content = parseMarkdown(md);
       
       const article = {
@@ -509,6 +508,12 @@ function buildBlog({
     throw new Error(`Blog content directory does not exist: ${contentDir}`);
   }
 
+  const resolvedOutput = path.resolve(outputDir);
+  const expectedOutput = path.resolve(__dirname, 'public', 'blog');
+  if (resolvedOutput !== expectedOutput) {
+    throw new Error(`Refusing to delete unexpected blog output directory: ${resolvedOutput}`);
+  }
+
   // public/blog is generated output; recreating it prevents stale pages for
   // deleted markdown files from remaining deployable.
   fs.rmSync(outputDir, { recursive: true, force: true });
@@ -529,6 +534,7 @@ module.exports = {
   extractFrontmatter,
   indexTemplate,
   parseMarkdown,
+  safeSlugFromFilename,
 };
 
 if (require.main === module) {
