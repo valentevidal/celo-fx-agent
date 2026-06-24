@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 // Sessions now live in Supabase (no local SQLite), so every session test needs
 // the same SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY gate the claim tests use.
 const SUPABASE_AVAILABLE = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+
+test('financial claims and deposits have no permanent-delete cleanup path', async () => {
+  const state = await import('../src/state');
+  const indexSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+
+  assert.equal('purgeStaleExpiredClaims' in state, false);
+  assert.equal('purgeDustDeposits' in state, false);
+  assert.doesNotMatch(indexSource, /purgeStaleExpiredClaims|purgeDustDeposits|\[cleanup\] purged/);
+});
 
 test('prevents reusing a source transaction hash across different claims', { skip: !SUPABASE_AVAILABLE }, async () => {
   const { setClaim, markClaimFundedFromPending, getClaimBySourceTxHash } = await import('../src/state');

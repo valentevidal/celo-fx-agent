@@ -10,10 +10,16 @@ export interface AdminUserSummary {
   receiverKey?: string;
   firstSeenAt: number;
   lastActivityAt: number;
+  /** Claims that were actually paid for at least once — excludes quotes the
+   * sender abandoned (status 'pending') or that timed out unpaid ('expired'). */
   totalTransfers: number;
+  /** Sum of amountUsd for totalTransfers only — never counts money that didn't move. */
   totalVolumeUsd: number;
   settledTransfers: number;
   pendingTransfers: number;
+  /** Quotes created but never paid for (status 'pending' or 'expired') — tracked
+   * separately so they don't inflate totalTransfers/totalVolumeUsd. */
+  unpaidOrders: number;
   countries: string[];
   payoutMethods: PayoutMethod[];
   statusCounts: Record<ClaimStatus, number>;
@@ -29,6 +35,16 @@ export interface AdminEscrowBalance {
   error?: string;
 }
 
+export interface AdminEscrowRail extends AdminEscrowBalance {
+  /** Open receiver claims + refundable payments on this exact chain+token. */
+  obligationsUsd: number;
+  /** balanceUsd - obligationsUsd, NOT clamped to zero. Negative means this
+   * specific rail can't cover what it owes right now even if other
+   * chains/tokens look fine in aggregate — that's the failure mode a global
+   * total hides. */
+  netUsd: number;
+}
+
 export interface AdminReconciliationData {
   generatedClaimCodes: number;
   missingGeneratedClaimCodes: string[];
@@ -36,15 +52,20 @@ export interface AdminReconciliationData {
   refundablePaymentsUsd: number;
   openObligationsUsd: number;
   escrowBalanceUsd: number;
+  /** Aggregate balance minus obligations across ALL chains/tokens. Can be
+   * negative; do not clamp — a per-rail shortfall must stay visible even
+   * when other rails have a surplus. See `balances` for the per-rail view. */
   unmatchedEscrowUsd: number;
   receiverClaimCodes: string[];
   refundablePaymentCodes: string[];
-  balances: AdminEscrowBalance[];
+  balances: AdminEscrowRail[];
 }
 
 export interface AdminDashboardData {
   generatedAt: number;
   totalClaims: number;
+  /** Claims still 'pending' or already 'expired' — created but never paid for. */
+  unpaidOrders: number;
   stats: {
     totalUsers: number;
     totalSenders: number;
@@ -136,14 +157,24 @@ function resolveReceiver(claim: Claim): { key: string; label: string; method: Pa
   };
 }
 
+/** A claim only represents real money once it leaves 'pending'. 'expired'
+ * means it timed out without ever being paid — also not real money. */
+function wasEverFunded(claim: Claim): boolean {
+  return claim.status !== 'pending' && claim.status !== 'expired';
+}
+
 function applyClaim(summary: AdminUserSummary, claim: Claim): void {
   summary.firstSeenAt = Math.min(summary.firstSeenAt, claim.createdAt);
   summary.lastActivityAt = Math.max(summary.lastActivityAt, claim.createdAt);
-  summary.totalTransfers += 1;
-  summary.totalVolumeUsd += claim.amountUsd;
   summary.statusCounts[claim.status] += 1;
+  if (wasEverFunded(claim)) {
+    summary.totalTransfers += 1;
+    summary.totalVolumeUsd += claim.amountUsd;
+  } else {
+    summary.unpaidOrders += 1;
+  }
   if (claim.status === 'settled') summary.settledTransfers += 1;
-  if (claim.status === 'pending' || claim.status === 'funded' || claim.status === 'paying' || claim.status === 'claimed') {
+  if (claim.status === 'funded' || claim.status === 'paying' || claim.status === 'claimed') {
     summary.pendingTransfers += 1;
   }
   pushUnique(summary.countries, claim.country);
@@ -178,6 +209,26 @@ export function buildAdminReconciliation(
     .reduce((sum, balance) => sum + balance.balanceUsd, 0);
   const openObligationsUsd = openReceiverClaimsUsd + refundablePaymentsUsd;
 
+  // Obligations belong to one specific chain+token — a $50 surplus on Celo
+  // does nothing for a claim that needs USDC on Base. Bucket by rail so a
+  // shortfall on any single rail stays visible instead of being averaged
+  // away by the aggregate.
+  const railKey = (chain: string, token: string) => `${chain.toLowerCase()}:${token.toLowerCase()}`;
+  const obligationsByRail = new Map<string, number>();
+  for (const claim of [...receiverClaims, ...refundablePayments]) {
+    const key = railKey(claim.sourceChain, claim.sourceToken);
+    obligationsByRail.set(key, (obligationsByRail.get(key) || 0) + claim.amountUsd);
+  }
+  const railBalances: AdminEscrowRail[] = balances.map((balance) => {
+    const obligationsUsd = obligationsByRail.get(railKey(balance.chainId, balance.token)) || 0;
+    const availableUsd = balance.status === 'ok' ? balance.balanceUsd : 0;
+    return {
+      ...balance,
+      obligationsUsd: Number(obligationsUsd.toFixed(2)),
+      netUsd: Number((availableUsd - obligationsUsd).toFixed(2)),
+    };
+  });
+
   return {
     generatedClaimCodes: receiverClaims.length,
     missingGeneratedClaimCodes,
@@ -185,10 +236,10 @@ export function buildAdminReconciliation(
     refundablePaymentsUsd: Number(refundablePaymentsUsd.toFixed(2)),
     openObligationsUsd: Number(openObligationsUsd.toFixed(2)),
     escrowBalanceUsd: Number(escrowBalanceUsd.toFixed(2)),
-    unmatchedEscrowUsd: Number(Math.max(0, escrowBalanceUsd - openObligationsUsd).toFixed(2)),
+    unmatchedEscrowUsd: Number((escrowBalanceUsd - openObligationsUsd).toFixed(2)),
     receiverClaimCodes: receiverClaims.map((claim) => claim.code).sort(),
     refundablePaymentCodes: refundablePayments.map((claim) => claim.code).sort(),
-    balances,
+    balances: railBalances,
   };
 }
 
@@ -212,6 +263,7 @@ export function buildAdminDashboard(
       totalVolumeUsd: 0,
       settledTransfers: 0,
       pendingTransfers: 0,
+      unpaidOrders: 0,
       countries: [],
       payoutMethods: [],
       statusCounts: blankStatusCounts(),
@@ -235,6 +287,7 @@ export function buildAdminDashboard(
       totalVolumeUsd: 0,
       settledTransfers: 0,
       pendingTransfers: 0,
+      unpaidOrders: 0,
       countries: [],
       payoutMethods: [],
       statusCounts: blankStatusCounts(),
@@ -263,10 +316,12 @@ export function buildAdminDashboard(
   const totalReceivers = userList.filter((user) => user.role === 'receiver' || user.role === 'both').length;
   const activeUsers7d = userList.filter((user) => user.lastActivityAt >= sevenDaysAgo).length;
   const newUsersToday = userList.filter((user) => user.firstSeenAt >= todayStart).length;
+  const unpaidOrders = claims.filter((claim) => !wasEverFunded(claim)).length;
 
   return {
     generatedAt: now,
     totalClaims: claims.length,
+    unpaidOrders,
     stats: {
       totalUsers: userList.length,
       totalSenders,

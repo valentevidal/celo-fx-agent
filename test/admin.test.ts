@@ -79,6 +79,7 @@ test('buildAdminDashboard aggregates sender and receiver profiles', () => {
   ], now);
 
   assert.equal(dashboard.totalClaims, 4);
+  assert.equal(dashboard.unpaidOrders, 1); // claim B: pending, never paid
   assert.equal(dashboard.stats.totalSenders, 3);
   assert.equal(dashboard.stats.totalReceivers, 2);
   assert.equal(dashboard.stats.totalUsers, 5);
@@ -87,8 +88,10 @@ test('buildAdminDashboard aggregates sender and receiver profiles', () => {
 
   const senderTemisan = dashboard.users.find((user) => user.id === 'sender:1001');
   assert.ok(senderTemisan);
-  assert.equal(senderTemisan?.totalTransfers, 2);
-  assert.equal(senderTemisan?.totalVolumeUsd, 250);
+  // Claim B was never paid for — it must not inflate transfers/volume.
+  assert.equal(senderTemisan?.totalTransfers, 1);
+  assert.equal(senderTemisan?.totalVolumeUsd, 200);
+  assert.equal(senderTemisan?.unpaidOrders, 1);
   assert.equal(senderTemisan?.settledTransfers, 1);
   assert.equal(senderTemisan?.statusCounts.pending, 1);
 
@@ -97,6 +100,20 @@ test('buildAdminDashboard aggregates sender and receiver profiles', () => {
   assert.equal(walletReceiver?.totalTransfers, 2);
   assert.equal(walletReceiver?.totalVolumeUsd, 200);
   assert.equal(walletReceiver?.countries.includes('Kenya'), true);
+});
+
+test('unpaid orders (pending or expired) never inflate transfer/volume metrics', () => {
+  const dashboard = buildAdminDashboard([
+    claim({ id: 'E1', code: 'E1', senderChatId: 2001, amountUsd: 1000, status: 'pending' }),
+    claim({ id: 'E2', code: 'E2', senderChatId: 2001, amountUsd: 1000, status: 'expired' }),
+    claim({ id: 'E3', code: 'E3', senderChatId: 2001, amountUsd: 25, status: 'funded' }),
+  ]);
+
+  assert.equal(dashboard.unpaidOrders, 2);
+  const sender = dashboard.users.find((user) => user.id === 'sender:2001');
+  assert.equal(sender?.totalTransfers, 1);
+  assert.equal(sender?.totalVolumeUsd, 25);
+  assert.equal(sender?.unpaidOrders, 2);
 });
 
 test('buildAdminReconciliation separates claim-backed escrow from unmatched balance', () => {
@@ -147,4 +164,32 @@ test('buildAdminReconciliation separates claim-backed escrow from unmatched bala
   assert.equal(reconciliation.unmatchedEscrowUsd, 1);
   assert.deepEqual(reconciliation.receiverClaimCodes, ['STL-A']);
   assert.deepEqual(reconciliation.missingGeneratedClaimCodes, ['STL-MISSING']);
+});
+
+test('a shortfall on one rail stays visible even when another rail has a surplus', () => {
+  // This is the exact shape of the 2026-06-24 incident: Base USDC owed $25
+  // against a $16 balance, while Celo USDC sat on an unrelated surplus.
+  // An aggregate-only number would have shown a comfortable total and
+  // hidden the fact that Base specifically couldn't pay out.
+  const reconciliation = buildAdminReconciliation([
+    claim({
+      id: 'STL-BASE', code: 'STL-BASE', amountUsd: 25,
+      sourceChain: 'base', sourceToken: 'USDC', status: 'funded',
+    }),
+  ], [
+    { chainId: 'base', chainName: 'Base', token: 'USDC', balanceUsd: 16, balanceUnits: '16000000', status: 'ok' },
+    { chainId: 'celo', chainName: 'Celo', token: 'USDC', balanceUsd: 100, balanceUnits: '100000000', status: 'ok' },
+  ]);
+
+  // Aggregate must reveal the deficit, not clamp it to zero.
+  assert.equal(reconciliation.escrowBalanceUsd, 116);
+  assert.equal(reconciliation.openObligationsUsd, 25);
+  assert.equal(reconciliation.unmatchedEscrowUsd, 91);
+
+  const baseRail = reconciliation.balances.find((b) => b.chainId === 'base' && b.token === 'USDC');
+  const celoRail = reconciliation.balances.find((b) => b.chainId === 'celo' && b.token === 'USDC');
+  assert.equal(baseRail?.obligationsUsd, 25);
+  assert.equal(baseRail?.netUsd, -9); // short by $9 — this is the number that matters
+  assert.equal(celoRail?.obligationsUsd, 0);
+  assert.equal(celoRail?.netUsd, 100);
 });

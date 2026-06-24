@@ -48,6 +48,20 @@ export function getConfiguredEvmEscrowWallet(value = process.env.EVM_ESCROW_WALL
 
 const EVM_ESCROW = getConfiguredEvmEscrowWallet();
 
+// Wallets the operator deliberately tops escrow up from (e.g. to cover a
+// shortfall before a payout). Reconciliation must never treat these as
+// orphaned customer payments and refund them back out.
+export function isTreasuryTopupWallet(
+  address: string,
+  value = process.env.TREASURY_TOPUP_WALLETS,
+): boolean {
+  const allowlist = (value || '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return allowlist.includes(address.toLowerCase());
+}
+
 function makeEvmChain(
   id: ChainId,
   name: string,

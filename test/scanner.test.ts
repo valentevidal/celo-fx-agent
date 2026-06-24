@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseUnits } from 'viem';
 import { getEvmChain } from '../src/chains';
-import { matchPayment, scanEvmChain, type DepositCandidate } from '../src/scanner';
+import {
+  classifyTreasuryTopupDeposit,
+  matchPayment,
+  scanEvmChain,
+  TREASURY_TOPUP_MATCH_CODE,
+  type DepositCandidate,
+} from '../src/scanner';
 
 // Helpers
 function cand(
@@ -23,6 +29,22 @@ function cand(
 
 const WALLET_A = '0x1111111111111111111111111111111111111111';
 const WALLET_B = '0x2222222222222222222222222222222222222222';
+
+test('classifies allowlisted treasury deposits with the reserved non-claim marker', () => {
+  assert.equal(
+    classifyTreasuryTopupDeposit(
+      { from_address: WALLET_A },
+      WALLET_A,
+    ),
+    TREASURY_TOPUP_MATCH_CODE,
+  );
+});
+
+test('never classifies customer deposits or an empty treasury allowlist as top-ups', () => {
+  assert.equal(classifyTreasuryTopupDeposit({ from_address: WALLET_B }, WALLET_A), undefined);
+  assert.equal(classifyTreasuryTopupDeposit({ from_address: WALLET_A }, ''), undefined);
+  assert.equal(classifyTreasuryTopupDeposit({ from_address: WALLET_A }, undefined), undefined);
+});
 
 test('shared-wallet scanner fails closed before RPC access when escrow is not configured', async () => {
   const chain = getEvmChain('base')!;

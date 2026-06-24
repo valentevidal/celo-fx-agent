@@ -341,6 +341,7 @@ setInterval(async () => {
     console.error('Reconciliation cron error:', error);
   }
 }, 60000); // Check every 60 seconds
+
 // ---------------------------------------------------------------------------
 // HTTP server (Fly.io webhook + API) — see src/server.ts
 // ---------------------------------------------------------------------------
