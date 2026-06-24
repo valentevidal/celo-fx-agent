@@ -94,7 +94,7 @@ export async function handlePublicRoute(
         return true;
       }
 
-      const selection = resolvePaymentAddressSelection({
+      const selection = await resolvePaymentAddressSelection({
         claim,
         factoryAddress,
         requestedChain,

@@ -1,4 +1,4 @@
-import { createPublicClient, http, type Address, type PublicClient } from 'viem';
+import { createPublicClient, http, isAddress, type Address, type PublicClient } from 'viem';
 
 export type ChainId = 'celo' | 'arbitrum' | 'base' | 'solana';
 
@@ -13,7 +13,7 @@ export interface EvmChainConfig {
   name: string;
   chainId: number;
   rpc: string;
-  escrowWallet: Address;
+  escrowWallet?: Address;
   tokens: TokenConfig[];
   client: PublicClient;
 }
@@ -41,7 +41,12 @@ const ARBITRUM_RPC = process.env.ARBITRUM_RPC || 'https://arb1.arbitrum.io/rpc';
 const BASE_RPC = process.env.BASE_RPC || 'https://mainnet.base.org';
 
 // EVM escrow wallet controlled by ESCROW_PRIVATE_KEY / EVM_PRIVATE_KEY.
-const EVM_ESCROW = (process.env.EVM_ESCROW_WALLET || '0x39E0248AfCE7021396CA604f18f3B47Affa25c06').toLowerCase() as Address;
+export function getConfiguredEvmEscrowWallet(value = process.env.EVM_ESCROW_WALLET): Address | undefined {
+  const normalized = (value || '').trim();
+  return isAddress(normalized) ? normalized.toLowerCase() as Address : undefined;
+}
+
+const EVM_ESCROW = getConfiguredEvmEscrowWallet();
 
 function makeEvmChain(
   id: ChainId,
@@ -104,6 +109,13 @@ export function getChain(id: ChainId): ChainConfig | undefined {
 
 export function getEvmChain(id: ChainId): EvmChainConfig | undefined {
   return EVM_CHAINS.find((c) => c.id === id);
+}
+
+export function requireEvmEscrowWallet(id: ChainId): Address {
+  const chain = getEvmChain(id);
+  if (!chain) throw new Error(`Unsupported EVM chain: ${id}`);
+  if (!chain.escrowWallet) throw new Error(`EVM_ESCROW_WALLET is not configured for ${id}`);
+  return chain.escrowWallet;
 }
 
 /** ERC-20 Transfer event ABI for log scanning. */

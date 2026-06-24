@@ -1,7 +1,5 @@
-import { getCreate2Address, stringToHex, type Address } from 'viem';
-import { type ChainId } from './chains';
-
-export const DEPOSIT_VAULT_INIT_CODE_HASH = '0x77fef88dd707b0bd9b11b8a8ee42d14d81bbec857ea74b04e3d60212bdb337b7' as const;
+import { getAddress, stringToHex, type Address } from 'viem';
+import { getEvmChain, type ChainId } from './chains';
 
 export const DEPOSIT_FACTORY_ABI = [
   {
@@ -49,17 +47,25 @@ export function depositSalt(paymentReference: string): `0x${string}` {
   return stringToHex(paymentReference.trim().toUpperCase(), { size: 32 });
 }
 
-export function computeDepositAddress(opts: {
+export async function readDepositAddress(opts: {
+  chainId: ChainId;
   factory: Address;
   paymentReference: string;
-  token?: Address;
-  settlementWallet?: Address;
-}): Address {
-  return getCreate2Address({
-    from: opts.factory,
-    salt: depositSalt(opts.paymentReference),
-    bytecodeHash: DEPOSIT_VAULT_INIT_CODE_HASH,
+  client?: {
+    readContract: (request: unknown) => Promise<unknown>;
+  };
+}): Promise<Address> {
+  const chain = getEvmChain(opts.chainId);
+  const client = opts.client ?? chain?.client;
+  if (!client) throw new Error(`Unsupported deposit-address chain: ${opts.chainId}`);
+
+  const address = await client.readContract({
+    address: getAddress(opts.factory),
+    abi: DEPOSIT_FACTORY_ABI,
+    functionName: 'computeDepositAddress',
+    args: [depositSalt(opts.paymentReference)],
   });
+  return getAddress(String(address));
 }
 
 export function getDepositFactoryAddress(chain: ChainId): Address | undefined {

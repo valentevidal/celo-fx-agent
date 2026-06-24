@@ -1,6 +1,6 @@
 import { type Address } from 'viem';
 import { type ChainId } from './chains';
-import { computeDepositAddress, getDepositFactoryAddress } from './deposit-address';
+import { getDepositFactoryAddress, readDepositAddress } from './deposit-address';
 import { sweepDepositAddress, type DepositSweepResult } from './deposit-sweep';
 import { scanDepositAddressForAmount, scanForAmount, type MatchResult } from './scanner';
 import { isDeterministicPaymentAsset } from './settlement-asset';
@@ -17,6 +17,7 @@ export interface PaymentScanResult {
 
 export interface PaymentScanDeps {
   getFactoryAddress?: typeof getDepositFactoryAddress;
+  readDepositAddress?: typeof readDepositAddress;
   scanDepositAddressForAmount?: typeof scanDepositAddressForAmount;
   scanForAmount?: typeof scanForAmount;
   sweepDepositAddress?: typeof sweepDepositAddress;
@@ -45,6 +46,7 @@ export async function scanForPaymentClaim(
   opts: PaymentScanOptions = {},
 ): Promise<PaymentScanResult> {
   const getFactory = opts.getFactoryAddress ?? getDepositFactoryAddress;
+  const readAddress = opts.readDepositAddress ?? readDepositAddress;
   const scanDepositAddress = opts.scanDepositAddressForAmount ?? scanDepositAddressForAmount;
   const scanSharedWallet = opts.scanForAmount ?? scanForAmount;
   const sweepDeposit = opts.sweepDepositAddress ?? sweepDepositAddress;
@@ -54,7 +56,8 @@ export async function scanForPaymentClaim(
     : undefined;
 
   if (factoryAddress) {
-    const depositAddress = computeDepositAddress({
+    const depositAddress = await readAddress({
+      chainId: claim.sourceChain,
       factory: factoryAddress,
       paymentReference: claim.code,
     });
