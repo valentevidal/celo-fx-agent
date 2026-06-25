@@ -269,6 +269,10 @@ test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
   const adminHtml = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
   const recovery = readFileSync(new URL('../src/recovery.ts', import.meta.url), 'utf8');
 
+  assert.match(adminRoutes, /importDepositTx/);
+  assert.match(adminRoutes, /\/api\/admin\/deposits\/import-tx/);
+  assert.match(adminHtml, /id="importDepositTx"/);
+  assert.match(adminHtml, /\/api\/admin\/deposits\/import-tx/);
   assert.match(recovery, /findUnmatchedDeposit\(txHash: string, logIndex: number \| null\)/);
   assert.match(adminRoutes, /logIndex is required/);
   assert.match(adminRoutes, /findUnmatchedDeposit\(body\.txHash, body\.logIndex \?\? null\)/);
