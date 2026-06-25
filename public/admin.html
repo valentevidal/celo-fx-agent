@@ -1821,8 +1821,8 @@
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
                 <td>
-                  <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
-                  <button class="row-action" data-issue-claim="${esc(d.tx_hash)}">Issue code</button>
+                  <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
+                  <button class="row-action" data-issue-claim='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index }))}'>Create claim</button>
                 </td>
               </tr>
             `).join('')}
@@ -1837,40 +1837,40 @@
           openRefundModal(data);
         });
       });
-      // Wire "Issue code" buttons on deposits
+      // Wire claim-creation buttons on deposits
       el.depositsBody.querySelectorAll('[data-issue-claim]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          issueClaimForDeposit(btn.getAttribute('data-issue-claim'), btn);
+          issueClaimForDeposit(JSON.parse(btn.getAttribute('data-issue-claim')), btn);
         });
       });
     }
 
-    async function issueClaimForDeposit(txHash, btn) {
-      if (!confirm('Create a new claim code for this deposit\'s full amount? The deposit will be marked as matched.')) return;
+    async function issueClaimForDeposit(depositRef, btn) {
+      if (!confirm('Create an operator-issued claim for this exact deposit? Only do this after support has verified the sender, amount, transaction hash, and intended recipient.')) return;
       btn.disabled = true;
-      btn.textContent = 'Issuing…';
+      btn.textContent = 'Creating…';
       try {
         const apiBase = state.apiBase || getApiBase();
         const res = await fetch(`${apiBase}/api/admin/deposits/issue-claim`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: state.authHeader },
-          body: JSON.stringify({ txHash }),
+          body: JSON.stringify(depositRef),
         });
         const result = await res.json();
         if (res.ok && result.issued) {
-          showToast(`Code ${result.code} created. Copy it and send it to the recipient.`, 6000);
-          prompt('Claim code created — copy it below:', result.code);
+          showToast(`Operator-issued claim ${result.code} created. Copy it only after support verification.`, 6000);
+          prompt('Operator-issued claim code — copy after support verification:', result.code);
           loadDeposits();
         } else {
-          showToast('Issue code failed: ' + (result.error || 'Unknown error'));
+          showToast('Create claim failed: ' + (result.error || 'Unknown error'));
           btn.disabled = false;
-          btn.textContent = 'Issue code';
+          btn.textContent = 'Create claim';
         }
       } catch (err) {
-        showToast('Issue code request failed.');
+        showToast('Create claim request failed.');
         btn.disabled = false;
-        btn.textContent = 'Issue code';
+        btn.textContent = 'Create claim';
       }
     }
 
@@ -1902,7 +1902,7 @@
         var isDeposit = !pendingRefund.code;
         var endpoint = isDeposit ? '/api/admin/refund-deposit' : '/api/admin/refund';
         var payload = isDeposit
-          ? { txHash: pendingRefund.txHash }
+          ? { txHash: pendingRefund.txHash, logIndex: pendingRefund.logIndex }
           : { code: pendingRefund.code, recipientAddress: pendingRefund.recipient || pendingRefund.from };
         const res = await fetch(apiBase + endpoint, {
           method: 'POST',

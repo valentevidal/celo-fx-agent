@@ -30,7 +30,7 @@ export function registerOnboardingHandlers(bot: Telegraf, deps: OnboardingDeps):
       const code = payload.slice('claim_'.length).toUpperCase();
       ctx.reply(
         "👋 Welcome to Settley Send!\n\n" +
-        "Someone sent you money. You choose where it lands: bank, airtime, card, or wallet.\n\n" +
+        "Someone sent you money. You choose where it lands: bank where supported, or wallet.\n\n" +
         "Tap below to check the claim and choose your payout.",
         Markup.inlineKeyboard([
           [Markup.button.callback('Claim my money', `claim_btn_${code}`)],
@@ -74,7 +74,7 @@ export function registerOnboardingHandlers(bot: Telegraf, deps: OnboardingDeps):
 
   bot.command('help', (ctx) => {
     ctx.reply(
-      "I can help you send money to a person, then let them choose bank, airtime, card, or wallet.\n\n" +
+      "I can help you send money to a person, then let them choose bank where supported, or wallet.\n\n" +
       "To send: tap Send money, add your name, then tell me the amount and country.\n" +
       "To claim: tap Claim money and paste your claim code.\n" +
       "To delete any stored identity-check data: /forgetme",

@@ -71,7 +71,7 @@ export function buildClaimEmail(payload: {
       `${senderLine} ${amountLine} through Settley Send.\n\n` +
       `Your claim code: ${payload.claimCode}\n\n` +
       `Open Telegram to collect:\n${claimUrl}\n\n` +
-      `You pick where it lands — bank account, airtime, card, or crypto wallet. No fees to claim.`,
+      `You pick where it lands — bank account where supported, or crypto wallet. No fees to claim.`,
     html: `<!doctype html>
 <html>
   <body style="margin:0;background:#f0fdf4;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
@@ -88,7 +88,7 @@ export function buildClaimEmail(payload: {
               <td style="padding:32px 28px 16px;">
                 <p style="margin:0 0 10px;color:#0f6b4b;font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;">You have money waiting</p>
                 <h1 style="margin:0 0 14px;font-size:28px;line-height:1.2;color:#111111;font-weight:800;">${safeSender} sent you ${amountLine}</h1>
-                <p style="margin:0;color:#6b7280;font-size:15px;line-height:1.6;">Use your claim code to collect the funds in Telegram. You choose how it's paid out — bank account, airtime, card, or crypto wallet.</p>
+                <p style="margin:0;color:#6b7280;font-size:15px;line-height:1.6;">Use your claim code to collect the funds in Telegram. You choose how it's paid out — bank account where supported, or crypto wallet.</p>
               </td>
             </tr>
             <tr>
@@ -104,7 +104,7 @@ export function buildClaimEmail(payload: {
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #f0f0f0;border-bottom:1px solid #f0f0f0;font-size:14px;">
                   <tr><td style="padding:11px 0;color:#6b7280;">Amount</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">$${payload.amountUsd} USD</td></tr>
                   ${localHtml}
-                  <tr><td style="padding:11px 0;color:#6b7280;">Payout options</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">Bank · Airtime · Card · Crypto</td></tr>
+                  <tr><td style="padding:11px 0;color:#6b7280;">Payout options</td><td align="right" style="padding:11px 0;color:#111111;font-weight:700;">Bank · Crypto wallet</td></tr>
                   <tr><td style="padding:11px 0;color:#6b7280;">Claim fees</td><td align="right" style="padding:11px 0;color:#0f6b4b;font-weight:700;">None</td></tr>
                 </table>
               </td>

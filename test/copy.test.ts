@@ -240,6 +240,42 @@ test('payment page is strict for the current invoice but data-driven for future 
   assert.match(source, /status:\s*'active'/);
 });
 
+test('customer-facing copy only advertises payout methods that can complete today', () => {
+  const files = [
+    '../README.md',
+    '../public/index.html',
+    '../src/bot/onboarding.ts',
+    '../src/bot/payment-flow.ts',
+    '../src/email.ts',
+  ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const combined = files.join('\n');
+
+  const unavailableLiveClaims = [
+    /bank,\s*airtime,\s*card/i,
+    /Bank\s*·\s*Airtime\s*·\s*Card/i,
+    /Airtime\s*&amp;\s*data/i,
+    /<h3>Virtual card<\/h3>/i,
+    /mobile-money payout coverage/i,
+    /where it lands:\s*bank,\s*airtime,\s*card/i,
+  ];
+
+  for (const pattern of unavailableLiveClaims) {
+    assert.doesNotMatch(combined, pattern);
+  }
+});
+
+test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
+  const adminRoutes = readFileSync(new URL('../src/http/admin-routes.ts', import.meta.url), 'utf8');
+  const adminHtml = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
+  const recovery = readFileSync(new URL('../src/recovery.ts', import.meta.url), 'utf8');
+
+  assert.match(recovery, /findUnmatchedDeposit\(txHash: string, logIndex: number \| null\)/);
+  assert.match(adminRoutes, /logIndex is required/);
+  assert.match(adminRoutes, /findUnmatchedDeposit\(body\.txHash, body\.logIndex \?\? null\)/);
+  assert.match(adminHtml, /logIndex: d\.log_index/);
+  assert.match(adminHtml, /JSON\.stringify\(depositRef\)/);
+});
+
 test('README documents happy and unhappy paths for user activities', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 

@@ -253,10 +253,14 @@ export async function handleAdminRoute(
       sendJson(res, 400, { error: 'txHash is required' });
       return true;
     }
+    if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
+      sendJson(res, 400, { error: 'logIndex is required' });
+      return true;
+    }
 
-    const depositRow = await findUnmatchedDeposit(body.txHash);
+    const depositRow = await findUnmatchedDeposit(body.txHash, body.logIndex ?? null);
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash' });
+      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash and log index' });
       return true;
     }
 
@@ -273,7 +277,7 @@ export async function handleAdminRoute(
   // ── /api/admin/deposits/issue-claim ──
   if (req.method === 'POST' && path === '/api/admin/deposits/issue-claim') {
     if (!requireAdmin(req, res)) return true;
-    let body: { txHash?: string };
+    let body: { txHash?: string; logIndex?: number | null };
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch {
@@ -284,10 +288,14 @@ export async function handleAdminRoute(
       sendJson(res, 400, { error: 'txHash is required' });
       return true;
     }
+    if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
+      sendJson(res, 400, { error: 'logIndex is required' });
+      return true;
+    }
 
-    const depositRow = await findUnmatchedDeposit(body.txHash);
+    const depositRow = await findUnmatchedDeposit(body.txHash, body.logIndex ?? null);
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash' });
+      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash and log index' });
       return true;
     }
 

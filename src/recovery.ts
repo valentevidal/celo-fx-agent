@@ -23,14 +23,18 @@ export interface RawDepositRow {
   log_index: number | null;
 }
 
-export async function findUnmatchedDeposit(txHash: string): Promise<RawDepositRow | undefined> {
-  const { data, error } = await supabase()
+export async function findUnmatchedDeposit(txHash: string, logIndex: number | null): Promise<RawDepositRow | undefined> {
+  const query = supabase()
     .from('deposits')
     .select('*')
     .eq('tx_hash', txHash)
-    .is('matched_claim_code', null)
-    .limit(1)
-    .maybeSingle();
+    .is('matched_claim_code', null);
+  if (logIndex === null) {
+    query.is('log_index', null);
+  } else {
+    query.eq('log_index', logIndex);
+  }
+  const { data, error } = await query.maybeSingle();
   if (error || !data) return undefined;
   return data as RawDepositRow;
 }
