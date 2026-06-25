@@ -28,6 +28,8 @@ const PAYMENT_PATHS = [
 
 const REQUIRED_CHECKS = ['review', 'Verify deployability'];
 const HERMES_MARKER = /<!--\s*hermes-review\s+(\{[^]*?\})\s*-->/g;
+const AUTOFIX_MARKER = /<!--\s*steward-autofix\s+(\{[^]*?\})\s*-->/g;
+const MAX_AUTO_FIX_ATTEMPTS = 3;
 
 function touchesPaymentCritical(files) {
   return files.some(({ filename = '' }) =>
@@ -76,11 +78,38 @@ function requiredChecksGreen(checkRuns) {
   );
 }
 
+function parseAutoFixMarkers(comments) {
+  const markers = [];
+  for (const comment of comments) {
+    if (comment?.user?.login !== 'github-actions[bot]') continue;
+    const body = comment?.body || '';
+    for (const match of body.matchAll(AUTOFIX_MARKER)) {
+      try {
+        markers.push(JSON.parse(match[1]));
+      } catch {
+        // Ignore malformed markers. They never count as an attempt.
+      }
+    }
+  }
+  return markers;
+}
+
+function countAutoFixAttempts(comments) {
+  return parseAutoFixMarkers(comments).length;
+}
+
+function hasAutoFixed(comments, headSha) {
+  return parseAutoFixMarkers(comments).some((marker) => marker.sha === headSha);
+}
+
 module.exports = {
   PAYMENT_PATHS,
   REQUIRED_CHECKS,
+  MAX_AUTO_FIX_ATTEMPTS,
   touchesPaymentCritical,
   hasOwnerConfirmation,
   findHermesVerdict,
   requiredChecksGreen,
+  countAutoFixAttempts,
+  hasAutoFixed,
 };
