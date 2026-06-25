@@ -87,11 +87,16 @@ export interface SwitchCoverageEntry {
 let coverageCache: { entries: SwitchCoverageEntry[]; fetchedAt: number } | undefined;
 const COVERAGE_CACHE_TTL_MS = 60 * 60 * 1000; // coverage changes rarely — avoid hitting Switch on every payout.
 
-function normalizeCoverageEntry(raw: unknown): SwitchCoverageEntry | undefined {
+function normalizeCoverageEntries(raw: unknown): SwitchCoverageEntry[] {
   const entry = raw as Record<string, unknown> | null | undefined;
   const country = typeof entry?.country === 'string' ? entry.country.trim().toUpperCase() : undefined;
-  const currency = typeof entry?.currency === 'string' ? entry.currency.trim().toUpperCase() : undefined;
-  if (!country || !currency) return undefined;
+  const currencyRaw = entry?.currency;
+  const currencies = Array.isArray(currencyRaw)
+    ? currencyRaw.map((value) => String(value).trim().toUpperCase()).filter(Boolean)
+    : typeof currencyRaw === 'string'
+      ? [currencyRaw.trim().toUpperCase()].filter(Boolean)
+      : [];
+  if (!country || currencies.length === 0) return [];
 
   const channelRaw = entry?.channel ?? entry?.channels;
   const channel = Array.isArray(channelRaw)
@@ -100,7 +105,7 @@ function normalizeCoverageEntry(raw: unknown): SwitchCoverageEntry | undefined {
       ? [channelRaw.toUpperCase()]
       : [];
 
-  return { country, currency, channel, onramp: Boolean(entry?.onramp) };
+  return currencies.map((currency) => ({ country, currency, channel, onramp: Boolean(entry?.onramp) }));
 }
 
 /**
@@ -116,8 +121,7 @@ export async function fetchSwitchCoverage(direction: 'offramp' | 'onramp' = 'off
   try {
     const payload = await switchFetch<{ data?: unknown[] }>(`/coverage?direction=${direction}`, { method: 'GET' });
     const entries = (payload.data || [])
-      .map(normalizeCoverageEntry)
-      .filter((entry): entry is SwitchCoverageEntry => Boolean(entry));
+      .flatMap(normalizeCoverageEntries);
     coverageCache = { entries, fetchedAt: now };
     return entries;
   } catch (error) {

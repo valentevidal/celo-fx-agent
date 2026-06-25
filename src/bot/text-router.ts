@@ -623,7 +623,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         if (!bankPayoutAvailable) {
           ctx.reply(
             `Bank payout isn't available for ${claim.currency} right now.\n\nPlease choose another payout method.`,
-            payoutMethodKeyboard()
+            payoutMethodKeyboard(claim.currency)
           );
           return;
         }
@@ -766,9 +766,12 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
               },
             });
           }
+          s.stage = s.pendingClaimCode ? 'awaiting_recipient_claim' : 'idle';
+          s.payoutMethod = undefined;
+          await saveSession(ctx.chat!.id, s);
           ctx.reply(
             `The wallet payout didn't go through. Your money is safe — try again, or pick a different way to receive.`,
-            payoutMethodKeyboard()
+            payoutMethodKeyboard(claim.currency)
           );
           return;
         }
@@ -778,12 +781,12 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         ctx.reply(
           `${method === 'airtime' ? 'Airtime' : 'Virtual card'} payouts are not configured in this deployment yet.\n\n` +
             `Please choose bank (NGN) or crypto wallet for a live payout.`,
-          payoutMethodKeyboard()
+          payoutMethodKeyboard(claim.currency)
         );
         return;
       }
 
-      ctx.reply('Unsupported payout method. Please choose a payout option again.', payoutMethodKeyboard());
+      ctx.reply('Unsupported payout method. Please choose a payout option again.', payoutMethodKeyboard(claim.currency));
       return;
     }
 
