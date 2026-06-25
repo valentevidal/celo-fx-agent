@@ -102,7 +102,7 @@ export async function processClaim(ctx: any, code: string): Promise<void> {
     `🎉 **${fmt(estimatedLocal)} ${claim.currency}** is waiting for you.\n\n` +
       senderLine +
       `How would you like to receive it?`,
-    payoutMethodKeyboard(claim.currency)
+    await payoutMethodKeyboard(claim.currency)
   );
 }
 
