@@ -7,7 +7,7 @@ import {
   cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
   senderNameReply, transferDetailsReply,
 } from '../llm';
-import { lookupBankAccount, supportsPayoutChannel, type ParsedBankDetails } from '../switch';
+import { lookupBankAccount, type ParsedBankDetails } from '../switch';
 import {
   parseWalletTransferPlan, executeWalletPayout, executeWalletPayoutPlan,
 } from '../payout';
@@ -42,6 +42,7 @@ export interface TextRouterDeps {
 export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
   const { processClaim, processQuote } = deps;
   const MAX_USD = Number(process.env.MAX_USD || '2000');
+  const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
 
   function extractUploadFile(ctx: any): ComplianceUploadFile | undefined {
     const document = ctx.message?.document;
@@ -618,11 +619,9 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       if (!isValid) return;
 
       if (method === 'bank') {
-        const bankPayoutAvailable = Boolean(process.env.SWITCH_SERVICE_KEY)
-          && await supportsPayoutChannel(claim.currency, 'BANK').catch(() => false);
-        if (!bankPayoutAvailable) {
+        if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== SWITCH_PAYOUT_CURRENCY) {
           ctx.reply(
-            `Bank payout isn't available for ${claim.currency} right now.\n\nPlease choose another payout method.`,
+            `Bank payout is currently available only for ${SWITCH_PAYOUT_CURRENCY}.\n\nPlease choose another payout method.`,
             payoutMethodKeyboard(claim.currency)
           );
           return;
@@ -635,7 +634,6 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           const lookup = await lookupBankAccount(
             (parsedDetails as ParsedBankDetails).bank,
             (parsedDetails as ParsedBankDetails).accountNumber,
-            claim.currency,
           );
           resolvedName = lookup?.name;
         } catch {
