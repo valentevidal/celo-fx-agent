@@ -11,6 +11,7 @@ import {
   refundClaimToPayer, refundDepositToSender, findUnmatchedDeposit,
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
+import { importDepositTx } from '../deposit-import';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
@@ -236,6 +237,37 @@ export async function handleAdminRoute(
     if (!requireAdmin(req, res)) return true;
     const deposits = await getUnmatchedDeposits(100);
     sendJson(res, 200, { deposits });
+    return true;
+  }
+
+  // ── /api/admin/deposits/import-tx ──
+  if (req.method === 'POST' && path === '/api/admin/deposits/import-tx') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { txHash?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.txHash) {
+      sendJson(res, 400, { error: 'txHash is required' });
+      return true;
+    }
+
+    try {
+      const result = await importDepositTx(body.txHash);
+      if (result.status === 'not_imported') {
+        sendJson(res, 404, result);
+      } else if (result.status === 'blocked') {
+        sendJson(res, 409, result);
+      } else {
+        sendJson(res, 200, result);
+      }
+    } catch (e: any) {
+      console.error(`Admin tx import failed for ${body.txHash}:`, e.shortMessage || e.message);
+      sendJson(res, 502, { error: 'Transaction import failed', detail: e.shortMessage || e.message });
+    }
     return true;
   }
 

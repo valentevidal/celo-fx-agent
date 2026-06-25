@@ -1256,6 +1256,10 @@
             </div>
             <button class="btn-ghost" id="refreshDeposits">Refresh</button>
           </div>
+          <div style="display:flex;gap:8px;align-items:center;margin:0 0 14px;flex-wrap:wrap;">
+            <input id="importDepositTx" type="text" placeholder="Paste Base/Arbitrum/Celo tx hash" style="flex:1;min-width:280px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;">
+            <button class="row-action" id="importDepositTxBtn">Import tx</button>
+          </div>
           <div class="claims-table-wrap" id="depositsBody">
             <div class="deposits-empty">Loading deposits…</div>
           </div>
@@ -1334,6 +1338,8 @@
       depositsBody:     document.getElementById('depositsBody'),
       depositsCount:    document.getElementById('depositsCount'),
       refreshDeposits:  document.getElementById('refreshDeposits'),
+      importDepositTx:  document.getElementById('importDepositTx'),
+      importDepositTxBtn: document.getElementById('importDepositTxBtn'),
       refundModal:      document.getElementById('refundModal'),
       refundCode:       document.getElementById('refundCode'),
       refundAmount:     document.getElementById('refundAmount'),
@@ -1875,6 +1881,40 @@
     }
 
     el.refreshDeposits.addEventListener('click', loadDeposits);
+    el.importDepositTxBtn.addEventListener('click', async () => {
+      const txHash = (el.importDepositTx.value || '').trim();
+      if (!txHash) {
+        showToast('Paste a transaction hash first.');
+        return;
+      }
+      el.importDepositTxBtn.disabled = true;
+      el.importDepositTxBtn.textContent = 'Importing…';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const res = await fetch(`${apiBase}/api/admin/deposits/import-tx`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify({ txHash }),
+        });
+        const result = await res.json();
+        if (res.ok && result.status === 'recovered_payment') {
+          showToast(`Recovered ${result.paymentReference}. It is now funded; generate the receiver claim from that payment.`, 7000);
+          el.importDepositTx.value = '';
+          loadClaims();
+        } else if (res.ok && result.status === 'imported_orphan') {
+          showToast(`Imported ${result.imported || 1} orphaned deposit row.`, 6000);
+          el.importDepositTx.value = '';
+          loadDeposits();
+        } else {
+          showToast(`Import did not complete: ${result.reason || result.error || 'Unknown result'}`, 7000);
+        }
+      } catch (err) {
+        showToast('Import request failed.');
+      } finally {
+        el.importDepositTxBtn.disabled = false;
+        el.importDepositTxBtn.textContent = 'Import tx';
+      }
+    });
 
     // ── Refund modal ──
     let pendingRefund = null;
