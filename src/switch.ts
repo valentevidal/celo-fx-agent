@@ -64,6 +64,17 @@ export interface SwitchInstitution {
   country: string;
 }
 
+const BANK_PAYOUT_EXAMPLES: Record<string, string> = {
+  NGN: 'GTBank, 0123456789',
+  KES: 'Equity Bank, 1234567890',
+  TZS: 'CRDB Bank, 1234567890',
+  ZAR: 'Standard Bank, 1234567890',
+};
+
+export function bankPayoutExample(currency: string): string {
+  return BANK_PAYOUT_EXAMPLES[currency.trim().toUpperCase()] || 'Bank name, account number';
+}
+
 export interface SwitchCoverageEntry {
   /** ISO 3166-1 alpha-2 country code, e.g. "NG" */
   country: string;

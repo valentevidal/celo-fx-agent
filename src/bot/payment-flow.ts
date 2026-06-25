@@ -2,7 +2,7 @@ import { Markup, type Telegraf } from 'telegraf';
 import { chainLabel, type ChainId } from '../chains';
 import { txExplorerUrl, fmt } from '../format';
 import { estimateUsdToCurrency } from '../fx';
-import { CURRENCIES, supportedCurrencyList } from '../corridors';
+import { CURRENCIES, minPayoutUsd, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
 import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
@@ -28,6 +28,12 @@ export async function processQuote(ctx: any, amount: number, code: string, recip
 
   if (!currency) {
     ctx.reply(`I can't send to ${code} just yet. I currently support: ${supportedCurrencyList()}.`);
+    return;
+  }
+
+  const minUsd = minPayoutUsd(code);
+  if (amount < minUsd) {
+    ctx.reply(`The minimum transfer to ${currency.country} (${code}) is $${minUsd}. Please enter at least $${minUsd}.`);
     return;
   }
 

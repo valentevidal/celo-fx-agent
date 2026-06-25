@@ -610,6 +610,25 @@ export async function deleteSession(chatId: number): Promise<void> {
   if (error) console.error('deleteSession error:', error.message);
 }
 
+export async function getSenderKyc(chatId: number): Promise<{ chatId: number } | undefined> {
+  const { data, error } = await supabase()
+    .from('sender_kyc')
+    .select('chat_id')
+    .eq('chat_id', chatId)
+    .maybeSingle();
+  if (error) { console.error('getSenderKyc error:', error.message); return undefined; }
+  return data ? { chatId: Number(data.chat_id) } : undefined;
+}
+
+/** GDPR right-to-erasure: permanently deletes a sender's stored identity data. */
+export async function deleteSenderKyc(chatId: number): Promise<void> {
+  const { error } = await supabase()
+    .from('sender_kyc')
+    .delete()
+    .eq('chat_id', chatId);
+  if (error) console.error('deleteSenderKyc error:', error.message);
+}
+
 function mapComplianceProfileRow(row: any): ComplianceProfile {
   return {
     chatId: Number(row.chat_id),

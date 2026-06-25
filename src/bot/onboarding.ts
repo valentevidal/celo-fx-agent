@@ -1,7 +1,7 @@
 import { Markup, type Telegraf } from 'telegraf';
 import { CURRENCIES, supportedCurrencyList } from '../corridors';
 import { senderNameReply } from '../llm';
-import { getSession, saveSession, deleteSession } from '../state';
+import { getSession, saveSession, deleteSession, deleteSenderKyc, getSenderKyc } from '../state';
 import { onboardingKeyboard } from './keyboards';
 import { showTransferForm, updateTransferForm } from './transfer-form';
 
@@ -61,11 +61,23 @@ export function registerOnboardingHandlers(bot: Telegraf, deps: OnboardingDeps):
 
   bot.command('currencies', (ctx) => ctx.reply(`I can send dollars to:\n\n${supportedCurrencyList()}.`));
 
+  // GDPR right-to-erasure: delete any stored identity-check data for this chat.
+  bot.command('forgetme', async (ctx) => {
+    const existing = await getSenderKyc(ctx.chat.id);
+    if (!existing) {
+      ctx.reply("You don't have any stored identity data with us.");
+      return;
+    }
+    await deleteSenderKyc(ctx.chat.id);
+    ctx.reply("Done — we've deleted your stored identity data (name, ID, phone, email). You'll be asked again if you send another transfer over the identity-check threshold.");
+  });
+
   bot.command('help', (ctx) => {
     ctx.reply(
       "I can help you send money to a person, then let them choose bank, airtime, card, or wallet.\n\n" +
       "To send: tap Send money, add your name, then tell me the amount and country.\n" +
-      "To claim: tap Claim money and paste your claim code.",
+      "To claim: tap Claim money and paste your claim code.\n" +
+      "To delete any stored identity-check data: /forgetme",
       onboardingKeyboard()
     );
   });
@@ -97,19 +109,24 @@ export function registerOnboardingHandlers(bot: Telegraf, deps: OnboardingDeps):
     ctx.reply('Select destination country:', Markup.inlineKeyboard(buttons));
   });
 
-  for (const [code, currency] of Object.entries(CURRENCIES)) {
-    void currency;
-    bot.action(`form_set_country_${code}`, async (ctx) => {
-      await ctx.answerCbQuery();
-      const s = await getSession(ctx.chat!.id);
-      const draft = s.pendingIntentData || {};
-      draft.toCurrency = code;
-      s.pendingIntentData = draft;
-      await saveSession(ctx.chat!.id, s);
+  // A single dynamic handler, not one bot.action() per currency at registration time —
+  // CURRENCIES is refreshed live from Switch after startup, so a static per-code
+  // registration loop would miss any country added after the bot started.
+  bot.action(/^form_set_country_(.+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    const code = ctx.match[1];
+    if (!CURRENCIES[code]) {
+      ctx.reply('That country is no longer available. Please choose another.');
+      return;
+    }
+    const s = await getSession(ctx.chat!.id);
+    const draft = s.pendingIntentData || {};
+    draft.toCurrency = code;
+    s.pendingIntentData = draft;
+    await saveSession(ctx.chat!.id, s);
 
-      await updateTransferForm(ctx, draft);
-    });
-  }
+    await updateTransferForm(ctx, draft);
+  });
 
   bot.action('form_amount', async (ctx) => {
     await ctx.answerCbQuery();

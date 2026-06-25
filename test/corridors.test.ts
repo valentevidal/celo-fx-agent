@@ -33,8 +33,11 @@ test('refreshCurrencies repopulates CURRENCIES from live Switch coverage', async
 
   assert.deepEqual(Object.keys(CURRENCIES).sort(), ['GHS', 'NGN', 'UGX']);
   assert.equal(CURRENCIES.NGN.country, 'Nigeria');
+  assert.deepEqual(CURRENCIES.NGN.channels, ['BANK']);
   assert.equal(CURRENCIES.GHS.country, 'Ghana');
+  assert.deepEqual(CURRENCIES.GHS.channels, ['MOBILEMONEY']);
   assert.equal(CURRENCIES.UGX.country, 'Uganda');
+  assert.deepEqual(CURRENCIES.UGX.channels, ['MOBILEMONEY']);
 });
 
 test('refreshCurrencies leaves existing data untouched when Switch coverage is unreachable', async () => {
@@ -54,4 +57,14 @@ test('refreshCurrencies leaves existing data untouched when Switch coverage is u
   globalThis.fetch = (async () => { throw new Error('network down'); }) as typeof fetch;
   await refreshCurrencies();
   assert.deepEqual(Object.keys(CURRENCIES), ['KES'], 'unreachable Switch should not wipe existing currencies');
+});
+
+test('minPayoutUsd applies OnSwitch corridor minimums with a $10 default', async () => {
+  const { minPayoutUsd } = await import('../src/corridors');
+
+  assert.equal(minPayoutUsd('NGN'), 1);
+  assert.equal(minPayoutUsd('ngn'), 1, 'lowercase currency code should still match');
+  assert.equal(minPayoutUsd('ZAR'), 100);
+  assert.equal(minPayoutUsd('KES'), 10);
+  assert.equal(minPayoutUsd('GHS'), 10);
 });

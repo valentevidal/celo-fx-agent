@@ -1,7 +1,10 @@
 import { Markup, type Telegraf } from 'telegraf';
 import { fmt } from '../format';
 import { type ChainId } from '../chains';
-import { initiateSwitchBankPayout, type ParsedBankDetails, type SwitchPayoutOrder } from '../switch';
+import {
+  bankPayoutExample, initiateSwitchBankPayout,
+  type ParsedBankDetails, type SwitchPayoutOrder,
+} from '../switch';
 import { executeEscrowTransferTo } from '../payout';
 import {
   getSession, saveSession, getClaim, updateClaimStatus, lockClaimForPayout,
@@ -19,6 +22,9 @@ function toFriendlyBankError(error: unknown): string {
   }
   if (msg.includes('bank') && (msg.includes('unsupported') || msg.includes('unknown'))) {
     return "That bank isn't supported yet. Try entering the bank code directly, or choose a different payout method.";
+  }
+  if ((msg.includes('country') || msg.includes('currency') || msg.includes('corridor')) && (msg.includes('unsupported') || msg.includes('not supported') || msg.includes('invalid'))) {
+    return "Bank payout isn't available for this currency yet. Please choose another payout method.";
   }
   if (msg.includes('timeout') || msg.includes('network') || msg.includes('failed to fetch')) {
     return "We couldn't reach the bank network right now. Please try again in a moment.";
@@ -64,7 +70,22 @@ export function registerPayoutHandlers(bot: Telegraf): void {
     };
   }
 
-  bot.action('payout_bank', payoutHandler('bank', 'Enter your bank name and account number.\n\nExample: `GTBank, 0123456789`\n\nWe\'ll look up your account name automatically.'));
+  bot.action('payout_bank', async (ctx) => {
+    await ctx.answerCbQuery();
+    const s = await getSession(ctx.chat!.id);
+
+    if (!s.pendingClaimCode) {
+      ctx.reply('Please start a claim with /claim <CODE> first.');
+      return;
+    }
+
+    const claim = await getClaim(s.pendingClaimCode);
+
+    s.payoutMethod = 'bank';
+    s.stage = 'awaiting_payout_details';
+    await saveSession(ctx.chat!.id, s);
+    ctx.reply(`Enter your bank name and account number.\n\nExample: \`${bankPayoutExample(claim?.currency || '')}\`\n\nWe'll look up your account name automatically.`);
+  });
   bot.action('payout_airtime', payoutHandler('airtime', 'Please enter the phone number to top up.\nExample: +234 812 345 6789'));
   bot.action('payout_card', payoutHandler('card', 'A virtual Visa card will be generated for you. Type "ok" to confirm.'));
   bot.action('payout_wallet', payoutHandler('wallet', 'Paste your EVM wallet address (starts with 0x). No gas needed — we send directly to you.'));
@@ -189,8 +210,9 @@ export function registerPayoutHandlers(bot: Telegraf): void {
     s.pendingBankDetails = undefined;
     s.stage = 'awaiting_payout_details';
     await saveSession(ctx.chat!.id, s);
+    const claim = s.pendingClaimCode ? await getClaim(s.pendingClaimCode) : undefined;
     ctx.reply(
-      'No problem — please enter your bank name and account number.\n\nExample: `GTBank, 0123456789`'
+      `No problem — please enter your bank name and account number.\n\nExample: \`${bankPayoutExample(claim?.currency || '')}\``
     );
   });
 }

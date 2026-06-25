@@ -11,7 +11,7 @@ Settley Send is rail-agnostic payment and claim infrastructure for cross-border 
 - **Speed:** ~2 seconds to a crypto wallet. Bank payout: minutes to hours, corridor-dependent.
 - **Live sender funding today:** USDC on Base.
 - **Planned funding rails:** Solana and additional rails.
-- **Supported corridors (11):** Nigeria (NGN), Kenya (KES), Ghana (GHS), South Africa (ZAR), West Africa (XOF), Colombia (COP), Brazil (BRL), Eurozone (EUR), Australia (AUD), Canada (CAD), Philippines (PHP).
+- **Supported payout countries:** Nigeria (NGN), Ghana (GHS), Kenya (KES), South Africa (ZAR), DR Congo (CDF), Guinea (GNF), Uganda (UGX), Ethiopia (ETB), Cote d'Ivoire (XOF), Cameroon (XAF), Senegal (XOF), Rwanda (RWF), Benin (XOF), Burkina Faso (XOF), Gabon (XAF), Mali (XOF), Tanzania (TZS), Zambia (ZMW), Sierra Leone (SLE), Malawi (MWK), Liberia (LRD), and Gambia (GMD).
 - **Sender needs today:** A crypto wallet with USDC on Base. Bank-funded sending and additional crypto rails are planned.
 - **Receiver needs:** Nothing upfront. They choose bank or wallet when they claim.
 - **Security:** Funds held in onchain escrow until claimed. Payment links expire in 5 minutes. Exact-amount matching. Opt-in PIN protection available.
