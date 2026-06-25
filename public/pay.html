@@ -503,17 +503,17 @@
 
     <div class="section-label">Payment method</div>
     <div class="method-toggle">
-      <button class="method-btn selected" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
-      <button class="method-btn" id="methodAddress" onclick="showMethod('address')">Send to address</button>
+      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
+      <button class="method-btn selected" id="methodAddress" onclick="showMethod('address')">Send to address</button>
     </div>
 
-    <div class="connect-section active" id="connectSection">
+    <div class="connect-section" id="connectSection">
       <select id="connectToken" class="token-select"></select>
       <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect wallet &amp; pay now</button>
       <div class="status" id="connectStatus"></div>
     </div>
 
-    <div class="deposit-section" id="depositSection">
+    <div class="deposit-section active" id="depositSection">
       <div class="section-label">Payment address</div>
       <div class="address-box" id="addressBox">
         <button class="copy-btn" onclick="copyAddress()">Copy</button>
@@ -755,7 +755,7 @@
           : tokens.map((t) => t.symbol).join(' or ');
         networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
         loadDepositAddress();
-        showMethod(walletSupported ? 'connect' : 'address');
+        showMethod('address');
         return;
       }
 
