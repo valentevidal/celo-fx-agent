@@ -26,20 +26,43 @@ export interface PayConfig {
   chains: Record<string, PayChainConfig>;
 }
 
+function configuredPublicRails(): Map<ChainId, Set<string>> {
+  const raw = process.env.PUBLIC_PAYMENT_RAILS || 'base:usdc';
+  const rails = new Map<ChainId, Set<string>>();
+  for (const entry of raw.split(',')) {
+    const [chainIdRaw, tokenRaw] = entry.split(':').map((part) => part?.trim());
+    if (!chainIdRaw || !tokenRaw) continue;
+    const chainId = chainIdRaw.toLowerCase() as ChainId;
+    const token = tokenRaw.toUpperCase();
+    if (!EXPLORER_BASE_URLS[chainId]) continue;
+    if (!rails.has(chainId)) rails.set(chainId, new Set());
+    rails.get(chainId)?.add(token);
+  }
+  return rails;
+}
+
 export function buildPayConfig(): PayConfig {
   const chains: Record<string, PayChainConfig> = {};
+  const publicRails = configuredPublicRails();
   for (const chain of EVM_CHAINS) {
+    const enabledTokens = publicRails.get(chain.id);
+    if (!enabledTokens) continue;
+    const tokens = chain.tokens
+      .filter((token) => enabledTokens.has(token.symbol.toUpperCase()))
+      .map((token) => ({
+        symbol: token.symbol,
+        address: token.address,
+        decimals: token.decimals,
+      }));
+    if (!tokens.length) continue;
+
     chains[chain.id] = {
       chainId: chain.chainId,
       name: chain.name,
       explorer: EXPLORER_BASE_URLS[chain.id],
       paymentRouter: getPaymentRouterAddress(chain.id),
       depositFactory: getDepositFactoryAddress(chain.id),
-      tokens: chain.tokens.map((token) => ({
-        symbol: token.symbol,
-        address: token.address,
-        decimals: token.decimals,
-      })),
+      tokens,
     };
   }
   return { chains };
