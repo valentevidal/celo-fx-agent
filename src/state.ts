@@ -56,6 +56,45 @@ export type ClaimStatus =
 
 export type PayoutMethod = 'bank' | 'airtime' | 'card' | 'wallet';
 
+export type ComplianceStatus = 'pending_review' | 'approved' | 'rejected' | 'blocked';
+export type ComplianceDocumentOcrStatus = 'pending' | 'completed' | 'failed';
+export type ComplianceDocumentMatchStatus = 'matched' | 'mismatch' | 'needs_review';
+
+export interface ComplianceProfile {
+  chatId: number;
+  fullName: string;
+  dateOfBirth: string;
+  countryOfResidence: string;
+  idNumberHash: string;
+  idNumberLast4: string;
+  status: ComplianceStatus;
+  riskReason?: string;
+  provider?: string;
+  providerReference?: string;
+  screeningResult?: Record<string, unknown>;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ComplianceDocument {
+  id: string;
+  chatId: number;
+  storageBucket: string;
+  storagePath: string;
+  originalFileName?: string;
+  mimeType: string;
+  fileSize: number;
+  ocrStatus: ComplianceDocumentOcrStatus;
+  ocrTextHash?: string;
+  ocrTextExcerpt?: string;
+  matchStatus: ComplianceDocumentMatchStatus;
+  matchResult?: Record<string, unknown>;
+  retentionExpiresAt: string;
+  createdAt?: string;
+}
+
 export interface Claim {
   id: string;
   code: string;
@@ -381,7 +420,12 @@ export type Stage =
   | 'awaiting_resend_email'
   | 'awaiting_claim_pin'
   | 'awaiting_form_amount'
-  | 'awaiting_form_recipient';
+  | 'awaiting_form_recipient'
+  | 'awaiting_compliance_name'
+  | 'awaiting_compliance_dob'
+  | 'awaiting_compliance_country'
+  | 'awaiting_compliance_id'
+  | 'awaiting_compliance_document';
 
 export interface Session {
   stage: Stage;
@@ -429,6 +473,13 @@ export interface Session {
     accountNumber: string;
     accountName: string;
   };
+  pendingComplianceData?: {
+    fullName?: string;
+    dateOfBirth?: string;
+    countryOfResidence?: string;
+    idNumberHash?: string;
+    idNumberLast4?: string;
+  };
   referredBy?: string;
   verifiedClaimPin?: string;
 }
@@ -461,6 +512,7 @@ interface SessionRow {
   pending_verification_data: unknown;
   pending_payment_data: unknown;
   pending_bank_details: unknown;
+  pending_compliance_data: unknown;
   referred_by: string | null;
   verified_claim_pin: string | null;
 }
@@ -487,6 +539,7 @@ function mapSessionRow(row: SessionRow): Session {
     pendingVerificationData: (row.pending_verification_data as Session['pendingVerificationData']) || undefined,
     pendingPaymentData: (row.pending_payment_data as Session['pendingPaymentData']) || undefined,
     pendingBankDetails: (row.pending_bank_details as Session['pendingBankDetails']) || undefined,
+    pendingComplianceData: (row.pending_compliance_data as Session['pendingComplianceData']) || undefined,
     referredBy: row.referred_by || undefined,
     verifiedClaimPin: row.verified_claim_pin || undefined,
   };
@@ -515,6 +568,7 @@ function sessionToRow(chatId: number, s: Session) {
     pending_verification_data: s.pendingVerificationData ?? null,
     pending_payment_data: s.pendingPaymentData ?? null,
     pending_bank_details: s.pendingBankDetails ?? null,
+    pending_compliance_data: s.pendingComplianceData ?? null,
     referred_by: s.referredBy ?? null,
     verified_claim_pin: s.verifiedClaimPin ?? null,
   };
@@ -554,6 +608,141 @@ export async function deleteSession(chatId: number): Promise<void> {
     .delete()
     .eq('chat_id', chatId);
   if (error) console.error('deleteSession error:', error.message);
+}
+
+function mapComplianceProfileRow(row: any): ComplianceProfile {
+  return {
+    chatId: Number(row.chat_id),
+    fullName: row.full_name,
+    dateOfBirth: row.date_of_birth,
+    countryOfResidence: row.country_of_residence,
+    idNumberHash: row.id_number_hash,
+    idNumberLast4: row.id_number_last4,
+    status: row.status as ComplianceStatus,
+    riskReason: row.risk_reason ?? undefined,
+    provider: row.provider ?? undefined,
+    providerReference: row.provider_reference ?? undefined,
+    screeningResult: row.screening_result ?? undefined,
+    reviewedBy: row.reviewed_by ?? undefined,
+    reviewedAt: row.reviewed_at ?? undefined,
+    createdAt: row.created_at ?? undefined,
+    updatedAt: row.updated_at ?? undefined,
+  };
+}
+
+function complianceProfileToRow(profile: ComplianceProfile) {
+  return {
+    chat_id: profile.chatId,
+    full_name: profile.fullName,
+    date_of_birth: profile.dateOfBirth,
+    country_of_residence: profile.countryOfResidence,
+    id_number_hash: profile.idNumberHash,
+    id_number_last4: profile.idNumberLast4,
+    status: profile.status,
+    risk_reason: profile.riskReason ?? null,
+    provider: profile.provider ?? 'manual',
+    provider_reference: profile.providerReference ?? null,
+    screening_result: profile.screeningResult ?? null,
+    reviewed_by: profile.reviewedBy ?? null,
+    reviewed_at: profile.reviewedAt ?? null,
+  };
+}
+
+function mapComplianceDocumentRow(row: any): ComplianceDocument {
+  return {
+    id: row.id,
+    chatId: Number(row.chat_id),
+    storageBucket: row.storage_bucket,
+    storagePath: row.storage_path,
+    originalFileName: row.original_file_name ?? undefined,
+    mimeType: row.mime_type,
+    fileSize: Number(row.file_size),
+    ocrStatus: row.ocr_status as ComplianceDocumentOcrStatus,
+    ocrTextHash: row.ocr_text_hash ?? undefined,
+    ocrTextExcerpt: row.ocr_text_excerpt ?? undefined,
+    matchStatus: row.match_status as ComplianceDocumentMatchStatus,
+    matchResult: row.match_result ?? undefined,
+    retentionExpiresAt: row.retention_expires_at,
+    createdAt: row.created_at ?? undefined,
+  };
+}
+
+function complianceDocumentToRow(document: ComplianceDocument) {
+  return {
+    id: document.id,
+    chat_id: document.chatId,
+    storage_bucket: document.storageBucket,
+    storage_path: document.storagePath,
+    original_file_name: document.originalFileName ?? null,
+    mime_type: document.mimeType,
+    file_size: document.fileSize,
+    ocr_status: document.ocrStatus,
+    ocr_text_hash: document.ocrTextHash ?? null,
+    ocr_text_excerpt: document.ocrTextExcerpt ?? null,
+    match_status: document.matchStatus,
+    match_result: document.matchResult ?? null,
+    retention_expires_at: document.retentionExpiresAt,
+  };
+}
+
+export async function getComplianceProfile(chatId: number): Promise<ComplianceProfile | undefined> {
+  const { data, error } = await supabase()
+    .from('compliance_profiles')
+    .select('*')
+    .eq('chat_id', chatId)
+    .maybeSingle();
+  if (error) { console.error('getComplianceProfile error:', error.message); return undefined; }
+  if (!data) return undefined;
+  return mapComplianceProfileRow(data);
+}
+
+export async function saveComplianceProfile(profile: ComplianceProfile): Promise<boolean> {
+  const { error } = await supabase()
+    .from('compliance_profiles')
+    .upsert(complianceProfileToRow(profile), { onConflict: 'chat_id' });
+  if (error) { console.error('saveComplianceProfile error:', error.message); return false; }
+  return true;
+}
+
+export async function updateComplianceStatus(
+  chatId: number,
+  status: ComplianceStatus,
+  updates: Partial<ComplianceProfile> = {},
+): Promise<boolean> {
+  const row: Record<string, string | null> = {
+    status,
+    risk_reason: updates.riskReason ?? null,
+    reviewed_by: updates.reviewedBy ?? null,
+    reviewed_at: updates.reviewedAt ?? new Date().toISOString(),
+  };
+  if (updates.provider) row.provider = updates.provider;
+  if (updates.providerReference) row.provider_reference = updates.providerReference;
+
+  const { data, error } = await supabase()
+    .from('compliance_profiles')
+    .update(row)
+    .eq('chat_id', chatId)
+    .select('chat_id');
+  if (error) { console.error('updateComplianceStatus error:', error.message); return false; }
+  return (data?.length ?? 0) > 0;
+}
+
+export async function saveComplianceDocument(document: ComplianceDocument): Promise<boolean> {
+  const { error } = await supabase()
+    .from('compliance_documents')
+    .upsert(complianceDocumentToRow(document), { onConflict: 'id' });
+  if (error) { console.error('saveComplianceDocument error:', error.message); return false; }
+  return true;
+}
+
+export async function listComplianceDocuments(chatId: number): Promise<ComplianceDocument[]> {
+  const { data, error } = await supabase()
+    .from('compliance_documents')
+    .select('*')
+    .eq('chat_id', chatId)
+    .order('created_at', { ascending: false });
+  if (error) { console.error('listComplianceDocuments error:', error.message); return []; }
+  return (data || []).map(mapComplianceDocumentRow);
 }
 
 // ---------------------------------------------------------------------------

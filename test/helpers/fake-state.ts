@@ -1,4 +1,12 @@
-import type { Claim, ClaimStatus, PayoutMethod, Session } from '../../src/state';
+import type {
+  Claim,
+  ClaimStatus,
+  ComplianceProfile,
+  ComplianceStatus,
+  ComplianceDocument,
+  PayoutMethod,
+  Session,
+} from '../../src/state';
 
 /**
  * In-memory stand-in for src/state.ts (real impl is Supabase-backed). Mirrors
@@ -10,6 +18,8 @@ import type { Claim, ClaimStatus, PayoutMethod, Session } from '../../src/state'
 export function createFakeStateStore() {
   const sessions = new Map<number, Session>();
   const claims = new Map<string, Claim>();
+  const complianceProfiles = new Map<number, ComplianceProfile>();
+  const complianceDocuments = new Map<string, ComplianceDocument>();
 
   return {
     sessions,
@@ -18,6 +28,8 @@ export function createFakeStateStore() {
     reset(): void {
       sessions.clear();
       claims.clear();
+      complianceProfiles.clear();
+      complianceDocuments.clear();
     },
 
     async getSession(chatId: number): Promise<Session> {
@@ -35,6 +47,38 @@ export function createFakeStateStore() {
 
     async deleteSession(chatId: number): Promise<void> {
       sessions.delete(chatId);
+    },
+
+    async getComplianceProfile(chatId: number): Promise<ComplianceProfile | undefined> {
+      const profile = complianceProfiles.get(chatId);
+      return profile ? { ...profile } : undefined;
+    },
+
+    async saveComplianceProfile(profile: ComplianceProfile): Promise<boolean> {
+      complianceProfiles.set(profile.chatId, { ...profile });
+      return true;
+    },
+
+    async updateComplianceStatus(
+      chatId: number,
+      status: ComplianceStatus,
+      updates: Partial<ComplianceProfile> = {},
+    ): Promise<boolean> {
+      const existing = complianceProfiles.get(chatId);
+      if (!existing) return false;
+      complianceProfiles.set(chatId, { ...existing, ...updates, status });
+      return true;
+    },
+
+    async saveComplianceDocument(document: ComplianceDocument): Promise<boolean> {
+      complianceDocuments.set(document.id, { ...document });
+      return true;
+    },
+
+    async listComplianceDocuments(chatId: number): Promise<ComplianceDocument[]> {
+      return [...complianceDocuments.values()]
+        .filter((document) => document.chatId === chatId)
+        .map((document) => ({ ...document }));
     },
 
     async getClaim(code: string): Promise<Claim | undefined> {

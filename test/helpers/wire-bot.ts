@@ -38,7 +38,7 @@ export async function wireBot() {
   const { processQuote, registerPaymentFlowHandlers } = await import('../../src/bot/payment-flow');
   const { registerOnboardingHandlers } = await import('../../src/bot/onboarding');
 
-  const { bot, triggerText, triggerCommand, triggerAction, triggerStart } = createFakeBot();
+  const { bot, triggerText, triggerDocument, triggerPhoto, triggerCommand, triggerAction, triggerStart } = createFakeBot();
 
   registerOnboardingHandlers(bot, { processQuote });
   registerClaimHandlers(bot);
@@ -46,7 +46,7 @@ export async function wireBot() {
   registerPaymentFlowHandlers(bot);
   registerTextRouter(bot, { processClaim, processQuote });
 
-  return { store, bot, triggerText, triggerCommand, triggerAction, triggerStart, processClaim, processQuote };
+  return { store, bot, triggerText, triggerDocument, triggerPhoto, triggerCommand, triggerAction, triggerStart, processClaim, processQuote };
 }
 
 export type WiredBot = ReturnType<typeof wireBot> extends Promise<infer T> ? T : never;

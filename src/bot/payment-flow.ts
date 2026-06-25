@@ -7,6 +7,7 @@ import { transferDetailsReply } from '../llm';
 import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
 import { getDirectPaymentAsset } from '../settlement-asset';
+import { KYC_THRESHOLD_USD, evaluateTransferCompliance } from '../compliance';
 import {
   parseWalletTransferPlan, executeWalletRefundPlan,
   parseCompletedRefundSourceTxHashes, pendingRefundTransfers,
@@ -14,7 +15,7 @@ import {
 import {
   getSession, saveSession, deleteSession, getClaim, setClaim, generateClaimCode,
   updateClaimStatus, markClaimFundedFromPending, getClaimBySourceTxHash, matchDeposit,
-  type Claim,
+  getComplianceProfile, type Claim, type Session,
 } from '../state';
 
 /**
@@ -141,6 +142,62 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
   await saveSession(ctx.chat!.id, s);
 }
 
+export async function finalizeConfirmedPayment(
+  ctx: any,
+  s: Session,
+  verified: NonNullable<Session['pendingVerificationData']>,
+): Promise<void> {
+  const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
+
+  // Transition to payment phase. No claim code exists yet.
+  const paymentReference = createPaymentReference();
+  const data = { ...verified, paymentReference };
+  s.stage = 'awaiting_payment';
+  s.pendingVerificationData = undefined;
+  s.pendingPaymentData = data;
+  s.pendingComplianceData = undefined;
+  await saveSession(ctx.chat!.id, s);
+
+  const paymentLink = paymentUrl(paymentReference, data.amountUsd, {
+    apiBase: PAY_API_BASE_URL,
+    botUsername: ctx.botInfo.username,
+  });
+  const settlementAsset = getDirectPaymentAsset();
+  const now = Date.now();
+  await setClaim(paymentReference, {
+    id: paymentReference,
+    code: paymentReference,
+    senderChatId: ctx.chat!.id,
+    senderName: data.senderName || s.senderName,
+    amountUsd: data.amountUsd,
+    sourceChain: settlementAsset.chain,
+    sourceToken: settlementAsset.token,
+    sourceTxHash: '',
+    currency: data.toCurrency,
+    country: data.country,
+    expectedLocalAmount: data.expectedOut,
+    rate: data.rate,
+    status: 'pending',
+    paymentLink,
+    createdAt: now,
+    expiresAt: now + 5 * 60 * 1000,
+    payoutDetails: {
+      ...(verified.recipientName ? { recipientName: verified.recipientName } : {}),
+      complianceCheckedAt: new Date().toISOString(),
+    },
+  });
+
+  ctx.reply(
+    `✅ Confirmed — now send the payment.\n\n` +
+    `Open the page below and send **$${data.amountUsd}**. Once we see it, I'll give you the claim code to share with ${data.recipientName}.`,
+    Markup.inlineKeyboard([
+      [Markup.button.url('💳 Open Payment Page', paymentLink)],
+      [Markup.button.callback('Check payment status', 'check_payment')],
+      [Markup.button.callback('Cancel', 'restart')]
+    ])
+  );
+}
+
 /** Wire the quote/payment/delivery/recovery actions onto the bot. */
 export function registerPaymentFlowHandlers(bot: Telegraf): void {
   const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
@@ -195,53 +252,28 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       }));
       return;
     }
-    const recipientName = verified.recipientName;
+    const profile = await getComplianceProfile(ctx.chat!.id);
+    const decision = evaluateTransferCompliance(verified.amountUsd, profile);
+    if (decision.kind === 'collect_identity') {
+      s.stage = 'awaiting_compliance_name';
+      s.pendingComplianceData = undefined;
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply(
+        `This transfer is over $${KYC_THRESHOLD_USD}, so it needs an identity review before we can show the payment link.\n\n` +
+        `Please enter your full legal name.`
+      );
+      return;
+    }
+    if (decision.kind === 'pending_review') {
+      ctx.reply('Your identity review is still under review. We will unlock the payment link once it is approved.');
+      return;
+    }
+    if (decision.kind === 'block') {
+      ctx.reply('We cannot continue with this transfer because the sender is not eligible for this payment flow.');
+      return;
+    }
 
-    // Transition to payment phase. No claim code exists yet.
-    const paymentReference = createPaymentReference();
-    const data = { ...verified, recipientName, paymentReference };
-    s.stage = 'awaiting_payment';
-    s.pendingVerificationData = undefined;
-    s.pendingPaymentData = data;
-    await saveSession(ctx.chat!.id, s);
-
-    const paymentLink = paymentUrl(paymentReference, data.amountUsd, {
-      apiBase: PAY_API_BASE_URL,
-      botUsername: ctx.botInfo.username,
-    });
-    const settlementAsset = getDirectPaymentAsset();
-    const now = Date.now();
-    await setClaim(paymentReference, {
-      id: paymentReference,
-      code: paymentReference,
-      senderChatId: ctx.chat!.id,
-      senderName: data.senderName || s.senderName,
-      amountUsd: data.amountUsd,
-      sourceChain: settlementAsset.chain,
-      sourceToken: settlementAsset.token,
-      sourceTxHash: '',
-      currency: data.toCurrency,
-      country: data.country,
-      expectedLocalAmount: data.expectedOut,
-      rate: data.rate,
-      status: 'pending',
-      paymentLink,
-      createdAt: now,
-      expiresAt: now + 5 * 60 * 1000,
-      payoutDetails: {
-        recipientName: data.recipientName,
-      },
-    });
-
-    ctx.reply(
-      `✅ Confirmed — now send the payment.\n\n` +
-      `Open the page below and send **$${data.amountUsd}**. Once we see it, I'll give you the claim code to share with ${data.recipientName}.`,
-      Markup.inlineKeyboard([
-        [Markup.button.url('💳 Open Payment Page', paymentLink)],
-        [Markup.button.callback('Check payment status', 'check_payment')],
-        [Markup.button.callback('Cancel', 'restart')]
-      ])
-    );
+    await finalizeConfirmedPayment(ctx, s, verified);
   });
 
   bot.action('change_details', async (ctx) => {
@@ -254,6 +286,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
     s.pendingIntentData = undefined;
     s.pendingVerificationData = undefined;
     s.pendingPaymentData = undefined;
+    s.pendingComplianceData = undefined;
     await saveSession(ctx.chat!.id, s);
     ctx.reply(await transferDetailsReply({ reason: 'sender_changing_transfer_details' }));
   });

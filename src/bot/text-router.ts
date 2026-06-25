@@ -13,10 +13,19 @@ import {
 } from '../payout';
 import {
   getSession, saveSession, deleteSession, getClaim, updateClaimStatus,
-  lockClaimForPayout,
+  lockClaimForPayout, saveComplianceProfile, saveComplianceDocument,
 } from '../state';
+import {
+  idNumberFingerprint, isAdult, isRestrictedCountry, normalizeCountryCode, parseDateOfBirth,
+} from '../compliance';
+import { screenPersonWithOpenSanctions } from '../opensanctions';
+import {
+  analyzeIdentityDocumentUpload, complianceDocumentRiskReason, ComplianceDocumentError,
+  type ComplianceUploadFile,
+} from '../compliance-document';
 import { showTransferForm, updateTransferForm } from './transfer-form';
 import { payoutMethodKeyboard } from './keyboards';
+import { finalizeConfirmedPayment } from './payment-flow';
 
 /** Functions defined in sibling bot modules, injected to avoid circular imports. */
 export interface TextRouterDeps {
@@ -34,6 +43,167 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
   const { processClaim, processQuote } = deps;
   const MAX_USD = Number(process.env.MAX_USD || '2000');
   const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
+
+  function extractUploadFile(ctx: any): ComplianceUploadFile | undefined {
+    const document = ctx.message?.document;
+    if (document) {
+      return {
+        fileId: document.file_id,
+        fileName: document.file_name,
+        mimeType: document.mime_type || 'application/octet-stream',
+        fileSize: Number(document.file_size || 0),
+      };
+    }
+    const photos = ctx.message?.photo as Array<{ file_id: string; file_size?: number }> | undefined;
+    const photo = photos?.[photos.length - 1];
+    if (photo) {
+      return {
+        fileId: photo.file_id,
+        fileName: 'telegram-photo.jpg',
+        mimeType: 'image/jpeg',
+        fileSize: Number(photo.file_size || 0),
+      };
+    }
+    return undefined;
+  }
+
+  async function downloadTelegramFile(ctx: any, fileId: string): Promise<Buffer> {
+    const fileLink = await ctx.telegram.getFileLink(fileId);
+    const response = await fetch(String(fileLink));
+    if (!response.ok) throw new Error(`Telegram file download failed with HTTP ${response.status}`);
+    return Buffer.from(await response.arrayBuffer());
+  }
+
+  async function handleComplianceDocumentUpload(ctx: any): Promise<void> {
+    const s = await getSession(ctx.chat!.id);
+    if (s.stage !== 'awaiting_compliance_document') {
+      ctx.reply('Please continue in the bot with the buttons or prompts already shown.');
+      return;
+    }
+    const pending = s.pendingComplianceData;
+    if (
+      !s.pendingVerificationData
+      || !pending?.fullName
+      || !pending.dateOfBirth
+      || !pending.countryOfResidence
+      || !pending.idNumberHash
+      || !pending.idNumberLast4
+    ) {
+      s.stage = 'idle';
+      s.pendingComplianceData = undefined;
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply('Your identity review session expired. Please start the transfer again before paying.');
+      return;
+    }
+
+    const file = extractUploadFile(ctx);
+    if (!file) {
+      ctx.reply('Please upload a clear JPEG, PNG, or WebP image of your government ID.');
+      return;
+    }
+
+    await ctx.reply('Reading your ID document...');
+    await ctx.sendChatAction('typing');
+
+    let analysis;
+    try {
+      analysis = await analyzeIdentityDocumentUpload({
+        chatId: ctx.chat!.id,
+        fullName: pending.fullName,
+        dateOfBirth: pending.dateOfBirth,
+        idNumberLast4: pending.idNumberLast4,
+        file,
+        download: () => downloadTelegramFile(ctx, file.fileId),
+      });
+    } catch (error) {
+      if (error instanceof ComplianceDocumentError) {
+        ctx.reply(error.message);
+        return;
+      }
+      console.error('Compliance document upload failed:', error);
+      ctx.reply('We could not process that ID image. Please upload a clear JPEG, PNG, or WebP image.');
+      return;
+    }
+
+    const documentSaved = await saveComplianceDocument(analysis.document);
+    if (!documentSaved) {
+      ctx.reply('We could not save your ID document review details. Please try again before paying.');
+      return;
+    }
+
+    const screening = await screenPersonWithOpenSanctions({
+      fullName: pending.fullName,
+      dateOfBirth: pending.dateOfBirth,
+      countryOfResidence: pending.countryOfResidence,
+    });
+    const topMatch = 'topMatch' in screening ? screening.topMatch : undefined;
+    const screeningResult = {
+      decision: screening.kind,
+      reason: screening.reason,
+      topMatch,
+      matchCount: 'matches' in screening ? screening.matches.length : 0,
+      document: {
+        id: analysis.document.id,
+        ocrStatus: analysis.document.ocrStatus,
+        matchStatus: analysis.matchStatus,
+        matchResult: analysis.document.matchResult,
+      },
+    };
+    const documentRiskReason = complianceDocumentRiskReason(analysis);
+    const status = screening.kind === 'blocked'
+      ? 'blocked'
+      : screening.kind === 'clear' && analysis.matchStatus === 'matched'
+        ? 'approved'
+        : 'pending_review';
+    const riskReason = screening.kind === 'blocked'
+      ? screening.reason
+      : screening.kind !== 'clear'
+        ? `opensanctions_${screening.kind}`
+        : documentRiskReason;
+
+    const saved = await saveComplianceProfile({
+      chatId: ctx.chat!.id,
+      fullName: pending.fullName,
+      dateOfBirth: pending.dateOfBirth,
+      countryOfResidence: pending.countryOfResidence,
+      idNumberHash: pending.idNumberHash,
+      idNumberLast4: pending.idNumberLast4,
+      status,
+      riskReason,
+      provider: screening.kind === 'not_configured' ? 'manual' : 'opensanctions',
+      providerReference: topMatch?.id,
+      screeningResult,
+      reviewedBy: status === 'approved' ? 'opensanctions+ocr' : undefined,
+      reviewedAt: status === 'approved' ? new Date().toISOString() : undefined,
+    });
+    if (!saved) {
+      ctx.reply('We could not save your identity review details. Please try again before paying.');
+      return;
+    }
+
+    if (status === 'approved') {
+      const verified = s.pendingVerificationData;
+      s.pendingComplianceData = undefined;
+      await finalizeConfirmedPayment(ctx, s, verified);
+      return;
+    }
+
+    s.stage = 'awaiting_verification';
+    s.pendingComplianceData = undefined;
+    await saveSession(ctx.chat!.id, s);
+    if (status === 'blocked') {
+      s.stage = 'idle';
+      s.pendingVerificationData = undefined;
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply('We cannot continue with this transfer because screening found a blocked watchlist match.');
+      return;
+    }
+
+    ctx.reply('Your identity details and ID document have been submitted for review. We will unlock the payment link once review is approved.');
+  }
+
+  bot.on('photo', handleComplianceDocumentUpload);
+  bot.on('document', handleComplianceDocumentUpload);
 
   bot.on('text', async (ctx) => {
     const text = (ctx.message as any).text as string;
@@ -186,6 +356,111 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           [Markup.button.callback('Change details', 'change_details')],
         ])
       );
+      return;
+    }
+
+    // --- Compliance identity review for over-threshold crypto transfers ---
+    if (s.stage === 'awaiting_compliance_name' && s.pendingVerificationData) {
+      const fullName = cleanName(text);
+      if (!fullName || fullName.trim().split(/\s+/).length < 2) {
+        ctx.reply('Please enter your full legal name, including first and last name.');
+        return;
+      }
+
+      s.pendingComplianceData = { fullName };
+      s.stage = 'awaiting_compliance_dob';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply('Enter your date of birth in YYYY-MM-DD format.');
+      return;
+    }
+
+    if (s.stage === 'awaiting_compliance_dob' && s.pendingVerificationData && s.pendingComplianceData?.fullName) {
+      const dateOfBirth = parseDateOfBirth(text);
+      if (!dateOfBirth) {
+        ctx.reply('Please enter a valid date of birth in YYYY-MM-DD format.');
+        return;
+      }
+
+      if (!isAdult(dateOfBirth)) {
+        await saveComplianceProfile({
+          chatId: ctx.chat!.id,
+          fullName: s.pendingComplianceData.fullName,
+          dateOfBirth,
+          countryOfResidence: '',
+          idNumberHash: '',
+          idNumberLast4: '',
+          status: 'blocked',
+          riskReason: 'underage',
+        });
+        s.stage = 'idle';
+        s.pendingVerificationData = undefined;
+        s.pendingComplianceData = undefined;
+        await saveSession(ctx.chat!.id, s);
+        ctx.reply('You must be at least 18 to use this payment flow.');
+        return;
+      }
+
+      s.pendingComplianceData = { ...s.pendingComplianceData, dateOfBirth };
+      s.stage = 'awaiting_compliance_country';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply('Enter your country of residence as a two-letter country code, for example GB or NG.');
+      return;
+    }
+
+    if (s.stage === 'awaiting_compliance_country' && s.pendingVerificationData && s.pendingComplianceData?.fullName && s.pendingComplianceData?.dateOfBirth) {
+      const countryOfResidence = normalizeCountryCode(text);
+      if (!countryOfResidence) {
+        ctx.reply('Please enter a valid two-letter country code, for example GB or NG.');
+        return;
+      }
+
+      if (isRestrictedCountry(countryOfResidence)) {
+        await saveComplianceProfile({
+          chatId: ctx.chat!.id,
+          fullName: s.pendingComplianceData.fullName,
+          dateOfBirth: s.pendingComplianceData.dateOfBirth,
+          countryOfResidence,
+          idNumberHash: '',
+          idNumberLast4: '',
+          status: 'blocked',
+          riskReason: 'restricted_jurisdiction',
+        });
+        s.stage = 'idle';
+        s.pendingVerificationData = undefined;
+        s.pendingComplianceData = undefined;
+        await saveSession(ctx.chat!.id, s);
+        ctx.reply('Settley Send is not supported from that country.');
+        return;
+      }
+
+      s.pendingComplianceData = { ...s.pendingComplianceData, countryOfResidence };
+      s.stage = 'awaiting_compliance_id';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("Enter your government-issued ID number. We'll store a fingerprint, not the raw ID number.");
+      return;
+    }
+
+    if (
+      s.stage === 'awaiting_compliance_id'
+      && s.pendingVerificationData
+      && s.pendingComplianceData?.fullName
+      && s.pendingComplianceData?.dateOfBirth
+      && s.pendingComplianceData?.countryOfResidence
+    ) {
+      const idNumber = text.trim();
+      if (idNumber.replace(/\s+/g, '').length < 4) {
+        ctx.reply("That doesn't look like a valid ID number. Please try again.");
+        return;
+      }
+
+      const fingerprint = idNumberFingerprint(idNumber);
+      s.pendingComplianceData = {
+        ...s.pendingComplianceData,
+        ...fingerprint,
+      };
+      s.stage = 'awaiting_compliance_document';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply('Please upload a clear photo or image file of your government ID. We use it to compare the document text against the name and date of birth you provided.');
       return;
     }
 
