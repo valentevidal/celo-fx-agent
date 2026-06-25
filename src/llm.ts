@@ -100,9 +100,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Demonyms/city names beyond the plain country/currency name — not Switch support data,
-// just local-language convenience for the regex parser.
-const STATIC_ALIASES: Record<string, string> = {
+const STATIC_CURRENCY_ALIASES: Record<string, string> = {
   naira: 'NGN', nigerian: 'NGN', lagos: 'NGN', abuja: 'NGN',
   cedi: 'GHS', cedis: 'GHS', ghanaian: 'GHS', accra: 'GHS',
   shilling: 'KES', shillings: 'KES', kenyan: 'KES', nairobi: 'KES',
@@ -115,10 +113,14 @@ const STATIC_ALIASES: Record<string, string> = {
   filipino: 'PHP', philippine: 'PHP', manila: 'PHP',
 };
 
-// Rebuilt on every call (cheap, dozens of entries) rather than once at import — CURRENCIES
-// is refreshed live from Switch's coverage API after import, so a snapshot would go stale.
+/**
+ * Built fresh on every call (not cached at module load) — CURRENCIES is
+ * repopulated from live Switch coverage well after this module is first
+ * imported, so a one-time alias map would only ever see the 2-entry
+ * fallback and never the real corridor list.
+ */
 function buildAliasEntries(): Array<[string, string]> {
-  const aliases: Record<string, string> = { ...STATIC_ALIASES };
+  const aliases: Record<string, string> = { ...STATIC_CURRENCY_ALIASES };
   for (const currency of Object.values(CURRENCIES)) {
     aliases[currency.country.toLowerCase()] = currency.code;
     aliases[currency.code.toLowerCase()] = currency.code;

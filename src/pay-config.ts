@@ -26,36 +26,36 @@ export interface PayConfig {
   chains: Record<string, PayChainConfig>;
 }
 
-function publicPaymentRails(): Map<ChainId, Set<string>> {
-  const configured = process.env.PUBLIC_PAYMENT_RAILS || process.env.LIVE_PAYMENT_RAILS || 'base:usdc';
+function configuredPublicRails(): Map<ChainId, Set<string>> {
+  const raw = process.env.PUBLIC_PAYMENT_RAILS || 'base:usdc';
   const rails = new Map<ChainId, Set<string>>();
-  for (const rawRail of configured.split(',')) {
-    const [rawChain, rawToken] = rawRail.split(':');
-    const chain = rawChain?.trim().toLowerCase() as ChainId | undefined;
-    const token = rawToken?.trim().toUpperCase();
-    if (!chain || !token) continue;
-    if (!EVM_CHAINS.some((candidate) => candidate.id === chain)) continue;
-    const tokens = rails.get(chain) ?? new Set<string>();
-    tokens.add(token);
-    rails.set(chain, tokens);
+  for (const entry of raw.split(',')) {
+    const [chainIdRaw, tokenRaw] = entry.split(':').map((part) => part?.trim());
+    if (!chainIdRaw || !tokenRaw) continue;
+    const chainId = chainIdRaw.toLowerCase() as ChainId;
+    const token = tokenRaw.toUpperCase();
+    if (!EXPLORER_BASE_URLS[chainId]) continue;
+    if (!rails.has(chainId)) rails.set(chainId, new Set());
+    rails.get(chainId)?.add(token);
   }
   return rails;
 }
 
 export function buildPayConfig(): PayConfig {
   const chains: Record<string, PayChainConfig> = {};
-  const rails = publicPaymentRails();
+  const publicRails = configuredPublicRails();
   for (const chain of EVM_CHAINS) {
-    const liveTokens = rails.get(chain.id);
-    if (!liveTokens) continue;
+    const enabledTokens = publicRails.get(chain.id);
+    if (!enabledTokens) continue;
     const tokens = chain.tokens
-      .filter((token) => liveTokens.has(token.symbol.toUpperCase()))
+      .filter((token) => enabledTokens.has(token.symbol.toUpperCase()))
       .map((token) => ({
         symbol: token.symbol,
         address: token.address,
         decimals: token.decimals,
       }));
-    if (tokens.length === 0) continue;
+    if (!tokens.length) continue;
+
     chains[chain.id] = {
       chainId: chain.chainId,
       name: chain.name,

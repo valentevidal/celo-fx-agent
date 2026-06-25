@@ -3,9 +3,6 @@ import test from 'node:test';
 
 const originalFetch = globalThis.fetch;
 const originalSwitchKey = process.env.SWITCH_SERVICE_KEY;
-const originalLiveCurrencies = process.env.LIVE_PAYOUT_CURRENCIES;
-const originalSettleyLiveCurrencies = process.env.SETTLEY_LIVE_PAYOUT_CURRENCIES;
-const originalSwitchChannel = process.env.SWITCH_CHANNEL;
 
 process.env.SWITCH_SERVICE_KEY = 'switch_test_service_key';
 
@@ -16,20 +13,11 @@ test.after(() => {
   } else {
     process.env.SWITCH_SERVICE_KEY = originalSwitchKey;
   }
-  if (originalLiveCurrencies === undefined) delete process.env.LIVE_PAYOUT_CURRENCIES;
-  else process.env.LIVE_PAYOUT_CURRENCIES = originalLiveCurrencies;
-  if (originalSettleyLiveCurrencies === undefined) delete process.env.SETTLEY_LIVE_PAYOUT_CURRENCIES;
-  else process.env.SETTLEY_LIVE_PAYOUT_CURRENCIES = originalSettleyLiveCurrencies;
-  if (originalSwitchChannel === undefined) delete process.env.SWITCH_CHANNEL;
-  else process.env.SWITCH_CHANNEL = originalSwitchChannel;
 });
 
-test('refreshCurrencies repopulates CURRENCIES only for approved live Switch bank coverage', async () => {
+test('refreshCurrencies repopulates CURRENCIES from live Switch coverage', async () => {
   const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
   __resetSwitchCoverageCacheForTests();
-  delete process.env.LIVE_PAYOUT_CURRENCIES;
-  delete process.env.SETTLEY_LIVE_PAYOUT_CURRENCIES;
-  process.env.SWITCH_CHANNEL = 'BANK';
 
   globalThis.fetch = (async () => new Response(JSON.stringify({
     success: true,
@@ -37,22 +25,24 @@ test('refreshCurrencies repopulates CURRENCIES only for approved live Switch ban
       { country: 'NG', currency: 'NGN', channel: ['BANK'], onramp: true },
       { country: 'GH', currency: 'GHS', channel: ['MOBILEMONEY'], onramp: true },
       { country: 'UG', currency: 'UGX', channel: ['MOBILEMONEY'], onramp: true },
-      { country: 'AU', currency: 'AUD', channel: ['BANK'], onramp: true },
     ],
   }), { status: 200 })) as typeof fetch;
 
   const { CURRENCIES, refreshCurrencies } = await import('../src/corridors');
   await refreshCurrencies();
 
-  assert.deepEqual(Object.keys(CURRENCIES).sort(), ['NGN']);
+  assert.deepEqual(Object.keys(CURRENCIES).sort(), ['GHS', 'NGN', 'UGX']);
   assert.equal(CURRENCIES.NGN.country, 'Nigeria');
+  assert.deepEqual(CURRENCIES.NGN.channels, ['BANK']);
+  assert.equal(CURRENCIES.GHS.country, 'Ghana');
+  assert.deepEqual(CURRENCIES.GHS.channels, ['MOBILEMONEY']);
+  assert.equal(CURRENCIES.UGX.country, 'Uganda');
+  assert.deepEqual(CURRENCIES.UGX.channels, ['MOBILEMONEY']);
 });
 
 test('refreshCurrencies leaves existing data untouched when Switch coverage is unreachable', async () => {
   const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
   __resetSwitchCoverageCacheForTests();
-  process.env.LIVE_PAYOUT_CURRENCIES = 'KES';
-  process.env.SWITCH_CHANNEL = 'BANK';
 
   globalThis.fetch = (async () => new Response(JSON.stringify({
     success: true,
@@ -69,7 +59,7 @@ test('refreshCurrencies leaves existing data untouched when Switch coverage is u
   assert.deepEqual(Object.keys(CURRENCIES), ['KES'], 'unreachable Switch should not wipe existing currencies');
 });
 
-test('minPayoutUsd applies per-corridor overrides with a $10 default', async () => {
+test('minPayoutUsd applies OnSwitch corridor minimums with a $10 default', async () => {
   const { minPayoutUsd } = await import('../src/corridors');
 
   assert.equal(minPayoutUsd('NGN'), 1);

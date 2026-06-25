@@ -2,12 +2,12 @@ import { Markup, type Telegraf } from 'telegraf';
 import { chainLabel, type ChainId } from '../chains';
 import { txExplorerUrl, fmt } from '../format';
 import { estimateUsdToCurrency } from '../fx';
-import { CURRENCIES, minPayoutUsd } from '../corridors';
+import { CURRENCIES, minPayoutUsd, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
 import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
 import { getDirectPaymentAsset } from '../settlement-asset';
-import { showTransferForm } from './transfer-form';
+import { KYC_THRESHOLD_USD, evaluateTransferCompliance } from '../compliance';
 import {
   parseWalletTransferPlan, executeWalletRefundPlan,
   parseCompletedRefundSourceTxHashes, pendingRefundTransfers,
@@ -15,12 +15,8 @@ import {
 import {
   getSession, saveSession, deleteSession, getClaim, setClaim, generateClaimCode,
   updateClaimStatus, markClaimFundedFromPending, getClaimBySourceTxHash, matchDeposit,
-  getSenderKyc, saveSenderKyc, getComplianceProfile, saveComplianceProfile,
-  type Claim, type Session,
+  getComplianceProfile, type Claim, type Session,
 } from '../state';
-
-/** Crypto transfers above this USD amount require identity verification before payment. */
-export const KYC_THRESHOLD_USD = Number(process.env.KYC_THRESHOLD_USD || '200');
 
 /**
  * Quote a USD→currency transfer and present the confirm/change summary to the
@@ -31,10 +27,7 @@ export async function processQuote(ctx: any, amount: number, code: string, recip
   const currency = CURRENCIES[code];
 
   if (!currency) {
-    s.stage = 'idle';
-    await saveSession(ctx.chat!.id, s);
-    ctx.reply(`I can't send to ${code} just yet — let's pick from the live list instead.`);
-    await showTransferForm(ctx, { amountUsd: amount, recipientName });
+    ctx.reply(`I can't send to ${code} just yet. I currently support: ${supportedCurrencyList()}.`);
     return;
   }
 
@@ -155,26 +148,20 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
   await saveSession(ctx.chat!.id, s);
 }
 
-/**
- * Create the payment reference/link and the pending claim, then prompt the
- * sender to pay. Split out from the confirm_payment action so the KYC name/ID
- * capture flow (text-router.ts) can call back into it once verification
- * completes, without duplicating the payment-creation logic.
- */
 export async function finalizeConfirmedPayment(
   ctx: any,
   s: Session,
   verified: NonNullable<Session['pendingVerificationData']>,
-  recipientName: string,
 ): Promise<void> {
   const PAY_API_BASE_URL = process.env.PAY_API_BASE_URL || '';
 
   // Transition to payment phase. No claim code exists yet.
   const paymentReference = createPaymentReference();
-  const data = { ...verified, recipientName, paymentReference };
+  const data = { ...verified, paymentReference };
   s.stage = 'awaiting_payment';
   s.pendingVerificationData = undefined;
   s.pendingPaymentData = data;
+  s.pendingComplianceData = undefined;
   await saveSession(ctx.chat!.id, s);
 
   const paymentLink = paymentUrl(paymentReference, data.amountUsd, {
@@ -201,7 +188,8 @@ export async function finalizeConfirmedPayment(
     createdAt: now,
     expiresAt: now + 5 * 60 * 1000,
     payoutDetails: {
-      recipientName: data.recipientName,
+      ...(verified.recipientName ? { recipientName: verified.recipientName } : {}),
+      complianceCheckedAt: new Date().toISOString(),
     },
   });
 
@@ -270,34 +258,28 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       }));
       return;
     }
-    const recipientName = verified.recipientName;
-
-    // Over-threshold transfers need identity verification and sanctions screening before payment.
-    // Collect KYC details (including wallet address), screen against sanctions, then approve/block.
-    // Once approved, sender can make future transfers without re-prompting.
-    if (verified.amountUsd > KYC_THRESHOLD_USD) {
-      const kyc = await getSenderKyc(ctx.chat!.id);
-      if (kyc && kyc.sanctionsScreened) {
-        // Already have KYC and sanctions screening - proceed to payment
-        await finalizeConfirmedPayment(ctx, s, verified, recipientName);
-        return;
-      }
-
-      // No KYC yet or not screened - start KYC flow
-      s.stage = 'awaiting_kyc_name';
-      s.pendingKycData = {};
+    const profile = await getComplianceProfile(ctx.chat!.id);
+    const decision = evaluateTransferCompliance(verified.amountUsd, profile);
+    if (decision.kind === 'collect_identity') {
+      s.stage = 'awaiting_compliance_name';
+      s.pendingComplianceData = undefined;
       await saveSession(ctx.chat!.id, s);
       ctx.reply(
-        `Since this transfer is over $${KYC_THRESHOLD_USD}, we need to verify your identity first.\n\n` +
-        `We'll ask for your full name, date of birth, country of residence, ID number, a photo of that ID, ` +
-        `phone number, email, and the wallet address you'll send from. ` +
-        `We'll screen the wallet against sanctions lists and store your details encrypted.\n\n` +
-        `What's your full legal name?`
+        `This transfer is over $${KYC_THRESHOLD_USD}, so it needs an identity review before we can show the payment link.\n\n` +
+        `Please enter your full legal name.`
       );
       return;
     }
+    if (decision.kind === 'pending_review') {
+      ctx.reply('Your identity review is still under review. We will unlock the payment link once it is approved.');
+      return;
+    }
+    if (decision.kind === 'block') {
+      ctx.reply('We cannot continue with this transfer because the sender is not eligible for this payment flow.');
+      return;
+    }
 
-    await finalizeConfirmedPayment(ctx, s, verified, recipientName);
+    await finalizeConfirmedPayment(ctx, s, verified);
   });
 
   bot.action('change_details', async (ctx) => {
@@ -310,7 +292,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
     s.pendingIntentData = undefined;
     s.pendingVerificationData = undefined;
     s.pendingPaymentData = undefined;
-    s.pendingKycData = undefined;
+    s.pendingComplianceData = undefined;
     await saveSession(ctx.chat!.id, s);
     ctx.reply(await transferDetailsReply({ reason: 'sender_changing_transfer_details' }));
   });

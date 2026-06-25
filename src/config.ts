@@ -14,7 +14,6 @@ export const config = {
   DAPP_URL: process.env.DAPP_URL || 'http://localhost:8080',
   PAY_API_BASE_URL: process.env.PAY_API_BASE_URL || '',
   API_CORS_ORIGIN: process.env.API_CORS_ORIGIN || '*',
-  SWITCH_PAYOUT_CURRENCY: process.env.SWITCH_CURRENCY || 'NGN',
   SWITCH_WEBHOOK_SECRET: (process.env.SWITCH_WEBHOOK_SECRET || '').trim(),
   ADMIN_USERNAME: (process.env.ADMIN_USERNAME || '').trim(),
   ADMIN_PASSWORD: (process.env.ADMIN_PASSWORD || '').trim(),

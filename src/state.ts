@@ -2,7 +2,6 @@ import { randomBytes } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import ws from 'ws';
 import { type ChainId } from './chains';
-import { encryptPii, decryptPii, hashPii } from './crypto-util';
 
 // Polyfill WebSocket for Node.js < 21 (required by @supabase/supabase-js realtime init)
 if (typeof globalThis.WebSocket === 'undefined') {
@@ -426,15 +425,7 @@ export type Stage =
   | 'awaiting_compliance_dob'
   | 'awaiting_compliance_country'
   | 'awaiting_compliance_id'
-  | 'awaiting_compliance_document'
-  | 'awaiting_kyc_name'
-  | 'awaiting_kyc_dob'
-  | 'awaiting_kyc_country'
-  | 'awaiting_kyc_id'
-  | 'awaiting_kyc_document'
-  | 'awaiting_kyc_phone'
-  | 'awaiting_kyc_email'
-  | 'awaiting_kyc_wallet';
+  | 'awaiting_compliance_document';
 
 export interface Session {
   stage: Stage;
@@ -488,18 +479,6 @@ export interface Session {
     countryOfResidence?: string;
     idNumberHash?: string;
     idNumberLast4?: string;
-    documentCountry?: string;
-  };
-  pendingKycData?: {
-    fullName?: string;
-    dateOfBirth?: string;
-    countryOfResidence?: string;
-    idNumber?: string;
-    documentVerified?: boolean;
-    docAttempts?: number;
-    phone?: string;
-    email?: string;
-    walletAddress?: string;
   };
   referredBy?: string;
   verifiedClaimPin?: string;
@@ -534,7 +513,6 @@ interface SessionRow {
   pending_payment_data: unknown;
   pending_bank_details: unknown;
   pending_compliance_data: unknown;
-  pending_kyc_data: unknown;
   referred_by: string | null;
   verified_claim_pin: string | null;
 }
@@ -562,7 +540,6 @@ function mapSessionRow(row: SessionRow): Session {
     pendingPaymentData: (row.pending_payment_data as Session['pendingPaymentData']) || undefined,
     pendingBankDetails: (row.pending_bank_details as Session['pendingBankDetails']) || undefined,
     pendingComplianceData: (row.pending_compliance_data as Session['pendingComplianceData']) || undefined,
-    pendingKycData: (row.pending_kyc_data as Session['pendingKycData']) || undefined,
     referredBy: row.referred_by || undefined,
     verifiedClaimPin: row.verified_claim_pin || undefined,
   };
@@ -592,7 +569,6 @@ function sessionToRow(chatId: number, s: Session) {
     pending_payment_data: s.pendingPaymentData ?? null,
     pending_bank_details: s.pendingBankDetails ?? null,
     pending_compliance_data: s.pendingComplianceData ?? null,
-    pending_kyc_data: s.pendingKycData ?? null,
     referred_by: s.referredBy ?? null,
     verified_claim_pin: s.verifiedClaimPin ?? null,
   };
@@ -634,95 +610,14 @@ export async function deleteSession(chatId: number): Promise<void> {
   if (error) console.error('deleteSession error:', error.message);
 }
 
-// ---------------------------------------------------------------------------
-// Sender KYC (Supabase) — persists per-chat identity capture independently of
-// the ephemeral session, so it survives /cancel and session expiry. Captured
-// once a sender's crypto-funded transfer exceeds KYC_THRESHOLD_USD; reused on
-// every later transfer above that threshold without re-prompting.
-//
-// GDPR posture: name/ID/phone/email are encrypted at rest (encryptPii) since
-// we have a legitimate need to read them back (compliance/support contact).
-// The ID number is also stored as a one-way hash (hashPii) so we can dedupe
-// senders without ever exposing the plaintext for that comparison. The raw
-// uploaded ID photo itself is never persisted — only the verified flag from
-// matching it against the typed name (see src/identity-scan.ts).
-// deleteSenderKyc() below supports right-to-erasure requests.
-// ---------------------------------------------------------------------------
-
-export interface SenderKyc {
-  fullName: string;
-  dateOfBirth?: string;
-  countryOfResidence?: string;
-  idNumber: string;
-  idNumberHash?: string;
-  idNumberLast4?: string;
-  phone: string;
-  email: string;
-  walletAddress?: string;
-  documentVerified: boolean;
-  sanctionsScreened?: boolean;
-}
-
-interface SenderKycRow {
-  chat_id: number;
-  full_name: string;
-  date_of_birth?: string;
-  country_of_residence?: string;
-  id_number: string;
-  id_number_hash?: string;
-  id_number_last4?: string;
-  phone: string;
-  email: string;
-  wallet_address?: string;
-  document_verified: boolean;
-  sanctions_screened?: boolean;
-}
-
-export async function getSenderKyc(chatId: number): Promise<SenderKyc | undefined> {
+export async function getSenderKyc(chatId: number): Promise<{ chatId: number } | undefined> {
   const { data, error } = await supabase()
     .from('sender_kyc')
-    .select('*')
+    .select('chat_id')
     .eq('chat_id', chatId)
     .maybeSingle();
   if (error) { console.error('getSenderKyc error:', error.message); return undefined; }
-  if (!data) return undefined;
-  const row = data as SenderKycRow;
-  return {
-    fullName: decryptPii(row.full_name),
-    dateOfBirth: row.date_of_birth,
-    countryOfResidence: row.country_of_residence,
-    idNumber: decryptPii(row.id_number),
-    idNumberHash: row.id_number_hash,
-    idNumberLast4: row.id_number_last4,
-    phone: decryptPii(row.phone),
-    email: decryptPii(row.email),
-    walletAddress: row.wallet_address,
-    documentVerified: row.document_verified,
-    sanctionsScreened: row.sanctions_screened,
-  };
-}
-
-export async function saveSenderKyc(chatId: number, kyc: SenderKyc): Promise<void> {
-  const { error } = await supabase()
-    .from('sender_kyc')
-    .upsert(
-      {
-        chat_id: chatId,
-        full_name: encryptPii(kyc.fullName),
-        date_of_birth: kyc.dateOfBirth,
-        country_of_residence: kyc.countryOfResidence,
-        id_number: encryptPii(kyc.idNumber),
-        id_number_hash: kyc.idNumberHash || hashPii(kyc.idNumber),
-        id_number_last4: kyc.idNumberLast4 || kyc.idNumber.slice(-4),
-        phone: encryptPii(kyc.phone),
-        email: encryptPii(kyc.email),
-        wallet_address: kyc.walletAddress,
-        document_verified: kyc.documentVerified,
-        sanctions_screened: kyc.sanctionsScreened,
-      },
-      { onConflict: 'chat_id' },
-    );
-  if (error) console.error('saveSenderKyc error:', error.message);
+  return data ? { chatId: Number(data.chat_id) } : undefined;
 }
 
 /** GDPR right-to-erasure: permanently deletes a sender's stored identity data. */
@@ -733,10 +628,6 @@ export async function deleteSenderKyc(chatId: number): Promise<void> {
     .eq('chat_id', chatId);
   if (error) console.error('deleteSenderKyc error:', error.message);
 }
-
-// ---------------------------------------------------------------------------
-// Compliance (Supabase) — over-threshold sender identity review.
-// ---------------------------------------------------------------------------
 
 function mapComplianceProfileRow(row: any): ComplianceProfile {
   return {

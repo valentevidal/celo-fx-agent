@@ -2,23 +2,19 @@ import { Markup, type Telegraf } from 'telegraf';
 import { chainLabel } from '../chains';
 import { txExplorerUrl, fmt } from '../format';
 import { sendEmail, buildClaimEmail } from '../email';
-import { CURRENCIES } from '../corridors';
+import { CURRENCIES, supportedCurrencyList } from '../corridors';
 import {
   cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
   senderNameReply, transferDetailsReply,
 } from '../llm';
-import { lookupBankAccount, type ParsedBankDetails } from '../switch';
+import { lookupBankAccount, supportsPayoutChannel, type ParsedBankDetails } from '../switch';
 import {
   parseWalletTransferPlan, executeWalletPayout, executeWalletPayoutPlan,
 } from '../payout';
 import {
   getSession, saveSession, deleteSession, getClaim, updateClaimStatus,
-  lockClaimForPayout, saveSenderKyc, saveComplianceProfile, saveComplianceDocument,
+  lockClaimForPayout, saveComplianceProfile, saveComplianceDocument,
 } from '../state';
-import { showTransferForm, updateTransferForm } from './transfer-form';
-import { payoutMethodKeyboard } from './keyboards';
-import { finalizeConfirmedPayment } from './payment-flow';
-import { scanDocumentAgainstName } from '../identity-scan';
 import {
   idNumberFingerprint, isAdult, isRestrictedCountry, normalizeCountryCode, parseDateOfBirth,
 } from '../compliance';
@@ -27,6 +23,9 @@ import {
   analyzeIdentityDocumentUpload, complianceDocumentRiskReason, ComplianceDocumentError,
   type ComplianceUploadFile,
 } from '../compliance-document';
+import { showTransferForm, updateTransferForm } from './transfer-form';
+import { payoutMethodKeyboard } from './keyboards';
+import { finalizeConfirmedPayment } from './payment-flow';
 
 /** Functions defined in sibling bot modules, injected to avoid circular imports. */
 export interface TextRouterDeps {
@@ -125,20 +124,6 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       return;
     }
 
-    // Extract country from OCR text (more reliable than self-declared)
-    const { extractCountryFromOcrText } = await import('../compliance-document');
-    const documentCountry = extractCountryFromOcrText(analysis.ocrText);
-    
-    // Use document country for sanctions screening if available, otherwise fall back to self-declared
-    const screeningCountry = documentCountry || pending.countryOfResidence;
-    
-    // Store document country in pending data for later cross-check
-    s.pendingComplianceData = {
-      ...pending,
-      documentCountry,
-    };
-    await saveSession(ctx.chat!.id, s);
-
     const documentSaved = await saveComplianceDocument(analysis.document);
     if (!documentSaved) {
       ctx.reply('We could not save your ID document review details. Please try again before paying.');
@@ -148,7 +133,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     const screening = await screenPersonWithOpenSanctions({
       fullName: pending.fullName,
       dateOfBirth: pending.dateOfBirth,
-      countryOfResidence: screeningCountry,
+      countryOfResidence: pending.countryOfResidence,
     });
     const topMatch = 'topMatch' in screening ? screening.topMatch : undefined;
     const screeningResult = {
@@ -179,7 +164,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       chatId: ctx.chat!.id,
       fullName: pending.fullName,
       dateOfBirth: pending.dateOfBirth,
-      countryOfResidence: screeningCountry,
+      countryOfResidence: pending.countryOfResidence,
       idNumberHash: pending.idNumberHash,
       idNumberLast4: pending.idNumberLast4,
       status,
@@ -198,11 +183,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     if (status === 'approved') {
       const verified = s.pendingVerificationData;
       s.pendingComplianceData = undefined;
-      if (!verified?.recipientName) {
-        ctx.reply('Your identity was approved, but the transfer details are missing. Please start a new transfer.');
-        return;
-      }
-      await finalizeConfirmedPayment(ctx, s, verified, verified.recipientName);
+      await finalizeConfirmedPayment(ctx, s, verified);
       return;
     }
 
@@ -377,255 +358,108 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       return;
     }
 
-    // --- Compliance identity capture (over-threshold transfers) ---
+    // --- Compliance identity review for over-threshold crypto transfers ---
     if (s.stage === 'awaiting_compliance_name' && s.pendingVerificationData) {
       const fullName = cleanName(text);
       if (!fullName || fullName.trim().split(/\s+/).length < 2) {
-        ctx.reply('Please enter the full legal name of the sender as it appears on their government ID.');
+        ctx.reply('Please enter your full legal name, including first and last name.');
         return;
       }
-      s.pendingComplianceData = { ...(s.pendingComplianceData || {}), fullName };
+
+      s.pendingComplianceData = { fullName };
       s.stage = 'awaiting_compliance_dob';
       await saveSession(ctx.chat!.id, s);
-      ctx.reply('Thanks. Now enter the sender date of birth in YYYY-MM-DD format.');
+      ctx.reply('Enter your date of birth in YYYY-MM-DD format.');
       return;
     }
 
     if (s.stage === 'awaiting_compliance_dob' && s.pendingVerificationData && s.pendingComplianceData?.fullName) {
-      const dob = parseDateOfBirth(text);
-      if (!dob) {
-        ctx.reply('Please enter the date of birth in YYYY-MM-DD format.');
+      const dateOfBirth = parseDateOfBirth(text);
+      if (!dateOfBirth) {
+        ctx.reply('Please enter a valid date of birth in YYYY-MM-DD format.');
         return;
       }
-      if (!isAdult(dob)) {
-        ctx.reply('The sender must be at least 18 years old to continue.');
+
+      if (!isAdult(dateOfBirth)) {
+        await saveComplianceProfile({
+          chatId: ctx.chat!.id,
+          fullName: s.pendingComplianceData.fullName,
+          dateOfBirth,
+          countryOfResidence: '',
+          idNumberHash: '',
+          idNumberLast4: '',
+          status: 'blocked',
+          riskReason: 'underage',
+        });
+        s.stage = 'idle';
+        s.pendingVerificationData = undefined;
+        s.pendingComplianceData = undefined;
+        await saveSession(ctx.chat!.id, s);
+        ctx.reply('You must be at least 18 to use this payment flow.');
         return;
       }
-      s.pendingComplianceData = { ...s.pendingComplianceData, dateOfBirth: dob };
+
+      s.pendingComplianceData = { ...s.pendingComplianceData, dateOfBirth };
       s.stage = 'awaiting_compliance_country';
       await saveSession(ctx.chat!.id, s);
-      ctx.reply('Now enter the sender country of residence (two-letter country code, e.g. NG, KE, ZA).');
+      ctx.reply('Enter your country of residence as a two-letter country code, for example GB or NG.');
       return;
     }
 
-    if (s.stage === 'awaiting_compliance_country' && s.pendingVerificationData && s.pendingComplianceData?.dateOfBirth) {
-      const country = normalizeCountryCode(text.trim());
-      if (!country) {
-        ctx.reply('Please enter a valid two-letter country code.');
+    if (s.stage === 'awaiting_compliance_country' && s.pendingVerificationData && s.pendingComplianceData?.fullName && s.pendingComplianceData?.dateOfBirth) {
+      const countryOfResidence = normalizeCountryCode(text);
+      if (!countryOfResidence) {
+        ctx.reply('Please enter a valid two-letter country code, for example GB or NG.');
         return;
       }
-      if (isRestrictedCountry(country)) {
-        ctx.reply('We cannot continue with this transfer because the sender country is restricted.');
+
+      if (isRestrictedCountry(countryOfResidence)) {
+        await saveComplianceProfile({
+          chatId: ctx.chat!.id,
+          fullName: s.pendingComplianceData.fullName,
+          dateOfBirth: s.pendingComplianceData.dateOfBirth,
+          countryOfResidence,
+          idNumberHash: '',
+          idNumberLast4: '',
+          status: 'blocked',
+          riskReason: 'restricted_jurisdiction',
+        });
+        s.stage = 'idle';
+        s.pendingVerificationData = undefined;
+        s.pendingComplianceData = undefined;
+        await saveSession(ctx.chat!.id, s);
+        ctx.reply('Settley Send is not supported from that country.');
         return;
       }
-      s.pendingComplianceData = { ...s.pendingComplianceData, countryOfResidence: country };
+
+      s.pendingComplianceData = { ...s.pendingComplianceData, countryOfResidence };
       s.stage = 'awaiting_compliance_id';
       await saveSession(ctx.chat!.id, s);
-      ctx.reply('Now enter the last 4 characters of the sender ID number.');
+      ctx.reply("Enter your government-issued ID number. We'll store a fingerprint, not the raw ID number.");
       return;
     }
 
-    if (s.stage === 'awaiting_compliance_id' && s.pendingVerificationData && s.pendingComplianceData?.countryOfResidence) {
-      const idNumber = text.trim().toUpperCase();
-      if (idNumber.length < 4) {
-        ctx.reply('Please enter at least the last 4 characters of the ID number.');
-        return;
-      }
-      const fingerprint = idNumberFingerprint(idNumber);
-      s.pendingComplianceData = {
-        ...s.pendingComplianceData,
-        idNumberHash: fingerprint.idNumberHash,
-        idNumberLast4: fingerprint.idNumberLast4,
-      };
-      s.stage = 'awaiting_compliance_document';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply(
-        'Upload a clear photo of the front of the sender government ID (passport, national ID, or driver license). ' +
-        'We will OCR it, match the name, and store the review record.'
-      );
-      return;
-    }
-
-    // --- KYC identity capture (crypto transfers over the KYC threshold) ---
-    if (s.stage === 'awaiting_kyc_name' && s.pendingVerificationData) {
-      const fullName = cleanName(text);
-      if (!fullName || fullName.trim().split(/\s+/).length < 2) {
-        ctx.reply("Please enter your full legal name (first and last name).");
-        return;
-      }
-
-      s.pendingKycData = { fullName };
-      s.stage = 'awaiting_kyc_dob';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply("What's your date of birth? (YYYY-MM-DD format)");
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_dob' && s.pendingVerificationData && s.pendingKycData?.fullName) {
-      const dob = text.trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-        ctx.reply("Please enter your date of birth in YYYY-MM-DD format. Example: 1990-01-15");
-        return;
-      }
-
-      s.pendingKycData = { ...s.pendingKycData, dateOfBirth: dob };
-      s.stage = 'awaiting_kyc_country';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply("What country do you live in?");
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_country' && s.pendingVerificationData && s.pendingKycData?.dateOfBirth) {
-      const country = cleanName(text);
-      if (!country || country.length < 2) {
-        ctx.reply("Please enter a valid country name.");
-        return;
-      }
-
-      s.pendingKycData = { ...s.pendingKycData, countryOfResidence: country };
-      s.stage = 'awaiting_kyc_id';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply("Thanks. Now enter your government-issued ID number (passport, national ID, or driver's license).");
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_id' && s.pendingVerificationData && s.pendingKycData?.countryOfResidence) {
+    if (
+      s.stage === 'awaiting_compliance_id'
+      && s.pendingVerificationData
+      && s.pendingComplianceData?.fullName
+      && s.pendingComplianceData?.dateOfBirth
+      && s.pendingComplianceData?.countryOfResidence
+    ) {
       const idNumber = text.trim();
-      if (idNumber.length < 4) {
+      if (idNumber.replace(/\s+/g, '').length < 4) {
         ctx.reply("That doesn't look like a valid ID number. Please try again.");
         return;
       }
 
-      s.pendingKycData = { ...s.pendingKycData, idNumber };
-      s.stage = 'awaiting_kyc_document';
+      const fingerprint = idNumberFingerprint(idNumber);
+      s.pendingComplianceData = {
+        ...s.pendingComplianceData,
+        ...fingerprint,
+      };
+      s.stage = 'awaiting_compliance_document';
       await saveSession(ctx.chat!.id, s);
-      ctx.reply(
-        "Now send a clear photo of the front of that ID (passport, national ID, or driver's license) " +
-        "so we can confirm it matches the name you gave us."
-      );
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_document' && s.pendingVerificationData) {
-      ctx.reply("Please send a photo of your ID, not text — tap the attachment icon and choose or take a picture.");
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_phone' && s.pendingVerificationData && s.pendingKycData?.idNumber) {
-      const phone = text.trim().replace(/\s/g, '');
-      if (!/^\+?\d{10,15}$/.test(phone)) {
-        ctx.reply("That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+234****6789`");
-        return;
-      }
-
-      s.pendingKycData = { ...s.pendingKycData, phone };
-      s.stage = 'awaiting_kyc_email';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply("What's your email address?");
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_email' && s.pendingVerificationData && s.pendingKycData?.phone) {
-      const email = text.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        ctx.reply("That doesn't look like a valid email address. Please try again.");
-        return;
-      }
-
-      s.pendingKycData = { ...s.pendingKycData, email };
-      s.stage = 'awaiting_kyc_wallet';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply("Last step — what's the wallet address you'll send from? (We'll screen it against sanctions lists.)");
-      return;
-    }
-
-    if (s.stage === 'awaiting_kyc_wallet' && s.pendingVerificationData && s.pendingKycData?.email) {
-      const walletAddress = text.trim();
-      if (walletAddress.length < 20) {
-        ctx.reply("That doesn't look like a valid wallet address. Please try again.");
-        return;
-      }
-
-      s.pendingKycData = { ...s.pendingKycData, walletAddress };
-
-      // Run sanctions screening against the wallet address
-      const { screenWalletAddress } = await import('../opensanctions');
-      const screeningResult = await screenWalletAddress(walletAddress);
-      const fullName = s.pendingKycData.fullName!;
-      const dateOfBirth = s.pendingKycData.dateOfBirth!;
-      const countryOfResidence = s.pendingKycData.countryOfResidence!;
-      const idNumber = s.pendingKycData.idNumber!;
-      const idFingerprint = idNumberFingerprint(idNumber);
-      const screeningProfileResult = { ...screeningResult };
-
-      if (screeningResult.kind === 'blocked') {
-        // Wallet is on sanctions list - block the user
-        await saveComplianceProfile({
-          chatId: ctx.chat!.id,
-          fullName,
-          dateOfBirth,
-          countryOfResidence,
-          idNumberHash: idFingerprint.idNumberHash,
-          idNumberLast4: idFingerprint.idNumberLast4,
-          status: 'blocked',
-          riskReason: screeningResult.reason,
-          provider: 'opensanctions',
-          providerReference: screeningResult.topMatch?.id,
-          screeningResult: screeningProfileResult,
-        });
-        ctx.reply(
-          "We're unable to proceed with this transfer. Your wallet address has been flagged for review. " +
-          "Please contact support if you believe this is an error."
-        );
-        s.stage = 'idle';
-        s.pendingKycData = undefined;
-        s.pendingVerificationData = undefined;
-        await saveSession(ctx.chat!.id, s);
-        return;
-      }
-
-      if (screeningResult.kind !== 'clear') {
-        await saveComplianceProfile({
-          chatId: ctx.chat!.id,
-          fullName,
-          dateOfBirth,
-          countryOfResidence,
-          idNumberHash: idFingerprint.idNumberHash,
-          idNumberLast4: idFingerprint.idNumberLast4,
-          status: 'pending_review',
-          riskReason: `opensanctions_${screeningResult.kind}`,
-          provider: screeningResult.kind === 'not_configured' ? 'manual' : 'opensanctions',
-          providerReference: screeningResult.topMatch?.id,
-          screeningResult: screeningProfileResult,
-        });
-        s.stage = 'awaiting_verification';
-        await saveSession(ctx.chat!.id, s);
-        ctx.reply(
-          "We couldn't automatically complete sanctions screening for that wallet. " +
-          "Your transfer is paused for manual review before we show a payment link."
-        );
-        return;
-      }
-
-      // Wallet passed screening - save KYC with sanctions_screened flag
-      await saveSenderKyc(ctx.chat!.id, {
-        fullName: s.pendingKycData.fullName!,
-        dateOfBirth: s.pendingKycData.dateOfBirth,
-        countryOfResidence: s.pendingKycData.countryOfResidence,
-        idNumber: s.pendingKycData.idNumber!,
-        phone: s.pendingKycData.phone!,
-        email: s.pendingKycData.email!,
-        walletAddress: s.pendingKycData.walletAddress,
-        documentVerified: s.pendingKycData.documentVerified ?? false,
-        sanctionsScreened: true,
-      });
-
-      ctx.reply("Identity verified and wallet screened. You're all set!");
-
-      const verified = s.pendingVerificationData;
-      const recipientName = verified.recipientName!;
-      s.pendingKycData = undefined;
-      await finalizeConfirmedPayment(ctx, s, verified, recipientName);
+      ctx.reply('Please upload a clear photo or image file of your government ID. We use it to compare the document text against the name and date of birth you provided.');
       return;
     }
 
@@ -784,9 +618,11 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       if (!isValid) return;
 
       if (method === 'bank') {
-        if (!process.env.SWITCH_SERVICE_KEY) {
+        const bankPayoutAvailable = Boolean(process.env.SWITCH_SERVICE_KEY)
+          && await supportsPayoutChannel(claim.currency, 'BANK').catch(() => false);
+        if (!bankPayoutAvailable) {
           ctx.reply(
-            `Bank payout isn't configured in this deployment.\n\nPlease choose another payout method.`,
+            `Bank payout isn't available for ${claim.currency} right now.\n\nPlease choose another payout method.`,
             payoutMethodKeyboard()
           );
           return;
@@ -939,12 +775,9 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       }
 
       if (method === 'airtime' || method === 'card') {
-        const bankAvailable = Boolean(process.env.SWITCH_SERVICE_KEY);
         ctx.reply(
           `${method === 'airtime' ? 'Airtime' : 'Virtual card'} payouts are not configured in this deployment yet.\n\n` +
-            (bankAvailable
-              ? 'Please choose bank or crypto wallet for a live payout.'
-              : 'Please choose crypto wallet for a live payout.'),
+            `Please choose bank (NGN) or crypto wallet for a live payout.`,
           payoutMethodKeyboard()
         );
         return;
@@ -994,10 +827,11 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     if (!currency) {
       if (code) {
         s.pendingIntentData = { ...draft, toCurrency: undefined };
-        s.stage = 'idle';
         await saveSession(ctx.chat!.id, s);
-        ctx.reply(`I can't send to ${code} just yet — let's pick from the live list instead.`);
-        await showTransferForm(ctx, { ...draft, toCurrency: undefined });
+        ctx.reply(
+          `I can't send to ${code} just yet. Right now I support:\n\n${supportedCurrencyList()}.\n\n` +
+            'Want to send to one of those instead?'
+        );
       } else {
         ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
       }
@@ -1026,45 +860,5 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       await ctx.reply(intent.greeting);
     }
     await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
-  });
-
-  // --- KYC document photo upload ---
-  // The uploaded image is only ever held in memory for the OCR match below —
-  // it is never written to disk or Supabase (data minimization).
-  bot.on('photo', async (ctx) => {
-    const s = await getSession(ctx.chat!.id);
-    if (s.stage !== 'awaiting_kyc_document' || !s.pendingKycData?.idNumber) return;
-
-    const photos = (ctx.message as any).photo as Array<{ file_id: string }>;
-    const largest = photos[photos.length - 1];
-    const fileUrl = await ctx.telegram.getFileLink(largest.file_id);
-    const res = await fetch(fileUrl.toString());
-    const buffer = Buffer.from(await res.arrayBuffer());
-
-    const attempts = (s.pendingKycData.docAttempts ?? 0) + 1;
-    const result = await scanDocumentAgainstName(buffer, s.pendingKycData.fullName!);
-
-    if (result.matched) {
-      s.pendingKycData = { ...s.pendingKycData, documentVerified: true };
-      s.stage = 'awaiting_kyc_phone';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply("Document confirmed ✅. What's your phone number (with country code)?\n\nExample: `+2348123456789`");
-      return;
-    }
-
-    if (attempts >= 3) {
-      s.pendingKycData = { ...s.pendingKycData, documentVerified: false, docAttempts: attempts };
-      s.stage = 'awaiting_kyc_phone';
-      await saveSession(ctx.chat!.id, s);
-      ctx.reply(
-        "We couldn't automatically confirm the photo matches your name, so it's been flagged for manual review — that won't block you right now.\n\n" +
-        "What's your phone number (with country code)?\n\nExample: `+2348123456789`"
-      );
-      return;
-    }
-
-    s.pendingKycData = { ...s.pendingKycData, docAttempts: attempts };
-    await saveSession(ctx.chat!.id, s);
-    ctx.reply("That photo doesn't look like it matches the name you gave us. Please send a clear, well-lit photo of the front of your ID.");
   });
 }

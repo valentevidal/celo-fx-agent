@@ -487,18 +487,13 @@
     </div>
 
     <div class="compliance-note">
-      <strong>Important:</strong> use the network and token shown on this page. Connect wallet when available, or copy the payment address and send from any wallet.
+      <strong>Important:</strong> send only the exact amount of USDC on Base to the address shown here. Do not send USDT, ETH, Solana assets, Celo assets, Arbitrum assets, or any other token/network.
     </div>
 
-    <div class="section-label">Network</div>
-    <div class="chain-grid" id="chainGrid">
-      <button class="chain-opt selected" data-chain="base">
-        <span class="chain-name">Base</span>
-        <span class="chain-tokens">USDC only</span>
-      </button>
-    </div>
+    <div class="section-label">Payment rail</div>
+    <div class="chain-grid" id="chainGrid"></div>
     <div class="network-hint" id="networkHint">
-      We support Base USDC right now. More networks are on the way.
+      Base USDC is live today. Solana and additional rails are planned, but they are not active for this payment.
     </div>
 
     <div class="section-label">Payment method</div>
@@ -545,6 +540,7 @@
     const connectStatus = document.getElementById('connectStatus');
     const connectBtn = document.getElementById('connectBtn');
     const tokenSelect = document.getElementById('connectToken');
+    const chainGrid = document.getElementById('chainGrid');
     const copyBtn = document.querySelector('.copy-btn');
     const helpLink = document.getElementById('telegramHelpLink');
     const amountDisplay = document.getElementById('amountDisplay');
@@ -570,12 +566,26 @@
 
     const apiBase = resolveApiBase();
     const amountRaw = params.get('amount') || '50';
+    const PAYMENT_RAILS = {
+      base: {
+        name: 'Base',
+        status: 'active',
+        statusLabel: 'Live now',
+        tokens: [{ symbol: 'USDC' }],
+      },
+      solana: {
+        name: 'Solana',
+        status: 'planned',
+        statusLabel: 'Planned next',
+        tokens: [{ symbol: 'USDC' }],
+      },
+    };
 
     // Networks shown on this page. Everything else (router/factory/token
     // addresses) comes from /api/pay-config — nothing financial is
     // hardcoded here, so this list is the only thing to edit when another
     // network is ready to go live.
-    const VISIBLE_CHAINS = ['base'];
+    const VISIBLE_CHAINS = Object.keys(PAYMENT_RAILS);
 
     let EXPLORERS = {};
     let CHAIN_TOKENS = {};
@@ -630,9 +640,9 @@
     }
 
     function renderTokenOptions() {
-      const tokens = CHAIN_TOKENS[selectedChain] || [];
+      const tokens = CHAIN_TOKENS[selectedChain] || PAYMENT_RAILS[selectedChain]?.tokens || [];
       tokenSelect.innerHTML = tokens.map((token) => (
-        `<option value="${token.symbol}">${token.symbol} (${token.decimals} decimals)</option>`
+        `<option value="${token.symbol}">${token.symbol}${token.decimals ? ` (${token.decimals} decimals)` : ''}</option>`
       )).join('');
       tokenSelect.disabled = tokens.length === 0;
       // Copy-address mode only ever resolves a deterministic deposit address for
@@ -643,21 +653,45 @@
       }
     }
 
+    function activeRailIds() {
+      return Object.entries(PAYMENT_RAILS)
+        .filter(([id, rail]) => rail.status === 'active' && CHAINS[id]?.supported)
+        .map(([id]) => id);
+    }
+
+    function renderRailOptions() {
+      const activeIds = activeRailIds();
+      chainGrid.innerHTML = Object.entries(PAYMENT_RAILS).map(([id, rail]) => {
+        const tokens = (CHAIN_TOKENS[id] || rail.tokens || []).map((token) => token.symbol).join(' · ');
+        const selected = id === selectedChain ? ' selected' : '';
+        const enabled = rail.status === 'active' && CHAINS[id]?.supported;
+        const disabled = enabled ? '' : ' disabled';
+        return (
+          `<button class="chain-opt${selected}" data-chain="${id}"${disabled}>` +
+          `<span class="chain-name">${rail.name}</span>` +
+          `<span class="chain-tokens">${enabled ? `${tokens} only` : rail.statusLabel}</span>` +
+          `</button>`
+        );
+      }).join('');
+      if (!activeIds.includes(selectedChain)) selectedChain = activeIds[0] || selectedChain || Object.keys(PAYMENT_RAILS)[0];
+      chainGrid.querySelectorAll('.chain-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rail = PAYMENT_RAILS[btn.dataset.chain];
+          if (!rail || rail.status !== 'active' || !CHAINS[btn.dataset.chain]?.supported) return;
+          chainGrid.querySelectorAll('.chain-opt').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          selectedChain = btn.dataset.chain;
+          updateAddress();
+        });
+      });
+    }
+
     let selectedChain = 'base';
     let depositAddress = '';
     let pollInterval;
     let hasReportedApiError = false;
     let payConfigLoadFailed = false;
     let expiresAt = Date.now() + 5 * 60 * 1000;
-
-    document.querySelectorAll('.chain-opt').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.chain-opt').forEach(b => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        selectedChain = btn.dataset.chain;
-        updateAddress();
-      });
-    });
 
     tokenSelect.addEventListener('change', updateAddress);
 
@@ -678,7 +712,9 @@
           CHAINS[id] = {
             chainId: chain.chainId,
             name: chain.name,
+            explorer: chain.explorer,
             paymentRouter: chain.paymentRouter || '',
+            tokens: chain.tokens || [],
             supported: Boolean(chain.paymentRouter) || Boolean(chain.depositFactory),
           };
         }
@@ -715,7 +751,7 @@
         if (!res.ok) throw new Error(data.error || 'Payment address unavailable');
         depositAddress = data.depositAddress;
         addressText.textContent = depositAddress;
-        amountSub.textContent = `${data.token} on ${CHAINS[data.chain]?.name || data.chain}`;
+        amountSub.textContent = `${data.token} on ${PAYMENT_RAILS[data.chain]?.name || data.chain}`;
         copyBtn.disabled = false;
       } catch (err) {
         depositAddress = '';
@@ -730,6 +766,7 @@
 
     function updateAddress() {
       const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
+      const rail = PAYMENT_RAILS[selectedChain] || { name: chain.name, statusLabel: 'not active' };
       if (payConfigLoadFailed) {
         networkHint.classList.remove('warn');
         networkHint.classList.add('danger');
@@ -741,7 +778,7 @@
         tokenSelect.disabled = true;
         return;
       }
-      const supported = Boolean(chain.supported);
+      const supported = Boolean(chain.supported && rail.status === 'active');
       const walletSupported = supported && Boolean(chain.paymentRouter);
       renderTokenOptions();
       const selectedSymbol = tokenSelect.value;
@@ -750,34 +787,33 @@
       document.getElementById('methodConnect').disabled = !walletSupported;
       document.getElementById('methodAddress').disabled = !supported;
       tokenSelect.disabled = !supported || (CHAIN_TOKENS[selectedChain] || []).length === 0;
-      amountSub.textContent = selectedSymbol ? `${selectedSymbol} on ${chain.name}` : chain.name;
+      amountSub.textContent = selectedSymbol ? `${selectedSymbol} on ${rail.name || chain.name}` : (rail.name || chain.name);
 
       if (supported) {
         networkHint.classList.remove('warn');
         networkHint.classList.remove('danger');
-        // This hint describes the copied deposit address, which only ever
-        // resolves for USDC (see isDeterministicPaymentAsset server-side) —
-        // a USDT transfer to it would never be scanned or swept. Don't list
-        // tokens that aren't actually safe to send to that address.
-        const depositEligibleTokens = (CHAIN_TOKENS[selectedChain] || []).filter((t) => t.symbol === 'USDC');
-        const tokenList = depositEligibleTokens.length === 1
-          ? `${depositEligibleTokens[0].symbol} only`
-          : depositEligibleTokens.map((t) => t.symbol).join(' or ');
-        networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList || 'USDC'}. The copied address is unique to this payment.`;
+        const tokens = (CHAIN_TOKENS[selectedChain] || []);
+        const tokenList = tokens.length === 1
+          ? `${tokens[0].symbol} only`
+          : tokens.map((t) => t.symbol).join(' or ');
+        networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
         loadDepositAddress();
         showMethod('address');
         return;
       }
 
       networkHint.classList.add('warn');
-      networkHint.textContent = `${chain.name} is not active yet. Use Base for now.`;
+      networkHint.textContent = `${rail.name || chain.name} is ${(rail.statusLabel || 'not active').toLowerCase()}. Use the active rail for this payment.`;
       showMethod('connect');
       connectStatus.textContent = '';
       depositStatus.className = 'status';
-      depositStatus.textContent = `${chain.name} payments are not active yet.`;
+      depositStatus.textContent = `${rail.name || chain.name} payments are not active yet.`;
     }
 
-    loadPayConfig().then(updateAddress);
+    loadPayConfig().then(() => {
+      renderRailOptions();
+      updateAddress();
+    });
 
     function showMethod(method) {
       const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
@@ -852,7 +888,7 @@
           params: [{ from, to: routerAddress, data }],
         });
 
-        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${EXPLORERS[selectedChain] + txHash}" target="_blank" rel="noopener noreferrer">View transaction →</a>`;
+        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${chain.explorer + txHash}" target="_blank" rel="noopener noreferrer">View transaction →</a>`;
         depositStatus.className = 'status';
         depositStatus.innerHTML = '<span class="spinner"></span> Transaction submitted. Waiting for on-chain confirmation…';
       } catch (err) {

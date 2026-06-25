@@ -52,6 +52,7 @@ jobs:
 
       - name: Build Docker image
         run: docker build --tag celo-fx-agent:ci .
+        timeout-minutes: 20
 
   deploy:
     name: Deploy to Fly

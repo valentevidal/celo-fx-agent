@@ -7,7 +7,7 @@
   "scripts": {
     "start": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx src/index.ts",
     "dev": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx watch src/index.ts",
-    "test": "TELEGRAM_BOT_TOKEN=\"${TELEGRAM_BOT_TOKEN:-test-telegram-token}\" KYC_ENCRYPTION_KEY=\"${KYC_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}\" node --experimental-test-module-mocks --import tsx --test blog-build-review.test.cjs test/*.test.ts test/*.test.cjs",
+    "test": "node --experimental-test-module-mocks --import tsx --test blog-build-review.test.cjs test/*.test.ts test/*.test.cjs",
     "build:blog": "node build-blog.js",
     "typecheck": "tsc --noEmit",
     "serve": "npx --yes serve public -l 8080",
@@ -26,7 +26,7 @@
     "markdown-it": "^14.2.0",
     "sanitize-html": "^2.17.5",
     "telegraf": "^4.16.3",
-    "tesseract.js": "^7.0.0",
+    "tesseract.js": "^6.0.1",
     "tsx": "^4.22.4",
     "viem": "^2.52.2",
     "ws": "^8.21.0"

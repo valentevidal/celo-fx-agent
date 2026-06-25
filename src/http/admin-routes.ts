@@ -4,7 +4,8 @@ import { ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from '../config';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from '../admin';
 import { parseWalletTransferPlan } from '../payout';
 import {
-  getAllClaims, updateClaimStatus, getClaim, getUnmatchedDeposits,
+  getAllClaims, updateClaimStatus, getClaim, getUnmatchedDeposits, updateComplianceStatus,
+  type ComplianceStatus,
 } from '../state';
 import {
   refundClaimToPayer, refundDepositToSender, findUnmatchedDeposit,
@@ -157,6 +158,41 @@ export async function handleAdminRoute(
       reset.push(c.code);
     }
     sendJson(res, 200, { recovered: reset.length, codes: reset });
+    return true;
+  }
+
+  // ── /api/admin/compliance/review ──
+  if (req.method === 'POST' && path === '/api/admin/compliance/review') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { chatId?: number; status?: string; reviewer?: string; reason?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+
+    const chatId = Number(body.chatId);
+    if (!Number.isFinite(chatId) || chatId <= 0) {
+      sendJson(res, 400, { error: 'chatId is required' });
+      return true;
+    }
+    if (!['approved', 'rejected', 'blocked'].includes(body.status || '')) {
+      sendJson(res, 400, { error: 'status must be approved, rejected, or blocked' });
+      return true;
+    }
+
+    const updated = await updateComplianceStatus(chatId, body.status as ComplianceStatus, {
+      reviewedBy: body.reviewer || 'admin',
+      reviewedAt: new Date().toISOString(),
+      riskReason: body.reason,
+    });
+    if (!updated) {
+      sendJson(res, 404, { error: 'Compliance profile not found' });
+      return true;
+    }
+
+    sendJson(res, 200, { updated: true, chatId, status: body.status });
     return true;
   }
 
