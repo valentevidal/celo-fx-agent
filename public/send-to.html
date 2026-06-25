@@ -151,7 +151,7 @@
         <div class="rate-row"><span>Settley fee</span><strong>&lt; $0.01</strong></div>
         <div class="rate-row"><span>They receive</span><strong id="receiveLine">—</strong></div>
         <div class="rate-row receive"><span id="rateLabel">Live rate</span><strong id="rateLine">—</strong></div>
-        <p class="rate-disclaimer">Rate confirmed in Telegram before you pay. Bank payout depends on the country; wallet works everywhere.</p>
+        <p class="rate-disclaimer">Rate confirmed in Telegram before you pay. NGN bank payout is live when Switch is configured; wallet payout is also available.</p>
       </div>
 
       <h2>How it compares</h2>
@@ -169,7 +169,7 @@
 
       <h2>How it works</h2>
       <p><strong>1. Get a quote in Telegram.</strong> Tell the bot what to send and where. You see the rate and what they'll get before you pay.</p>
-      <p><strong>2. Pay from your wallet.</strong> Open the secure link and send USDT or USDC on Celo, Arbitrum, or Base. The link expires after 5 minutes.</p>
+      <p><strong>2. Pay from your wallet.</strong> Open the secure link and send the exact USDC amount on Base. The link expires after 5 minutes.</p>
       <p><strong>3. Share the code, they choose.</strong> Send them the claim code. They open it and pick how to receive — their bank account or a crypto wallet.</p>
 
       <h2>Send to</h2>
@@ -188,16 +188,6 @@
   <script>
     var CORRIDORS = {
       nigeria: { code: 'NGN', country: 'Nigeria', flag: '🇳🇬', rate: 1360 },
-      kenya: { code: 'KES', country: 'Kenya', flag: '🇰🇪', rate: 129 },
-      ghana: { code: 'GHS', country: 'Ghana', flag: '🇬🇭', rate: 11.1 },
-      'south-africa': { code: 'ZAR', country: 'South Africa', flag: '🇿🇦', rate: 16.2 },
-      'west-africa': { code: 'XOF', country: 'West Africa', flag: '🇨🇮', rate: 566 },
-      colombia: { code: 'COP', country: 'Colombia', flag: '🇨🇴', rate: 3500 },
-      brazil: { code: 'BRL', country: 'Brazil', flag: '🇧🇷', rate: 5.08 },
-      eurozone: { code: 'EUR', country: 'Eurozone', flag: '🇪🇺', rate: 0.86 },
-      australia: { code: 'AUD', country: 'Australia', flag: '🇦🇺', rate: 1.42 },
-      canada: { code: 'CAD', country: 'Canada', flag: '🇨🇦', rate: 1.4 },
-      philippines: { code: 'PHP', country: 'Philippines', flag: '🇵🇭', rate: 60.8 },
     };
 
     var slug = new URLSearchParams(window.location.search).get('country');

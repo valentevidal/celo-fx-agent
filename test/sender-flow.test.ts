@@ -51,15 +51,15 @@ test('resumes quote flow right after sender name when draft is complete', async 
   assert.equal(session.pendingVerificationData?.recipientName, 'Ada');
 });
 
-test('rejects an amount below the corridor minimum', async () => {
+test('rejects an amount below the live corridor minimum', async () => {
   const { store, processQuote } = wired;
   store.reset();
   await store.saveSession(203, { stage: 'idle', senderName: 'John' });
 
   const ctx = createCtx({ chatId: 203 });
-  await processQuote(ctx, 5, 'KES', 'Ada'); // KES has no override — default $10 minimum
+  await processQuote(ctx, 0.5, 'NGN', 'Ada');
 
-  assert.match(lastReplyText(ctx), /minimum transfer to Kenya \(KES\) is \$10/i);
+  assert.match(lastReplyText(ctx), /minimum transfer to Nigeria \(NGN\) is \$1/i);
   const session = await store.getSession(203);
   assert.notEqual(session.stage, 'awaiting_verification');
 });
@@ -157,6 +157,10 @@ test('requires identity capture (name, DOB, country, ID, document, phone, email,
   assert.equal(session.stage, 'awaiting_kyc_wallet');
   assert.equal(session.pendingKycData?.email, 'jane@example.com');
 
+  process.env.OPENSANCTIONS_API_KEY = 'test-key';
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    responses: { wallet: { results: [] } },
+  }), { status: 200 })) as typeof fetch;
   const walletCtx = createCtx({ chatId: 206, text: '0x1234567890abcdef1234567890abcdef12345678' });
   await triggerText(walletCtx);
   // After wallet screening, the flow completes and shows the payment message
@@ -171,11 +175,38 @@ test('requires identity capture (name, DOB, country, ID, document, phone, email,
   assert.equal(kyc?.dateOfBirth, '1990-01-15');
   assert.equal(kyc?.countryOfResidence, 'Nigeria');
   assert.equal(kyc?.idNumber, 'A1234567');
-  assert.equal(kyc?.phone, '+1234567890');
+  assert.equal(kyc?.phone, '+2348123456789');
   assert.equal(kyc?.email, 'jane@example.com');
   assert.equal(kyc?.walletAddress, '0x1234567890abcdef1234567890abcdef12345678');
   assert.equal(kyc?.documentVerified, true);
   assert.equal(kyc?.sanctionsScreened, true);
+});
+
+test('pauses over-threshold payment when wallet screening is not explicitly clear', async () => {
+  const { store, processQuote, triggerAction, triggerText, triggerPhoto } = wired;
+  store.reset();
+  identityScanState.result = { matched: true, confidence: 1 };
+  delete process.env.OPENSANCTIONS_API_KEY;
+  await store.saveSession(211, { stage: 'idle', senderName: 'John' });
+
+  const quoteCtx = createCtx({ chatId: 211 });
+  await processQuote(quoteCtx, 250, 'NGN', 'Ada');
+  await triggerAction('confirm_payment', createCtx({ chatId: 211 }));
+  await triggerText(createCtx({ chatId: 211, text: 'Jane Doe' }));
+  await triggerText(createCtx({ chatId: 211, text: '1990-01-15' }));
+  await triggerText(createCtx({ chatId: 211, text: 'Nigeria' }));
+  await triggerText(createCtx({ chatId: 211, text: 'A1234567' }));
+  await triggerPhoto(createCtx({ chatId: 211, photo: true }));
+  await triggerText(createCtx({ chatId: 211, text: '+2348123456789' }));
+  await triggerText(createCtx({ chatId: 211, text: 'jane@example.com' }));
+
+  const walletCtx = createCtx({ chatId: 211, text: '0x1234567890abcdef1234567890abcdef12345678' });
+  await triggerText(walletCtx);
+
+  assert.match(lastReplyText(walletCtx), /paused for manual review/i);
+  assert.equal((await store.getSenderKyc(211)), undefined);
+  assert.equal((await store.getSession(211)).stage, 'awaiting_verification');
+  assert.equal((await store.getComplianceProfile(211))?.status, 'pending_review');
 });
 
 test('flags the document for manual review after repeated mismatches instead of blocking the sender', async () => {

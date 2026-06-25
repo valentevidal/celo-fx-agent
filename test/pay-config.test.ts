@@ -7,7 +7,9 @@ test('pay config exposes router/factory addresses only when explicitly configure
   const previousBaseRouter = process.env.PAYMENT_ROUTER_BASE_ADDRESS;
   const previousBaseFactory = process.env.DEPOSIT_FACTORY_BASE_ADDRESS;
   const previousArbitrumRouter = process.env.PAYMENT_ROUTER_ARBITRUM_ADDRESS;
+  const previousPublicRails = process.env.PUBLIC_PAYMENT_RAILS;
   delete process.env.PAYMENT_ROUTER_ARBITRUM_ADDRESS;
+  process.env.PUBLIC_PAYMENT_RAILS = 'base:usdc';
   process.env.PAYMENT_ROUTER_BASE_ADDRESS = '0x1234567890123456789012345678901234567890';
   process.env.DEPOSIT_FACTORY_BASE_ADDRESS = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';
 
@@ -16,9 +18,9 @@ test('pay config exposes router/factory addresses only when explicitly configure
 
     assert.equal(config.chains.base.paymentRouter, '0x1234567890123456789012345678901234567890');
     assert.equal(config.chains.base.depositFactory, '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd');
-    assert.ok(config.chains.base.tokens.some((t) => t.symbol === 'USDC'));
+    assert.deepEqual(config.chains.base.tokens.map((t) => t.symbol), ['USDC']);
 
-    assert.equal(config.chains.arbitrum.paymentRouter, undefined);
+    assert.equal(config.chains.arbitrum, undefined);
   } finally {
     if (previousBaseRouter === undefined) delete process.env.PAYMENT_ROUTER_BASE_ADDRESS;
     else process.env.PAYMENT_ROUTER_BASE_ADDRESS = previousBaseRouter;
@@ -26,22 +28,29 @@ test('pay config exposes router/factory addresses only when explicitly configure
     else process.env.DEPOSIT_FACTORY_BASE_ADDRESS = previousBaseFactory;
     if (previousArbitrumRouter === undefined) delete process.env.PAYMENT_ROUTER_ARBITRUM_ADDRESS;
     else process.env.PAYMENT_ROUTER_ARBITRUM_ADDRESS = previousArbitrumRouter;
+    if (previousPublicRails === undefined) delete process.env.PUBLIC_PAYMENT_RAILS;
+    else process.env.PUBLIC_PAYMENT_RAILS = previousPublicRails;
   }
 });
 
-test('pay config never hardcodes an address — leaves a chain unconfigured when env is empty', () => {
+test('pay config hides rails unless they are explicitly live', () => {
   const previous = process.env.PAYMENT_ROUTER_CELO_ADDRESS;
+  const previousRails = process.env.PUBLIC_PAYMENT_RAILS;
   delete process.env.PAYMENT_ROUTER_CELO_ADDRESS;
   const previousFactory = process.env.DEPOSIT_FACTORY_CELO_ADDRESS;
   delete process.env.DEPOSIT_FACTORY_CELO_ADDRESS;
+  process.env.PUBLIC_PAYMENT_RAILS = 'base:usdc';
 
   try {
     const config = buildPayConfig();
-    assert.equal(config.chains.celo.paymentRouter, undefined);
-    assert.equal(config.chains.celo.depositFactory, undefined);
+    assert.equal(config.chains.celo, undefined);
+    assert.equal(config.chains.arbitrum, undefined);
+    assert.deepEqual(Object.keys(config.chains), ['base']);
   } finally {
     if (previous !== undefined) process.env.PAYMENT_ROUTER_CELO_ADDRESS = previous;
     if (previousFactory !== undefined) process.env.DEPOSIT_FACTORY_CELO_ADDRESS = previousFactory;
+    if (previousRails === undefined) delete process.env.PUBLIC_PAYMENT_RAILS;
+    else process.env.PUBLIC_PAYMENT_RAILS = previousRails;
   }
 });
 

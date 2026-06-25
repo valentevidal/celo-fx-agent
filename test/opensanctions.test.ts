@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { screenPersonWithOpenSanctions } from '../src/opensanctions';
+import { screenPersonWithOpenSanctions, screenWalletAddress } from '../src/opensanctions';
 
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.OPENSANCTIONS_API_KEY;
@@ -94,4 +94,47 @@ test('OpenSanctions screening fails closed when provider errors', async () => {
   });
 
   assert.equal(result.kind, 'error');
+});
+
+test('OpenSanctions wallet screening returns clear only on explicit no-match response', async () => {
+  process.env.OPENSANCTIONS_API_KEY = 'test-key';
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    responses: { wallet: { results: [] } },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await screenWalletAddress('0x1234567890abcdef1234567890abcdef12345678');
+
+  assert.equal(result.kind, 'clear');
+  assert.equal(result.matched, false);
+});
+
+test('OpenSanctions wallet screening fails closed when not configured', async () => {
+  delete process.env.OPENSANCTIONS_API_KEY;
+
+  const result = await screenWalletAddress('0x1234567890abcdef1234567890abcdef12345678');
+
+  assert.equal(result.kind, 'not_configured');
+  assert.equal(result.matched, false);
+});
+
+test('OpenSanctions wallet screening sends non-blocking matches to review', async () => {
+  process.env.OPENSANCTIONS_API_KEY = 'test-key';
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    responses: {
+      wallet: {
+        results: [{
+          id: 'wallet-pep',
+          caption: 'Wallet Holder',
+          score: 0.91,
+          datasets: ['pep_source'],
+          properties: { topics: ['role.pep'] },
+        }],
+      },
+    },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await screenWalletAddress('0x1234567890abcdef1234567890abcdef12345678');
+
+  assert.equal(result.kind, 'review');
+  assert.equal(result.topMatch?.id, 'wallet-pep');
 });

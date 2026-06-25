@@ -551,9 +551,28 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       // Run sanctions screening against the wallet address
       const { screenWalletAddress } = await import('../opensanctions');
       const screeningResult = await screenWalletAddress(walletAddress);
+      const fullName = s.pendingKycData.fullName!;
+      const dateOfBirth = s.pendingKycData.dateOfBirth!;
+      const countryOfResidence = s.pendingKycData.countryOfResidence!;
+      const idNumber = s.pendingKycData.idNumber!;
+      const idFingerprint = idNumberFingerprint(idNumber);
+      const screeningProfileResult = { ...screeningResult };
 
-      if (screeningResult.matched) {
+      if (screeningResult.kind === 'blocked') {
         // Wallet is on sanctions list - block the user
+        await saveComplianceProfile({
+          chatId: ctx.chat!.id,
+          fullName,
+          dateOfBirth,
+          countryOfResidence,
+          idNumberHash: idFingerprint.idNumberHash,
+          idNumberLast4: idFingerprint.idNumberLast4,
+          status: 'blocked',
+          riskReason: screeningResult.reason,
+          provider: 'opensanctions',
+          providerReference: screeningResult.topMatch?.id,
+          screeningResult: screeningProfileResult,
+        });
         ctx.reply(
           "We're unable to proceed with this transfer. Your wallet address has been flagged for review. " +
           "Please contact support if you believe this is an error."
@@ -562,6 +581,29 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         s.pendingKycData = undefined;
         s.pendingVerificationData = undefined;
         await saveSession(ctx.chat!.id, s);
+        return;
+      }
+
+      if (screeningResult.kind !== 'clear') {
+        await saveComplianceProfile({
+          chatId: ctx.chat!.id,
+          fullName,
+          dateOfBirth,
+          countryOfResidence,
+          idNumberHash: idFingerprint.idNumberHash,
+          idNumberLast4: idFingerprint.idNumberLast4,
+          status: 'pending_review',
+          riskReason: `opensanctions_${screeningResult.kind}`,
+          provider: screeningResult.kind === 'not_configured' ? 'manual' : 'opensanctions',
+          providerReference: screeningResult.topMatch?.id,
+          screeningResult: screeningProfileResult,
+        });
+        s.stage = 'awaiting_verification';
+        await saveSession(ctx.chat!.id, s);
+        ctx.reply(
+          "We couldn't automatically complete sanctions screening for that wallet. " +
+          "Your transfer is paused for manual review before we show a payment link."
+        );
         return;
       }
 

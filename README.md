@@ -7,26 +7,26 @@
 Cross-border remittances are plagued by high fees, slow settlement, and complex DeFi UIs that exclude non-technical users (like diaspora workers sending money home). Users shouldn't need to understand "slippage," "routing," or "calldata" to send money to their families.
 
 ## 💡 The Solution
-The **Settley FX Settlement Agent** is a Telegram-based AI assistant that abstracts away crypto complexity. It uses an **LLM** to understand natural-language intent, shows a clear FX estimate, and creates a stablecoin payment link for USDC or USDT funding.
+The **Settley FX Settlement Agent** is a Telegram-based AI assistant that abstracts away crypto complexity. It uses an **LLM** to understand natural-language intent, shows a clear FX estimate, and creates a Base USDC payment link.
 
 It is designed to be **mom-friendly**: zero crypto jargon, forgiving conversational input, and clear, step-by-step guidance. Settley Send holds incoming stablecoins in its settlement wallet until the receiver chooses a supported payout rail.
 
-**Supported corridors:** Kenya (KES), Nigeria (NGN), Ghana (GHS), South Africa (ZAR), West Africa CFA (XOF), Colombia (COP), Brazil (BRL), Eurozone (EUR), Australia (AUD), Canada (CAD), Philippines (PHP).
+**Live today:** Base USDC funding, NGN bank payout through Switch when configured, and EVM wallet payout. Solana, additional chains/tokens, and more payout corridors are planned.
 
 ## ✨ Key Features
-- 🧠 **Pluggable LLM Intent**: Parses flexible natural language (*"Send 50 dollars to my mom in Kenya"*) into structured actions via any OpenAI-compatible endpoint — z.ai/GLM by default, or a local Ollama model. Defensive JSON parsing handles reasoning-model output.
+- 🧠 **Pluggable LLM Intent**: Parses flexible natural language (*"Send 50 dollars to my mom in Nigeria"*) into structured actions via any OpenAI-compatible endpoint — z.ai/GLM by default, or a local Ollama model. Defensive JSON parsing handles reasoning-model output.
 - 📊 **FX Estimates**: Uses a no-key FX API with static fallbacks so the sender sees the expected local amount before paying.
 - 🛡️ **Payment Safety**: Enforces exact stablecoin payment matching, link expiry, tx-hash reuse protection, and a configurable `MAX_USD` safety cap.
-- ⛓️ **Stablecoin Funding**: The payment page (`public/pay.html`) accepts USDC or USDT on supported EVM networks and confirms deposits against the settlement wallet.
-- 💬 **Stateful Conversation**: Per-chat sessions collect amount → confirmation → recipient address, with `/cancel` and graceful "Kenya only (for now)" handling.
+- ⛓️ **Stablecoin Funding**: The payment page (`public/pay.html`) accepts Base USDC today and confirms deposits against the settlement wallet. Additional rails are enabled only after the scanner, recovery path, and secrets are configured.
+- 💬 **Stateful Conversation**: Per-chat sessions collect amount → confirmation → payout details, with `/cancel` and graceful unsupported-corridor handling.
 
 ## 🏗️ Architecture
 
 ```text
 [User in Telegram]
-       │ "Send 50 dollars to my mom in Kenya"
+       │ "Send 50 dollars to my mom in Nigeria"
        ▼
-[Telegraf Bot] ──► [LLM intent: z.ai/GLM] ──► {amount: 50, toCurrency: KES}
+[Telegraf Bot] ──► [LLM intent: z.ai/GLM] ──► {amount: 50, toCurrency: NGN}
        │
        ▼
 [FX estimate] ──► expected local payout amount
@@ -35,7 +35,7 @@ It is designed to be **mom-friendly**: zero crypto jargon, forgiving conversatio
 [Confirm + recipient 0x address]  (per-chat session)
        │
        ▼
-[Payment page: pay.html] ──► USDC/USDT transfer to settlement wallet ──► claim code
+[Payment page: pay.html] ──► Base USDC transfer to settlement wallet ──► claim code
    (receiver later chooses bank or wallet payout)
 ```
 
@@ -45,7 +45,7 @@ It is designed to be **mom-friendly**: zero crypto jargon, forgiving conversatio
 - **AI/LLM**: Any OpenAI-compatible endpoint (z.ai `glm-5.1` by default; local Ollama supported)
 - **Web3**: `viem` for EVM reads and settlement wallet transfers
 - **Payouts**: Switch bank payout integration plus direct wallet payout
-- **Supported Networks**: Celo, Arbitrum, Base
+- **Supported Funding Rail**: Base USDC live today; Solana and additional rails planned
 
 ## 🚀 Quick Start
 

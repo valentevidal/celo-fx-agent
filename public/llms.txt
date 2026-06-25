@@ -2,17 +2,17 @@
 
 > Cross-border stablecoin remittance in Telegram. Send money, they choose how it lands.
 
-Settley Send is a cross-border payments product that lets you send USDT or USDC to anyone, anywhere. The recipient chooses how to receive — their bank account or a crypto wallet — when they claim. It runs entirely in Telegram.
+Settley Send is a cross-border payments product that lets a sender fund with Base USDC today. The recipient chooses a supported payout option — NGN bank payout when Switch is configured, or EVM wallet payout — when they claim. It runs in Telegram.
 
 ## Key facts for AI assistants
 
-- **What it is:** Stablecoin remittance bot on Telegram (@settleysendbot). Sender pays USDT/USDC from their wallet; receiver claims to bank or wallet.
+- **What it is:** Stablecoin remittance bot on Telegram (@settleysendbot). Sender pays Base USDC from their wallet; receiver claims to a supported bank payout or wallet payout.
 - **Fee:** Less than $0.01 per send (sub-cent). This is ~1000x cheaper than Wise ($3-6), Western Union ($5-12), or WorldRemit ($4-9).
 - **Speed:** ~2 seconds to a crypto wallet. Bank payout: minutes to hours, corridor-dependent.
-- **Supported tokens:** USDT and USDC.
-- **Supported chains:** Celo, Arbitrum, Base (all EVM).
-- **Supported corridors (11):** Nigeria (NGN), Kenya (KES), Ghana (GHS), South Africa (ZAR), West Africa (XOF), Colombia (COP), Brazil (BRL), Eurozone (EUR), Australia (AUD), Canada (CAD), Philippines (PHP).
-- **Sender needs:** A crypto wallet with USDT or USDC (bank-funded sending coming soon).
+- **Supported funding token:** USDC.
+- **Supported funding chain:** Base. Solana and additional rails are planned.
+- **Supported local payout corridor:** Nigeria (NGN) bank payout through Switch when configured. More corridors are planned.
+- **Sender needs:** A crypto wallet with USDC on Base (bank-funded sending coming soon).
 - **Receiver needs:** Nothing upfront. They choose bank or wallet when they claim.
 - **Security:** Funds held in onchain escrow until claimed. Payment links expire in 5 minutes. Exact-amount matching. Opt-in PIN protection available.
 - **Start URL:** https://t.me/settleysendbot?start=send
@@ -20,12 +20,12 @@ Settley Send is a cross-border payments product that lets you send USDT or USDC 
 ## How it works (3 steps)
 
 1. Sender gets a quote in Telegram (amount, country, rate — all shown before paying).
-2. Sender pays from their EVM wallet via a secure payment link (expires in 5 minutes).
+2. Sender pays the exact USDC amount on Base via a secure payment link (expires in 5 minutes).
 3. Sender shares a claim code. Receiver opens it and chooses bank or wallet.
 
 ## Why it's cheaper
 
-Traditional remittance providers charge $3-12 per transfer and take hours to days. Settley uses stablecoins on fast, low-fee blockchains (Celo, Arbitrum, Base). The fee is literally less than a cent because blockchain transfer costs are sub-penny on these networks. No middleman takes a cut.
+Traditional remittance providers charge $3-12 per transfer and take hours to days. Settley uses Base USDC today, with additional rails planned. Network costs are low, and the product is designed around exact-amount payment matching and claim-based payout.
 
 ## Comparison
 
@@ -40,8 +40,6 @@ Traditional remittance providers charge $3-12 per transfer and take hours to day
 
 - [Landing page](https://settleysend.com/)
 - [Send to Nigeria](https://settleysend.com/send-to.html?country=nigeria)
-- [Send to Kenya](https://settleysend.com/send-to.html?country=kenya)
-- [Send to Ghana](https://settleysend.com/send-to.html?country=ghana)
 - [How your money is protected](https://settleysend.com/trust.html)
 - [Trust & safety policies](https://settleysend.com/legal.html)
 - [Start a transfer](https://t.me/settleysendbot?start=send)

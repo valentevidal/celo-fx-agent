@@ -13,9 +13,11 @@ export interface OpenSanctionsMatchSummary {
 }
 
 export interface WalletScreeningResult {
+  kind: 'not_configured' | 'clear' | 'review' | 'blocked' | 'error';
   matched: boolean;
   reason: string;
   matches: OpenSanctionsMatchSummary[];
+  topMatch?: OpenSanctionsMatchSummary;
 }
 
 export type OpenSanctionsDecision =
@@ -148,8 +150,7 @@ export async function screenWalletAddress(
 ): Promise<WalletScreeningResult> {
   const key = apiKey();
   if (!key) {
-    // If not configured, allow the transaction (fail open for wallet screening)
-    return { matched: false, reason: 'not_configured', matches: [] };
+    return { kind: 'not_configured', matched: false, reason: 'OPENSANCTIONS_API_KEY is not configured', matches: [] };
   }
 
   const baseUrl = (process.env.OPENSANCTIONS_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
@@ -182,9 +183,8 @@ export async function screenWalletAddress(
 
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      // On error, fail open (allow transaction) but log
       console.error(`OpenSanctions wallet screening HTTP ${response.status}:`, body?.message);
-      return { matched: false, reason: `http_error_${response.status}`, matches: [] };
+      return { kind: 'error', matched: false, reason: `http_error_${response.status}`, matches: [] };
     }
 
     const rawResults = body?.responses?.wallet?.results;
@@ -192,25 +192,33 @@ export async function screenWalletAddress(
       ? rawResults.map(matchSummary).filter((match) => match.score >= minScore())
       : [];
 
-    // Check if any matches have blocking topics (sanctions, crime, terror, etc.)
-    const hasBlockingMatch = matches.some((match) =>
-      match.topics.some(isBlockingTopic)
-    );
+    if (matches.length === 0) {
+      return { kind: 'clear', matched: false, reason: 'no_sanctions_matches', matches: [] };
+    }
 
-    if (hasBlockingMatch) {
+    // Check if any matches have blocking topics (sanctions, crime, terror, etc.)
+    const blockingMatch = matches.find((match) => match.topics.some(isBlockingTopic));
+    if (blockingMatch) {
       return {
+        kind: 'blocked',
         matched: true,
         reason: 'wallet_on_sanctions_list',
         matches,
+        topMatch: blockingMatch,
       };
     }
 
-    // No blocking matches found
-    return { matched: false, reason: 'no_sanctions_matches', matches };
+    return {
+      kind: 'review',
+      matched: false,
+      reason: 'possible_wallet_watchlist_match',
+      matches,
+      topMatch: matches[0],
+    };
   } catch (error) {
-    // On error, fail open (allow transaction) but log
     console.error('OpenSanctions wallet screening error:', error);
     return {
+      kind: 'error',
       matched: false,
       reason: 'screening_error',
       matches: [],
