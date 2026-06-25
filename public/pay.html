@@ -755,11 +755,15 @@
       if (supported) {
         networkHint.classList.remove('warn');
         networkHint.classList.remove('danger');
-        const tokens = (CHAIN_TOKENS[selectedChain] || []);
-        const tokenList = tokens.length === 1
-          ? `${tokens[0].symbol} only`
-          : tokens.map((t) => t.symbol).join(' or ');
-        networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
+        // This hint describes the copied deposit address, which only ever
+        // resolves for USDC (see isDeterministicPaymentAsset server-side) —
+        // a USDT transfer to it would never be scanned or swept. Don't list
+        // tokens that aren't actually safe to send to that address.
+        const depositEligibleTokens = (CHAIN_TOKENS[selectedChain] || []).filter((t) => t.symbol === 'USDC');
+        const tokenList = depositEligibleTokens.length === 1
+          ? `${depositEligibleTokens[0].symbol} only`
+          : depositEligibleTokens.map((t) => t.symbol).join(' or ');
+        networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList || 'USDC'}. The copied address is unique to this payment.`;
         loadDepositAddress();
         showMethod('address');
         return;
