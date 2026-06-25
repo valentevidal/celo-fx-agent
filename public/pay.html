@@ -635,6 +635,12 @@
         `<option value="${token.symbol}">${token.symbol} (${token.decimals} decimals)</option>`
       )).join('');
       tokenSelect.disabled = tokens.length === 0;
+      // Copy-address mode only ever resolves a deterministic deposit address for
+      // USDC (see isDeterministicPaymentAsset) — default to it so the address
+      // isn't "unavailable" on first load when USDT happens to list first.
+      if (tokens.some((token) => token.symbol === 'USDC')) {
+        tokenSelect.value = 'USDC';
+      }
     }
 
     let selectedChain = 'base';
