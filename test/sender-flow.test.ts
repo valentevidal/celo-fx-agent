@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 import { createCtx, lastReplyText } from './helpers/bot-harness';
-import { wireBot, type WiredBot } from './helpers/wire-bot';
+import { wireBot, identityScanState, type WiredBot } from './helpers/wire-bot';
 
 let wired: WiredBot;
 
@@ -90,9 +90,10 @@ test('routes an unsupported currency to the live transfer form instead of a text
   assert.equal(session.stage, 'idle');
 });
 
-test('requires identity capture before a payment link for crypto transfers over $200', async () => {
-  const { store, processQuote, triggerAction, triggerText } = wired;
+test('requires identity capture (name, ID, document, phone, email) before a payment link for crypto transfers over $200', async () => {
+  const { store, processQuote, triggerAction, triggerText, triggerPhoto } = wired;
   store.reset();
+  identityScanState.result = { matched: true, confidence: 1 };
   await store.saveSession(206, { stage: 'idle', senderName: 'John' });
 
   const quoteCtx = createCtx({ chatId: 206 });
@@ -115,7 +116,32 @@ test('requires identity capture before a payment link for crypto transfers over 
 
   const idCtx = createCtx({ chatId: 206, text: 'A1234567' });
   await triggerText(idCtx);
-  assert.match(lastReplyText(idCtx), /now send the payment/i);
+  assert.match(lastReplyText(idCtx), /send a clear photo/i);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_document');
+
+  // A text message instead of a photo is rejected without losing the draft.
+  const wrongKindCtx = createCtx({ chatId: 206, text: 'oops' });
+  await triggerText(wrongKindCtx);
+  assert.match(lastReplyText(wrongKindCtx), /send a photo/i);
+  assert.equal((await store.getSession(206)).stage, 'awaiting_kyc_document');
+
+  const photoCtx = createCtx({ chatId: 206, photo: true });
+  await triggerPhoto(photoCtx);
+  assert.match(lastReplyText(photoCtx), /document confirmed/i);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_phone');
+  assert.equal(session.pendingKycData?.documentVerified, true);
+
+  const phoneCtx = createCtx({ chatId: 206, text: '+2348123456789' });
+  await triggerText(phoneCtx);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_email');
+  assert.equal(session.pendingKycData?.phone, '+2348123456789');
+
+  const emailCtx = createCtx({ chatId: 206, text: 'jane@example.com' });
+  await triggerText(emailCtx);
+  assert.match(lastReplyText(emailCtx), /now send the payment/i);
 
   session = await store.getSession(206);
   assert.equal(session.stage, 'awaiting_payment');
@@ -124,12 +150,50 @@ test('requires identity capture before a payment link for crypto transfers over 
   const kyc = await store.getSenderKyc(206);
   assert.equal(kyc?.fullName, 'Jane Doe');
   assert.equal(kyc?.idNumber, 'A1234567');
+  assert.equal(kyc?.phone, '+2348123456789');
+  assert.equal(kyc?.email, 'jane@example.com');
+  assert.equal(kyc?.documentVerified, true);
+});
+
+test('flags the document for manual review after repeated mismatches instead of blocking the sender', async () => {
+  const { store, processQuote, triggerAction, triggerText, triggerPhoto } = wired;
+  store.reset();
+  identityScanState.result = { matched: false, confidence: 0 };
+  await store.saveSession(209, { stage: 'idle', senderName: 'John' });
+
+  const quoteCtx = createCtx({ chatId: 209 });
+  await processQuote(quoteCtx, 250, 'NGN', 'Ada');
+  const confirmCtx = createCtx({ chatId: 209 });
+  await triggerAction('confirm_payment', confirmCtx);
+
+  await triggerText(createCtx({ chatId: 209, text: 'Jane Doe' }));
+  await triggerText(createCtx({ chatId: 209, text: 'A1234567' }));
+
+  await triggerPhoto(createCtx({ chatId: 209, photo: true }));
+  assert.equal((await store.getSession(209)).stage, 'awaiting_kyc_document');
+  await triggerPhoto(createCtx({ chatId: 209, photo: true }));
+  assert.equal((await store.getSession(209)).stage, 'awaiting_kyc_document');
+  const thirdPhotoCtx = createCtx({ chatId: 209, photo: true });
+  await triggerPhoto(thirdPhotoCtx);
+
+  assert.match(lastReplyText(thirdPhotoCtx), /flagged for manual review/i);
+  const session = await store.getSession(209);
+  assert.equal(session.stage, 'awaiting_kyc_phone');
+  assert.equal(session.pendingKycData?.documentVerified, false);
+
+  identityScanState.result = { matched: true, confidence: 1 };
 });
 
 test('reuses a previously captured identity without re-prompting', async () => {
   const { store, processQuote, triggerAction } = wired;
   store.reset();
-  await store.saveSenderKyc(207, { fullName: 'Jane Doe', idNumber: 'A1234567' });
+  await store.saveSenderKyc(207, {
+    fullName: 'Jane Doe',
+    idNumber: 'A1234567',
+    phone: '+2348123456789',
+    email: 'jane@example.com',
+    documentVerified: true,
+  });
   await store.saveSession(207, { stage: 'idle', senderName: 'John' });
 
   const quoteCtx = createCtx({ chatId: 207 });
@@ -141,6 +205,28 @@ test('reuses a previously captured identity without re-prompting', async () => {
   assert.match(lastReplyText(confirmCtx), /now send the payment/i);
   const session = await store.getSession(207);
   assert.equal(session.stage, 'awaiting_payment');
+});
+
+test('/forgetme deletes stored identity data', async () => {
+  const { store, triggerCommand } = wired;
+  store.reset();
+  await store.saveSenderKyc(210, {
+    fullName: 'Jane Doe',
+    idNumber: 'A1234567',
+    phone: '+2348123456789',
+    email: 'jane@example.com',
+    documentVerified: true,
+  });
+
+  const ctx = createCtx({ chatId: 210 });
+  await triggerCommand('forgetme', ctx);
+
+  assert.match(lastReplyText(ctx), /deleted your stored identity data/i);
+  assert.equal(await store.getSenderKyc(210), undefined);
+
+  const againCtx = createCtx({ chatId: 210 });
+  await triggerCommand('forgetme', againCtx);
+  assert.match(lastReplyText(againCtx), /don't have any stored identity data/i);
 });
 
 test('does not require identity capture under the $200 threshold', async () => {

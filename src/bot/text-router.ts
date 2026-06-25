@@ -18,6 +18,7 @@ import {
 import { showTransferForm, updateTransferForm } from './transfer-form';
 import { payoutMethodKeyboard } from './keyboards';
 import { finalizeConfirmedPayment } from './payment-flow';
+import { scanDocumentAgainstName } from '../identity-scan';
 
 /** Functions defined in sibling bot modules, injected to avoid circular imports. */
 export interface TextRouterDeps {
@@ -211,7 +212,49 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         return;
       }
 
-      await saveSenderKyc(ctx.chat!.id, { fullName: s.pendingKycData.fullName, idNumber });
+      s.pendingKycData = { ...s.pendingKycData, idNumber };
+      s.stage = 'awaiting_kyc_document';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply(
+        "Now send a clear photo of the front of that ID (passport, national ID, or driver's license) " +
+        "so we can confirm it matches the name you gave us."
+      );
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_document' && s.pendingVerificationData) {
+      ctx.reply("Please send a photo of your ID, not text — tap the attachment icon and choose or take a picture.");
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_phone' && s.pendingVerificationData && s.pendingKycData?.idNumber) {
+      const phone = text.trim().replace(/\s/g, '');
+      if (!/^\+?\d{10,15}$/.test(phone)) {
+        ctx.reply("That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+2348123456789`");
+        return;
+      }
+
+      s.pendingKycData = { ...s.pendingKycData, phone };
+      s.stage = 'awaiting_kyc_email';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("Last step — what's your email address?");
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_email' && s.pendingVerificationData && s.pendingKycData?.phone) {
+      const email = text.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        ctx.reply("That doesn't look like a valid email address. Please try again.");
+        return;
+      }
+
+      await saveSenderKyc(ctx.chat!.id, {
+        fullName: s.pendingKycData.fullName,
+        idNumber: s.pendingKycData.idNumber!,
+        phone: s.pendingKycData.phone,
+        email,
+        documentVerified: s.pendingKycData.documentVerified ?? false,
+      });
 
       const verified = s.pendingVerificationData;
       const recipientName = verified.recipientName!;
@@ -617,5 +660,45 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       await ctx.reply(intent.greeting);
     }
     await processQuote(ctx, draft.amountUsd, code, draft.recipientName);
+  });
+
+  // --- KYC document photo upload ---
+  // The uploaded image is only ever held in memory for the OCR match below —
+  // it is never written to disk or Supabase (data minimization).
+  bot.on('photo', async (ctx) => {
+    const s = await getSession(ctx.chat!.id);
+    if (s.stage !== 'awaiting_kyc_document' || !s.pendingKycData?.idNumber) return;
+
+    const photos = (ctx.message as any).photo as Array<{ file_id: string }>;
+    const largest = photos[photos.length - 1];
+    const fileUrl = await ctx.telegram.getFileLink(largest.file_id);
+    const res = await fetch(fileUrl.toString());
+    const buffer = Buffer.from(await res.arrayBuffer());
+
+    const attempts = (s.pendingKycData.docAttempts ?? 0) + 1;
+    const result = await scanDocumentAgainstName(buffer, s.pendingKycData.fullName);
+
+    if (result.matched) {
+      s.pendingKycData = { ...s.pendingKycData, documentVerified: true };
+      s.stage = 'awaiting_kyc_phone';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("Document confirmed ✅. What's your phone number (with country code)?\n\nExample: `+2348123456789`");
+      return;
+    }
+
+    if (attempts >= 3) {
+      s.pendingKycData = { ...s.pendingKycData, documentVerified: false, docAttempts: attempts };
+      s.stage = 'awaiting_kyc_phone';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply(
+        "We couldn't automatically confirm the photo matches your name, so it's been flagged for manual review — that won't block you right now.\n\n" +
+        "What's your phone number (with country code)?\n\nExample: `+2348123456789`"
+      );
+      return;
+    }
+
+    s.pendingKycData = { ...s.pendingKycData, docAttempts: attempts };
+    await saveSession(ctx.chat!.id, s);
+    ctx.reply("That photo doesn't look like it matches the name you gave us. Please send a clear, well-lit photo of the front of your ID.");
   });
 }

@@ -281,6 +281,8 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
         await saveSession(ctx.chat!.id, s);
         ctx.reply(
           `Since this transfer is over $${KYC_THRESHOLD_USD} and funded with crypto, we need a quick identity check first.\n\n` +
+          `We'll ask for your full name, ID number, a photo of that ID, your phone number, and email. ` +
+          `It's stored encrypted and used only to verify your identity and stay compliant — you can request deletion anytime with /forgetme.\n\n` +
           `What's your full legal name?`
         );
         return;

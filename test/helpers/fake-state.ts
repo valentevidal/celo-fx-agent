@@ -32,6 +32,10 @@ export function createFakeStateStore() {
       senderKyc.set(chatId, { ...kyc });
     },
 
+    async deleteSenderKyc(chatId: number): Promise<void> {
+      senderKyc.delete(chatId);
+    },
+
     async getSession(chatId: number): Promise<Session> {
       let s = sessions.get(chatId);
       if (!s) {
