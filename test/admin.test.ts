@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { Readable } from 'node:stream';
+import test, { mock } from 'node:test';
 import { buildAdminDashboard, buildAdminReconciliation } from '../src/admin';
 import { type Claim } from '../src/state';
 
@@ -147,4 +148,75 @@ test('buildAdminReconciliation separates claim-backed escrow from unmatched bala
   assert.equal(reconciliation.unmatchedEscrowUsd, 1);
   assert.deepEqual(reconciliation.receiverClaimCodes, ['STL-A']);
   assert.deepEqual(reconciliation.missingGeneratedClaimCodes, ['STL-MISSING']);
+});
+
+test('admin route can approve a pending compliance profile', async () => {
+  process.env.ADMIN_USERNAME = 'admin';
+  process.env.ADMIN_PASSWORD = 'secret';
+  process.env.TELEGRAM_BOT_TOKEN ||= 'test-telegram-token';
+
+  const statusUpdates: any[] = [];
+  mock.module('../src/state', {
+    namedExports: {
+      getAllClaims: async () => [],
+      updateClaimStatus: async () => undefined,
+      getClaim: async () => undefined,
+      getUnmatchedDeposits: async () => [],
+      updateComplianceStatus: async (chatId: number, status: string, updates: any) => {
+        statusUpdates.push({ chatId, status, updates });
+        return true;
+      },
+    },
+  });
+  mock.module('../src/recovery', {
+    namedExports: {
+      RefundValidationError: class RefundValidationError extends Error {},
+      refundClaimToPayer: async () => ({ recipient: '', txHashes: [] }),
+      refundDepositToSender: async () => ({}),
+      findUnmatchedDeposit: async () => undefined,
+      issueClaimFromDeposit: async () => ({}),
+    },
+  });
+
+  const { handleAdminRoute } = await import('../src/http/admin-routes');
+  const body = JSON.stringify({ chatId: 42, status: 'approved', reviewer: 'ops' });
+  const req = Readable.from([Buffer.from(body)]) as any;
+  req.method = 'POST';
+  req.headers = {
+    authorization: `Basic ${Buffer.from('admin:secret').toString('base64')}`,
+  };
+  const res: any = {
+    statusCode: 0,
+    body: '',
+    writeHead(statusCode: number) {
+      this.statusCode = statusCode;
+    },
+    end(payload = '') {
+      this.body = String(payload);
+    },
+  };
+
+  const handled = await handleAdminRoute(
+    req,
+    res,
+    '/api/admin/compliance/review',
+    new URL('https://example.com/api/admin/compliance/review'),
+    {
+      fetchAdminEscrowBalances: async () => [],
+      getBotUsername: async () => 'settleysendbot',
+    },
+  );
+
+  assert.equal(handled, true);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(statusUpdates, [{
+    chatId: 42,
+    status: 'approved',
+    updates: {
+      reviewedBy: 'ops',
+      reviewedAt: statusUpdates[0].updates.reviewedAt,
+      riskReason: undefined,
+    },
+  }]);
+  assert.equal(JSON.parse(res.body).updated, true);
 });

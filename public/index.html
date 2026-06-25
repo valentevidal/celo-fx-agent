@@ -2136,7 +2136,7 @@
                   <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     Checking the estimate for Nigeria&hellip;<br><br>
-                    <strong>You send:</strong> $50 USDT<br>
+                    <strong>You send:</strong> $50 USDC<br>
                     <strong>They get:</strong> <span id="quoteAmount"></span><br>
                     <strong>Rate:</strong> 1 USD = 1,570 NGN<br>
                     <strong>Fee:</strong> &lt; $0.01 &middot; settles in ~2s
@@ -2152,7 +2152,7 @@
                   <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
                     Here&rsquo;s your transfer to Nigeria:<br><br>
-                    <strong>You send:</strong> $50 USDT<br>
+                    <strong>You send:</strong> $50 USDC<br>
                     <strong>They get:</strong> ~78,500 NGN<br>
                     <strong>Fee:</strong> &lt; $0.01 &middot; ~2s<br><br>
                     Tap below to pay. Link expires in 5 minutes.
@@ -2170,7 +2170,7 @@
                     <span class="pay-page-title">Complete your payment</span>
                     <span class="pay-page-timer" id="payTimer">4:59</span>
                   </div>
-                  <div class="pay-page-amount">$50 USDT</div>
+                  <div class="pay-page-amount">$50 USDC on Base</div>
                   <div class="pay-page-options">
                     <div class="pay-opt selected">
                       <span class="pay-opt-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></span>
@@ -2192,7 +2192,7 @@
                 <div class="tg-msg incoming" id="payConfirm">
                   <span class="tg-sender">Settley Send</span>
                   <span class="tg-text">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> <strong>$50 USDT received!</strong> Your claim code is ready.
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg> <strong>$50 USDC received on Base.</strong> Your claim code is ready.
                   </span>
                 </div>
               </div>
@@ -2274,7 +2274,7 @@
                   </div>
                   <div class="pick-option" data-pick="wallet">
                     <strong>Crypto wallet</strong>
-                    <span>USDT, USDC, cNGN</span>
+                    <span>EVM wallet payout</span>
                   </div>
                 </div>
                 <div class="send-recipient" id="pickDetail" style="opacity: 0; transition: opacity 0.4s var(--ease-out);">
@@ -2310,13 +2310,11 @@
 
     <section class="net-strip">
       <div class="shell net-strip-inner">
-        <span class="net-strip-label">Send and receive on</span>
-        <span class="net-item"><svg class="net-logo" role="img" aria-label="USDT"><use href="#logo-usdt"/></svg>USDT</span>
+        <span class="net-strip-label">Rail-agnostic by design</span>
         <span class="net-item"><svg class="net-logo" role="img" aria-label="USDC"><use href="#logo-usdc"/></svg>USDC</span>
         <span class="net-sep"></span>
-        <span class="net-item"><svg class="net-logo" role="img" aria-label="Celo"><use href="#logo-celo"/></svg>Celo</span>
-        <span class="net-item"><svg class="net-logo" role="img" aria-label="Arbitrum"><use href="#logo-arbitrum"/></svg>Arbitrum</span>
-        <span class="net-item"><svg class="net-logo" role="img" aria-label="Base"><use href="#logo-base"/></svg>Base</span>
+        <span class="net-item"><svg class="net-logo" role="img" aria-label="Base"><use href="#logo-base"/></svg>Base live today</span>
+        <span class="net-item">Solana planned next</span>
       </div>
     </section>
 
@@ -2424,7 +2422,7 @@
                 <path d="M2 10h20"/>
               </svg>
               <text class="flow-node-label" x="130" y="155">Your wallet</text>
-              <text class="flow-node-sub" x="130" y="172">Celo · Arbitrum · Base</text>
+              <text class="flow-node-sub" x="130" y="172">Base live · Solana planned</text>
             </g>
 
             <!-- Node 2: Escrow (held safely) -->
@@ -2471,7 +2469,7 @@
           <article class="how-card">
             <div class="how-num">2</div>
             <h3>Pay from your own wallet</h3>
-            <p>Open the link and send USDT or USDC on Celo, Arbitrum, or Base. The link expires after 5 minutes.</p>
+            <p>Open the link and pay through the active rail shown on that page. Today that means exact USDC on Base. The link expires after 5 minutes.</p>
           </article>
           <article class="how-card">
             <div class="how-num">3</div>
@@ -2499,7 +2497,7 @@
           </article>
           <article class="trust-card">
             <h3>What works, today</h3>
-            <p>Bank and wallet payouts are live now. Airtime and card are on the way.</p>
+            <p>NGN bank payout and EVM wallet payout are live when configured. Airtime and card are on the way.</p>
           </article>
         </div>
       </div>
@@ -2531,7 +2529,7 @@
             </div>
             <span class="rail-badge">Live now</span>
             <h3>Sent to their wallet</h3>
-            <p>They receive USDT or USDC to any crypto wallet, anywhere, in seconds.</p>
+            <p>They receive an onchain payout to an EVM wallet. Additional wallet rails can be added behind the same claim flow.</p>
             <span class="rail-speed"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Seconds · anywhere</span>
           </article>
           <article class="rail-card">
@@ -2592,7 +2590,7 @@
             <button class="faq-q" aria-expanded="false">Do I need a crypto wallet to send?
               <svg class="faq-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
-            <div class="faq-a"><div class="faq-a-inner">Yes, for now. You pay with USDT or USDC from a wallet on Celo, Arbitrum, or Base. Paying straight from a bank account is coming soon.</div></div>
+            <div class="faq-a"><div class="faq-a-inner">Yes, for now. Settley is rail-agnostic by design, but today's live wallet-funding rail is USDC on Base. Solana and additional rails are planned.</div></div>
           </div>
           <div class="faq-item">
             <button class="faq-q" aria-expanded="false">Does my recipient need crypto?

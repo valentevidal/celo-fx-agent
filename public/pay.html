@@ -487,26 +487,13 @@
     </div>
 
     <div class="compliance-note">
-      <strong>Important:</strong> use the network and token shown on this page. Connect wallet when available, or copy the payment address and send from any wallet.
+      <strong>Important:</strong> send only the exact amount of USDC on Base to the address shown here. Do not send USDT, ETH, Solana assets, Celo assets, Arbitrum assets, or any other token/network.
     </div>
 
-    <div class="section-label">Select network</div>
-    <div class="chain-grid" id="chainGrid">
-      <button class="chain-opt" data-chain="celo">
-        <span class="chain-name">Celo</span>
-        <span class="chain-tokens">USDC · USDT</span>
-      </button>
-      <button class="chain-opt" data-chain="arbitrum">
-        <span class="chain-name">Arbitrum</span>
-        <span class="chain-tokens">USDC only</span>
-      </button>
-      <button class="chain-opt selected" data-chain="base">
-        <span class="chain-name">Base</span>
-        <span class="chain-tokens">USDC only</span>
-      </button>
-    </div>
+    <div class="section-label">Payment rail</div>
+    <div class="chain-grid" id="chainGrid"></div>
     <div class="network-hint" id="networkHint">
-      Base is active now. Celo and Arbitrum will be enabled after their routers are deployed.
+      Base USDC is live today. Solana and additional rails are planned, but they are not active for this payment.
     </div>
 
     <div class="section-label">Payment method</div>
@@ -553,6 +540,7 @@
     const connectStatus = document.getElementById('connectStatus');
     const connectBtn = document.getElementById('connectBtn');
     const tokenSelect = document.getElementById('connectToken');
+    const chainGrid = document.getElementById('chainGrid');
     const copyBtn = document.querySelector('.copy-btn');
     const helpLink = document.getElementById('telegramHelpLink');
     const amountDisplay = document.getElementById('amountDisplay');
@@ -578,23 +566,25 @@
 
     const apiBase = resolveApiBase();
     const amountRaw = params.get('amount') || '50';
-    const EXPLORERS = {
-      celo: 'https://celoscan.io/tx/',
-      arbitrum: 'https://arbiscan.io/tx/',
-      base: 'https://basescan.org/tx/',
-    };
-
-    const CHAIN_TOKENS = {
-      celo: [
-        { symbol: 'USDC', address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C', decimals: 6 },
-        { symbol: 'USDT', address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', decimals: 6 },
-      ],
-      arbitrum: [
-        { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
-      ],
-      base: [
-        { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
-      ],
+    const PAYMENT_RAILS = {
+      base: {
+        chainId: 8453,
+        name: 'Base',
+        status: 'active',
+        statusLabel: 'Live now',
+        explorer: 'https://basescan.org/tx/',
+        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
+        paymentRouter: '0x7772281614be6f5392a43864f1fa4917d98176f6',
+        tokens: [
+          { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
+        ],
+      },
+      solana: {
+        name: 'Solana',
+        status: 'planned',
+        statusLabel: 'Planned next',
+        tokens: [{ symbol: 'USDC' }],
+      },
     };
 
     function parseUnits(value, decimals) {
@@ -646,51 +636,50 @@
     }
 
     function renderTokenOptions() {
-      const tokens = CHAIN_TOKENS[selectedChain] || [];
+      const tokens = PAYMENT_RAILS[selectedChain]?.tokens || [];
       tokenSelect.innerHTML = tokens.map((token) => (
-        `<option value="${token.symbol}">${token.symbol} (${token.decimals} decimals)</option>`
+        `<option value="${token.symbol}">${token.symbol}${token.decimals ? ` (${token.decimals} decimals)` : ''}</option>`
       )).join('');
       tokenSelect.disabled = tokens.length === 0;
     }
 
-    const CHAINS = {
-      celo: {
-        chainId: 42220,
-        name: 'Celo',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '',
-        supported: false,
-      },
-      arbitrum: {
-        chainId: 42161,
-        name: 'Arbitrum',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '',
-        supported: true,
-      },
-      base: {
-        chainId: 8453,
-        name: 'Base',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '0x7772281614be6f5392a43864f1fa4917d98176f6',
-        supported: true,
-      },
-    };
+    function activeRailIds() {
+      return Object.entries(PAYMENT_RAILS)
+        .filter(([, rail]) => rail.status === 'active')
+        .map(([id]) => id);
+    }
 
-    let selectedChain = 'base';
+    function renderRailOptions() {
+      const activeIds = activeRailIds();
+      chainGrid.innerHTML = Object.entries(PAYMENT_RAILS).map(([id, rail]) => {
+        const tokens = (rail.tokens || []).map((token) => token.symbol).join(' · ');
+        const selected = id === selectedChain ? ' selected' : '';
+        const disabled = rail.status !== 'active' ? ' disabled' : '';
+        return (
+          `<button class="chain-opt${selected}" data-chain="${id}"${disabled}>` +
+          `<span class="chain-name">${rail.name}</span>` +
+          `<span class="chain-tokens">${rail.status === 'active' ? `${tokens} only` : rail.statusLabel}</span>` +
+          `</button>`
+        );
+      }).join('');
+      if (!activeIds.includes(selectedChain)) selectedChain = activeIds[0] || Object.keys(PAYMENT_RAILS)[0];
+      chainGrid.querySelectorAll('.chain-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rail = PAYMENT_RAILS[btn.dataset.chain];
+          if (!rail || rail.status !== 'active') return;
+          chainGrid.querySelectorAll('.chain-opt').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          selectedChain = btn.dataset.chain;
+          updateAddress();
+        });
+      });
+    }
+
+    let selectedChain = activeRailIds()[0] || 'base';
     let depositAddress = '';
     let pollInterval;
     let hasReportedApiError = false;
     let expiresAt = Date.now() + 5 * 60 * 1000;
-
-    document.querySelectorAll('.chain-opt').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.chain-opt').forEach(b => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        selectedChain = btn.dataset.chain;
-        updateAddress();
-      });
-    });
 
     tokenSelect.addEventListener('change', updateAddress);
 
@@ -722,7 +711,7 @@
         if (!res.ok) throw new Error(data.error || 'Payment address unavailable');
         depositAddress = data.depositAddress;
         addressText.textContent = depositAddress;
-        amountSub.textContent = `${data.token} on ${CHAINS[data.chain]?.name || data.chain}`;
+        amountSub.textContent = `${data.token} on ${PAYMENT_RAILS[data.chain]?.name || data.chain}`;
         copyBtn.disabled = false;
       } catch (err) {
         depositAddress = '';
@@ -734,21 +723,21 @@
     }
 
     function updateAddress() {
-      const chain = CHAINS[selectedChain];
-      const supported = Boolean(chain.supported);
-      const walletSupported = supported && Boolean(chain.paymentRouter);
+      const chain = PAYMENT_RAILS[selectedChain];
+      const supported = Boolean(chain && chain.status === 'active');
+      const walletSupported = supported && Boolean(chain.paymentRouter && chain.chainId);
       renderTokenOptions();
       const selectedSymbol = tokenSelect.value;
       connectBtn.disabled = !walletSupported;
       copyBtn.disabled = true;
       document.getElementById('methodConnect').disabled = !walletSupported;
       document.getElementById('methodAddress').disabled = !supported;
-      tokenSelect.disabled = !supported || (CHAIN_TOKENS[selectedChain] || []).length === 0;
+      tokenSelect.disabled = !supported || (chain.tokens || []).length === 0;
       amountSub.textContent = selectedSymbol ? `${selectedSymbol} on ${chain.name}` : chain.name;
 
       if (supported) {
         networkHint.classList.remove('warn');
-        const tokens = (CHAIN_TOKENS[selectedChain] || []);
+        const tokens = chain.tokens || [];
         const tokenList = tokens.length === 1
           ? `${tokens[0].symbol} only`
           : tokens.map((t) => t.symbol).join(' or ');
@@ -759,18 +748,19 @@
       }
 
       networkHint.classList.add('warn');
-      networkHint.textContent = `${chain.name} is not active yet. Use Base for now.`;
+      networkHint.textContent = `${chain.name} is ${chain.statusLabel.toLowerCase()}. Use the active rail for this payment.`;
       showMethod('connect');
       connectStatus.textContent = '';
       depositStatus.className = 'status';
       depositStatus.textContent = `${chain.name} payments are not active yet.`;
     }
 
+    renderRailOptions();
     updateAddress();
 
     function showMethod(method) {
-      const chain = CHAINS[selectedChain];
-      if (!chain.supported) return;
+      const chain = PAYMENT_RAILS[selectedChain];
+      if (!chain || chain.status !== 'active') return;
       document.getElementById('methodConnect').classList.toggle('selected', method === 'connect');
       document.getElementById('methodAddress').classList.toggle('selected', method === 'address');
       document.getElementById('connectSection').classList.toggle('active', method === 'connect');
@@ -778,10 +768,10 @@
     }
 
     async function connectWallet() {
-      const chain = CHAINS[selectedChain];
-      if (!chain.supported) return;
+      const chain = PAYMENT_RAILS[selectedChain];
+      if (!chain || chain.status !== 'active') return;
       const selectedSymbol = tokenSelect.value;
-      const token = (CHAIN_TOKENS[selectedChain] || []).find((item) => item.symbol === selectedSymbol);
+      const token = (chain.tokens || []).find((item) => item.symbol === selectedSymbol);
       if (!token) {
         connectStatus.textContent = 'Select a supported token before continuing.';
         return;
@@ -841,7 +831,7 @@
           params: [{ from, to: routerAddress, data }],
         });
 
-        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${EXPLORERS[selectedChain] + txHash}" target="_blank" rel="noopener noreferrer">View transaction →</a>`;
+        connectStatus.innerHTML = `Payment submitted from ${from.slice(0, 6)}…${from.slice(-4)}.<br><a href="${chain.explorer + txHash}" target="_blank" rel="noopener noreferrer">View transaction →</a>`;
         depositStatus.className = 'status';
         depositStatus.innerHTML = '<span class="spinner"></span> Transaction submitted. Waiting for on-chain confirmation…';
       } catch (err) {

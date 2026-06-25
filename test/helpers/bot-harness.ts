@@ -13,8 +13,25 @@ export interface FakeReply {
 export interface FakeCtx {
   chat: { id: number };
   from: { id: number; username?: string };
-  message?: { text: string };
+  message?: {
+    text?: string;
+    document?: {
+      file_id: string;
+      file_name?: string;
+      mime_type?: string;
+      file_size?: number;
+    };
+    photo?: Array<{
+      file_id: string;
+      file_size?: number;
+      width?: number;
+      height?: number;
+    }>;
+  };
   botInfo: { username: string };
+  telegram: {
+    getFileLink(fileId: string): Promise<URL>;
+  };
   match?: RegExpMatchArray;
   replies: FakeReply[];
   reply(text: string, extra?: any): Promise<any>;
@@ -33,6 +50,9 @@ export function createCtx(opts: {
     chat: { id: opts.chatId ?? 1 },
     from: { id: opts.chatId ?? 1 },
     botInfo: { username: opts.botUsername ?? 'settleysendbot' },
+    telegram: {
+      getFileLink: async (fileId: string) => new URL(`https://telegram.test/file/${fileId}`),
+    },
     replies,
     reply: async (text: string, extra?: any) => {
       replies.push({ text, extra });
@@ -90,6 +110,18 @@ export function createFakeBot() {
     await handler(ctx);
   }
 
+  async function triggerDocument(ctx: FakeCtx): Promise<void> {
+    const handler = onHandlers.get('document');
+    if (!handler) throw new Error('No document handler registered');
+    await handler(ctx);
+  }
+
+  async function triggerPhoto(ctx: FakeCtx): Promise<void> {
+    const handler = onHandlers.get('photo');
+    if (!handler) throw new Error('No photo handler registered');
+    await handler(ctx);
+  }
+
   async function triggerCommand(name: string, ctx: FakeCtx): Promise<void> {
     const handler = commandHandlers.get(name);
     if (!handler) throw new Error(`No command handler registered for /${name}`);
@@ -120,5 +152,5 @@ export function createFakeBot() {
     await startHandler(ctx);
   }
 
-  return { bot, triggerText, triggerCommand, triggerAction, triggerStart };
+  return { bot, triggerText, triggerDocument, triggerPhoto, triggerCommand, triggerAction, triggerStart };
 }

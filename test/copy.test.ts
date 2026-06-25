@@ -158,6 +158,53 @@ test('payment page requests deposit addresses for the selected chain and token',
   assert.doesNotMatch(source, /Send only Base USDC to the address shown/);
 });
 
+test('public copy is rail-agnostic but honest about the live funding rail', () => {
+  const files = [
+    '../README.md',
+    '../public/index.html',
+    '../public/send-to.html',
+    '../public/llms.txt',
+  ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const combined = files.join('\n');
+
+  assert.match(combined, /rail-agnostic/i);
+  assert.match(combined, /Base USDC|USDC on Base/i);
+  assert.match(combined, /Solana/i);
+
+  const staleLiveClaims = [
+    /send USDT or USDC on Celo, Arbitrum, or Base/i,
+    /Supported tokens:\*\* USDT and USDC/i,
+    /Supported chains:\*\* Celo, Arbitrum, Base/i,
+    /Sender pays USDT\/USDC/i,
+  ];
+  for (const pattern of staleLiveClaims) {
+    assert.doesNotMatch(combined, pattern);
+  }
+});
+
+test('payment page is strict for the current invoice but data-driven for future rails', () => {
+  const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+
+  assert.match(source, /send only the exact amount of USDC on Base/i);
+  assert.match(source, /PAYMENT_RAILS/);
+  assert.match(source, /solana:\s*\{/);
+  assert.match(source, /status:\s*'planned'/);
+  assert.match(source, /status:\s*'active'/);
+});
+
+test('README documents happy and unhappy paths for user activities', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+
+  assert.match(readme, /Sender Happy Paths/);
+  assert.match(readme, /Receiver Happy Paths/);
+  assert.match(readme, /Unhappy Paths And Controls/);
+  assert.match(readme, /Wrong network or token/);
+  assert.match(readme, /Underpayment/);
+  assert.match(readme, /Overpayment/);
+  assert.match(readme, /Switch webhook success/);
+  assert.match(readme, /Compliance OCR mismatch/);
+});
+
 test('sender name step resumes a captured transfer instead of restarting intake', async () => {
   const { store, triggerText } = wired;
   store.reset();
