@@ -12,6 +12,7 @@ import {
   matchDeposit, type Claim,
 } from './state';
 import { config, ERC20_BALANCE_ABI } from './config';
+import { refreshCurrencies } from './corridors';
 import { startServer } from './server';
 import { processClaim, registerClaimHandlers } from './bot/claim';
 import { registerPayoutHandlers } from './bot/payout';
@@ -346,4 +347,13 @@ setInterval(async () => {
 // HTTP server (Fly.io webhook + API) — see src/server.ts
 // ---------------------------------------------------------------------------
 
-startServer(bot, { fetchAdminEscrowBalances, getBotUsername });
+// Refresh the live country/currency picker from Switch's real offramp coverage
+// at start only — refreshes afterward run hourly in the background and never
+// block a request.
+(async () => {
+  await refreshCurrencies().catch((error) => console.error('Initial currency refresh failed:', error));
+  startServer(bot, { fetchAdminEscrowBalances, getBotUsername });
+  setInterval(() => {
+    refreshCurrencies().catch((error) => console.error('Currency refresh failed:', error));
+  }, 60 * 60 * 1000);
+})();

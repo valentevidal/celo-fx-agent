@@ -67,6 +67,67 @@ export interface SwitchInstitution {
   country: string;
 }
 
+export interface SwitchCoverageEntry {
+  /** ISO 3166-1 alpha-2 country code, e.g. "NG" */
+  country: string;
+  currency: string;
+  /** Payout channels Switch actually supports for this corridor, e.g. ["BANK"], ["MOBILEMONEY"] */
+  channel: string[];
+  onramp: boolean;
+}
+
+let coverageCache: { entries: SwitchCoverageEntry[]; fetchedAt: number } | undefined;
+const COVERAGE_CACHE_TTL_MS = 60 * 60 * 1000; // coverage changes rarely — avoid hitting Switch on every payout.
+
+function normalizeCoverageEntry(raw: unknown): SwitchCoverageEntry | undefined {
+  const entry = raw as Record<string, unknown> | null | undefined;
+  const country = typeof entry?.country === 'string' ? entry.country.trim().toUpperCase() : undefined;
+  const currency = typeof entry?.currency === 'string' ? entry.currency.trim().toUpperCase() : undefined;
+  if (!country || !currency) return undefined;
+
+  const channelRaw = entry?.channel ?? entry?.channels;
+  const channel = Array.isArray(channelRaw)
+    ? channelRaw.map((c) => String(c).toUpperCase())
+    : typeof channelRaw === 'string'
+      ? [channelRaw.toUpperCase()]
+      : [];
+
+  return { country, currency, channel, onramp: Boolean(entry?.onramp) };
+}
+
+/**
+ * Live payout coverage from Switch — which countries/currencies/channels it actually
+ * supports. This is the source of truth (never a list we maintain ourselves); cached
+ * in-memory since coverage changes rarely and shouldn't be re-fetched on every payout.
+ */
+export async function fetchSwitchCoverage(direction: 'offramp' | 'onramp' = 'offramp'): Promise<SwitchCoverageEntry[]> {
+  const now = Date.now();
+  if (coverageCache && now - coverageCache.fetchedAt < COVERAGE_CACHE_TTL_MS) {
+    return coverageCache.entries;
+  }
+  try {
+    const payload = await switchFetch<{ data?: unknown[] }>(`/coverage?direction=${direction}`, { method: 'GET' });
+    const entries = (payload.data || [])
+      .map(normalizeCoverageEntry)
+      .filter((entry): entry is SwitchCoverageEntry => Boolean(entry));
+    coverageCache = { entries, fetchedAt: now };
+    return entries;
+  } catch (error) {
+    if (coverageCache) return coverageCache.entries; // serve stale data rather than fail a payout over a transient Switch outage
+    throw error;
+  }
+}
+
+/** Test-only: clears the in-memory coverage cache so tests can simulate fresh fetches. */
+export function __resetSwitchCoverageCacheForTests(): void {
+  coverageCache = undefined;
+}
+
+/** Test-only: marks the existing cache entry as stale without discarding its data. */
+export function __expireSwitchCoverageCacheForTests(): void {
+  if (coverageCache) coverageCache.fetchedAt = 0;
+}
+
 interface SwitchInstitutionLookupResponse {
   data?: {
     bank_code?: string;
