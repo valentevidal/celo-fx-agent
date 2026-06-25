@@ -16,9 +16,9 @@ Base USDC is the live wallet-funding rail today. Solana and additional rails are
 - Live receiver payout methods:
   - Supported African payout corridors, loaded dynamically from the active payout provider's coverage API.
   - Bank payout where the corridor supports `BANK`.
-  - Mobile-money payout coverage where the active payout provider exposes that channel.
   - EVM wallet payout.
 - Visible but not live in this deployment:
+  - Mobile money.
   - Airtime.
   - Virtual card.
 
