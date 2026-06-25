@@ -7,6 +7,87 @@ const SWITCH_COUNTRY = process.env.SWITCH_COUNTRY || 'NG';
 const SWITCH_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
 const SWITCH_CHANNEL = process.env.SWITCH_CHANNEL || 'BANK';
 
+export interface SwitchCoverageEntry {
+  /** ISO 3166-1 alpha-2 country code, e.g. "NG" */
+  country: string;
+  currency: string;
+  /** Payout channels Switch actually supports for this corridor, e.g. ["BANK"], ["MOBILEMONEY"] */
+  channel: string[];
+  onramp: boolean;
+}
+
+let coverageCache: { entries: SwitchCoverageEntry[]; fetchedAt: number } | undefined;
+const COVERAGE_CACHE_TTL_MS = 60 * 60 * 1000; // coverage changes rarely — avoid hitting Switch on every payout.
+
+function normalizeCoverageEntry(raw: unknown): SwitchCoverageEntry | undefined {
+  const entry = raw as Record<string, unknown> | null | undefined;
+  const country = typeof entry?.country === 'string' ? entry.country.trim().toUpperCase() : undefined;
+  const currency = typeof entry?.currency === 'string' ? entry.currency.trim().toUpperCase() : undefined;
+  if (!country || !currency) return undefined;
+
+  const channelRaw = entry?.channel ?? entry?.channels;
+  const channel = Array.isArray(channelRaw)
+    ? channelRaw.map((c) => String(c).toUpperCase())
+    : typeof channelRaw === 'string'
+      ? [channelRaw.toUpperCase()]
+      : [];
+
+  return { country, currency, channel, onramp: Boolean(entry?.onramp) };
+}
+
+/**
+ * Live payout coverage from Switch — which countries/currencies/channels it actually
+ * supports. This is the source of truth (never a list we maintain ourselves); cached
+ * in-memory since coverage changes rarely and shouldn't be re-fetched on every payout.
+ */
+export async function fetchSwitchCoverage(direction: 'offramp' | 'onramp' = 'offramp'): Promise<SwitchCoverageEntry[]> {
+  const now = Date.now();
+  if (coverageCache && now - coverageCache.fetchedAt < COVERAGE_CACHE_TTL_MS) {
+    return coverageCache.entries;
+  }
+  try {
+    const payload = await switchFetch<{ data?: unknown[] }>(`/coverage?direction=${direction}`, { method: 'GET' });
+    const entries = (payload.data || [])
+      .map(normalizeCoverageEntry)
+      .filter((entry): entry is SwitchCoverageEntry => Boolean(entry));
+    coverageCache = { entries, fetchedAt: now };
+    return entries;
+  } catch (error) {
+    if (coverageCache) return coverageCache.entries; // serve stale data rather than fail a payout over a transient Switch outage
+    throw error;
+  }
+}
+
+/** Test-only: clears the in-memory coverage cache so tests can simulate fresh fetches. */
+export function __resetSwitchCoverageCacheForTests(): void {
+  coverageCache = undefined;
+}
+
+/** Test-only: marks the existing cache entry as stale without discarding its data. */
+export function __expireSwitchCoverageCacheForTests(): void {
+  if (coverageCache) coverageCache.fetchedAt = 0;
+}
+
+async function resolveSwitchCountry(currency: string): Promise<string> {
+  const upper = currency.trim().toUpperCase();
+  const coverage = await fetchSwitchCoverage().catch(() => []);
+  const match = coverage.find((entry) => entry.currency === upper);
+  if (match) return match.country;
+  // Configured default corridor still applies even if the coverage fetch itself failed.
+  if (upper === SWITCH_CURRENCY.toUpperCase()) return SWITCH_COUNTRY;
+  throw new Error(`Unsupported or unknown currency for Switch payout: ${upper}`);
+}
+
+const BANK_EXAMPLE: Record<string, string> = {
+  NGN: 'GTBank, 0123456789',
+  KES: 'Equity Bank, 1234567890',
+};
+
+/** Currency-appropriate "bank name, account number" example for the payout prompt. Cosmetic only — not a support gate. */
+export function bankPayoutExample(currency: string): string {
+  return BANK_EXAMPLE[currency.trim().toUpperCase()] || 'your bank name, 0123456789';
+}
+
 export interface RequirementField {
   path: string;
   regex?: string;
@@ -106,10 +187,10 @@ async function switchFetch<T>(path: string, init: RequestInit): Promise<T> {
   return body as T;
 }
 
-export async function fetchSwitchRequirements(): Promise<RequirementField[]> {
+export async function fetchSwitchRequirements(currency: string = SWITCH_CURRENCY): Promise<RequirementField[]> {
   const params = new URLSearchParams({
-    country: SWITCH_COUNTRY,
-    currency: SWITCH_CURRENCY,
+    country: await resolveSwitchCountry(currency),
+    currency: currency.toUpperCase(),
     direction: 'OFFRAMP',
     channel: SWITCH_CHANNEL,
   });
@@ -119,10 +200,10 @@ export async function fetchSwitchRequirements(): Promise<RequirementField[]> {
   return payload.data || [];
 }
 
-export async function fetchSwitchInstitutions(): Promise<SwitchInstitution[]> {
+export async function fetchSwitchInstitutions(currency: string = SWITCH_CURRENCY): Promise<SwitchInstitution[]> {
   const params = new URLSearchParams({
-    country: SWITCH_COUNTRY,
-    currency: SWITCH_CURRENCY,
+    country: await resolveSwitchCountry(currency),
+    currency: currency.toUpperCase(),
     channel: SWITCH_CHANNEL,
   });
   const payload = await switchFetch<{ data?: SwitchInstitution[] }>(`/institution?${params.toString()}`, {
@@ -186,6 +267,7 @@ export function resolveBankCode(
   bank: string,
   requirements: RequirementField[],
   institutions: SwitchInstitution[] = [],
+  currency: string = SWITCH_CURRENCY,
 ): string | undefined {
   const trimmed = bank.trim();
   if (/^\d{3,}$/.test(trimmed)) {
@@ -201,8 +283,11 @@ export function resolveBankCode(
     return normalizeBankCode(institution.code);
   }
 
-  const alias = bankAliasCode(trimmed);
-  if (alias) return normalizeBankCode(alias);
+  // Bank-name aliases below are Nigerian bank codes — only consult them for the NGN corridor.
+  if (currency.trim().toUpperCase() === 'NGN') {
+    const alias = bankAliasCode(trimmed);
+    if (alias) return normalizeBankCode(alias);
+  }
 
   const bankField = requirements.find((field) => field.path === 'bank_code' || field.path.endsWith('.bank_code'));
   const option = bankField?.option?.find((candidate) => {
@@ -216,11 +301,14 @@ export function resolveBankCode(
   return undefined;
 }
 
-async function lookupSwitchInstitutionAccount(beneficiary: SwitchBeneficiary): Promise<SwitchInstitutionLookupResponse['data']> {
+async function lookupSwitchInstitutionAccount(
+  beneficiary: SwitchBeneficiary,
+  currency: string = SWITCH_CURRENCY,
+): Promise<SwitchInstitutionLookupResponse['data']> {
   const payload = await switchFetch<SwitchInstitutionLookupResponse>('/institution/lookup', {
     method: 'POST',
     body: JSON.stringify({
-      country: SWITCH_COUNTRY,
+      country: await resolveSwitchCountry(currency),
       beneficiary: {
         account_number: beneficiary.account_number,
         bank_code: beneficiary.bank_code,
@@ -233,19 +321,20 @@ async function lookupSwitchInstitutionAccount(beneficiary: SwitchBeneficiary): P
 export async function lookupBankAccount(
   bank: string,
   accountNumber: string,
+  currency: string = SWITCH_CURRENCY,
 ): Promise<{ name?: string; bankCode?: string } | undefined> {
   const [requirements, institutions] = await Promise.all([
-    fetchSwitchRequirements(),
-    fetchSwitchInstitutions(),
+    fetchSwitchRequirements(currency),
+    fetchSwitchInstitutions(currency),
   ]);
-  const bankCode = resolveBankCode(bank, requirements, institutions);
+  const bankCode = resolveBankCode(bank, requirements, institutions, currency);
   if (!bankCode) return undefined;
   const lookup = await lookupSwitchInstitutionAccount({
     bank_code: bankCode,
     account_number: accountNumber.replace(/\D/g, ''),
     holder_name: '',
     holder_type: 'INDIVIDUAL',
-  }).catch(() => undefined);
+  }, currency).catch(() => undefined);
   return {
     name: lookup?.account_name ? String(lookup.account_name) : undefined,
     bankCode: lookup?.bank_code ? String(lookup.bank_code) : bankCode,
@@ -253,9 +342,11 @@ export async function lookupBankAccount(
 }
 
 export async function initiateSwitchBankPayout(claim: Claim, bankDetails: ParsedBankDetails): Promise<SwitchPayoutOrder> {
-  if (claim.currency !== SWITCH_CURRENCY) {
-    throw new Error(`Switch bank payouts are currently configured for ${SWITCH_CURRENCY} only`);
-  }
+  // No pre-built allow-list of supported currencies — Switch's own API is the
+  // source of truth. We resolve the country and call Switch live; if this
+  // corridor genuinely isn't supported, Switch's response carries that error.
+  const currency = claim.currency.trim().toUpperCase();
+  const country = await resolveSwitchCountry(currency);
 
   const accountNumber = bankDetails.accountNumber.replace(/\D/g, '');
   if (accountNumber.length < 8) {
@@ -264,11 +355,11 @@ export async function initiateSwitchBankPayout(claim: Claim, bankDetails: Parsed
 
   const [asset, requirements, institutions] = await Promise.all([
     ensureSwitchAssetSupported(),
-    fetchSwitchRequirements(),
-    fetchSwitchInstitutions(),
+    fetchSwitchRequirements(currency),
+    fetchSwitchInstitutions(currency),
   ]);
 
-  const bankCode = resolveBankCode(bankDetails.bank, requirements, institutions);
+  const bankCode = resolveBankCode(bankDetails.bank, requirements, institutions, currency);
   if (!bankCode) {
     throw new Error(`Unsupported or unknown bank: ${bankDetails.bank}`);
   }
@@ -280,7 +371,7 @@ export async function initiateSwitchBankPayout(claim: Claim, bankDetails: Parsed
     holder_type: 'INDIVIDUAL',
   };
 
-  const lookup = await lookupSwitchInstitutionAccount(beneficiary).catch(() => undefined);
+  const lookup = await lookupSwitchInstitutionAccount(beneficiary, currency).catch(() => undefined);
   if (lookup?.bank_code) {
     beneficiary.bank_code = String(lookup.bank_code);
   }
@@ -294,8 +385,8 @@ export async function initiateSwitchBankPayout(claim: Claim, bankDetails: Parsed
   const raw = await switchFetch<SwitchOfframpResponse>('/offramp/initiate', {
     method: 'POST',
     body: JSON.stringify({
-      country: SWITCH_COUNTRY,
-      currency: SWITCH_CURRENCY,
+      country,
+      currency,
       amount: claim.amountUsd,
       asset,
       narration: `Settley Send payout ${claim.code}`,

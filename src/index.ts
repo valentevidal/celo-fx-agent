@@ -12,6 +12,7 @@ import {
   matchDeposit, type Claim,
 } from './state';
 import { config, ERC20_BALANCE_ABI } from './config';
+import { refreshCurrencies } from './corridors';
 import { startServer } from './server';
 import { processClaim, registerClaimHandlers } from './bot/claim';
 import { registerPayoutHandlers } from './bot/payout';
@@ -22,6 +23,13 @@ import { registerOnboardingHandlers } from './bot/onboarding';
 dotenv.config();
 
 const { TELEGRAM_BOT_TOKEN } = config;
+
+// Populate the sender-facing currency/country list from Switch's live coverage —
+// refreshed hourly so newly-added corridors show up without a redeploy.
+refreshCurrencies().catch((error) => console.error('Initial currency refresh failed:', error));
+setInterval(() => {
+  refreshCurrencies().catch((error) => console.error('Currency refresh failed:', error));
+}, 60 * 60 * 1000);
 
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
   const balances: AdminEscrowBalance[] = [];

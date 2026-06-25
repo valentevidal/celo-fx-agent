@@ -100,12 +100,9 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-const COUNTRY_OR_CURRENCY_ALIASES: Record<string, string> = {};
-for (const currency of Object.values(CURRENCIES)) {
-  COUNTRY_OR_CURRENCY_ALIASES[currency.country.toLowerCase()] = currency.code;
-  COUNTRY_OR_CURRENCY_ALIASES[currency.code.toLowerCase()] = currency.code;
-}
-Object.assign(COUNTRY_OR_CURRENCY_ALIASES, {
+// Demonyms/city names beyond the plain country/currency name — not Switch support data,
+// just local-language convenience for the regex parser.
+const STATIC_ALIASES: Record<string, string> = {
   naira: 'NGN', nigerian: 'NGN', lagos: 'NGN', abuja: 'NGN',
   cedi: 'GHS', cedis: 'GHS', ghanaian: 'GHS', accra: 'GHS',
   shilling: 'KES', shillings: 'KES', kenyan: 'KES', nairobi: 'KES',
@@ -116,9 +113,19 @@ Object.assign(COUNTRY_OR_CURRENCY_ALIASES, {
   australian: 'AUD', sydney: 'AUD', melbourne: 'AUD',
   canadian: 'CAD', toronto: 'CAD', vancouver: 'CAD',
   filipino: 'PHP', philippine: 'PHP', manila: 'PHP',
-});
-// Longest alias first so "south african" matches before "south africa" gets cut mid-phrase.
-const ALIAS_ENTRIES = Object.entries(COUNTRY_OR_CURRENCY_ALIASES).sort((a, b) => b[0].length - a[0].length);
+};
+
+// Rebuilt on every call (cheap, dozens of entries) rather than once at import — CURRENCIES
+// is refreshed live from Switch's coverage API after import, so a snapshot would go stale.
+function buildAliasEntries(): Array<[string, string]> {
+  const aliases: Record<string, string> = { ...STATIC_ALIASES };
+  for (const currency of Object.values(CURRENCIES)) {
+    aliases[currency.country.toLowerCase()] = currency.code;
+    aliases[currency.code.toLowerCase()] = currency.code;
+  }
+  // Longest alias first so "south african" matches before "south africa" gets cut mid-phrase.
+  return Object.entries(aliases).sort((a, b) => b[0].length - a[0].length);
+}
 
 const FILLER_WORDS = /\b(to|for|in|send|sending|money|please|the|dollar|dollars|usd|bucks)\b/gi;
 
@@ -133,7 +140,7 @@ export function ruleBasedExtract(userMessage: string, context: SendIntentDraft =
 
   let toCurrency: string | null = null;
   let matchedAlias = '';
-  for (const [alias, code] of ALIAS_ENTRIES) {
+  for (const [alias, code] of buildAliasEntries()) {
     if (new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'i').test(text)) {
       toCurrency = code;
       matchedAlias = alias;

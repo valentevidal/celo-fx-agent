@@ -33,7 +33,6 @@ export interface TextRouterDeps {
 export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
   const { processClaim, processQuote } = deps;
   const MAX_USD = Number(process.env.MAX_USD || '2000');
-  const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
 
   bot.on('text', async (ctx) => {
     const text = (ctx.message as any).text as string;
@@ -344,9 +343,9 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       if (!isValid) return;
 
       if (method === 'bank') {
-        if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== SWITCH_PAYOUT_CURRENCY) {
+        if (!process.env.SWITCH_SERVICE_KEY) {
           ctx.reply(
-            `Bank payout is currently available only for ${SWITCH_PAYOUT_CURRENCY}.\n\nPlease choose another payout method.`,
+            `Bank payout isn't configured in this deployment.\n\nPlease choose another payout method.`,
             payoutMethodKeyboard()
           );
           return;
@@ -359,6 +358,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           const lookup = await lookupBankAccount(
             (parsedDetails as ParsedBankDetails).bank,
             (parsedDetails as ParsedBankDetails).accountNumber,
+            claim.currency,
           );
           resolvedName = lookup?.name;
         } catch {
@@ -498,9 +498,12 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       }
 
       if (method === 'airtime' || method === 'card') {
+        const bankAvailable = Boolean(process.env.SWITCH_SERVICE_KEY);
         ctx.reply(
           `${method === 'airtime' ? 'Airtime' : 'Virtual card'} payouts are not configured in this deployment yet.\n\n` +
-            `Please choose bank (NGN) or crypto wallet for a live payout.`,
+            (bankAvailable
+              ? 'Please choose bank or crypto wallet for a live payout.'
+              : 'Please choose crypto wallet for a live payout.'),
           payoutMethodKeyboard()
         );
         return;
