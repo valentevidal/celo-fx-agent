@@ -38,12 +38,34 @@ test('resolveBankCode prefers live institutions before aliases', async () => {
   assert.equal(resolveBankCode('Unknown Bank', requirements), undefined);
 });
 
-test('initiateSwitchBankPayout validates asset and applies institution lookup result', async () => {
+function makeClaim(currency: string, country: string): Claim {
+  return {
+    id: 'STL-TEST123456',
+    code: 'STL-TEST123456',
+    senderChatId: 1001,
+    senderName: 'Temisan',
+    amountUsd: 10,
+    sourceChain: 'celo',
+    sourceToken: 'USDT',
+    sourceTxHash: '0xtest',
+    currency,
+    country,
+    status: 'funded',
+    paymentLink: 'https://example.com/pay',
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+  };
+}
+
+function mockSwitchFetch(coverage: Array<{ country: string; currency: string; channel: string[]; onramp: boolean }>) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init: init || {} });
 
+    if (url.includes('/coverage?')) {
+      return new Response(JSON.stringify({ success: true, data: coverage }), { status: 200 });
+    }
     if (url.endsWith('/asset')) {
       return new Response(JSON.stringify({
         success: true,
@@ -88,26 +110,18 @@ test('initiateSwitchBankPayout validates asset and applies institution lookup re
     }
     return new Response(JSON.stringify({ message: 'not mocked' }), { status: 404 });
   }) as typeof fetch;
+  return calls;
+}
+
+test('initiateSwitchBankPayout resolves the live country/currency for the claim corridor', async () => {
+  const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+  const calls = mockSwitchFetch([
+    { country: 'NG', currency: 'NGN', channel: ['BANK'], onramp: true },
+  ]);
 
   const { initiateSwitchBankPayout } = await import('../src/switch');
-  const claim: Claim = {
-    id: 'STL-TEST123456',
-    code: 'STL-TEST123456',
-    senderChatId: 1001,
-    senderName: 'Temisan',
-    amountUsd: 10,
-    sourceChain: 'celo',
-    sourceToken: 'USDT',
-    sourceTxHash: '0xtest',
-    currency: 'NGN',
-    country: 'Nigeria',
-    status: 'funded',
-    paymentLink: 'https://example.com/pay',
-    createdAt: Date.now(),
-    expiresAt: Date.now() + 60_000,
-  };
-
-  const payout = await initiateSwitchBankPayout(claim, {
+  const payout = await initiateSwitchBankPayout(makeClaim('NGN', 'Nigeria'), {
     bank: 'Guaranty Trust Bank Plc',
     accountNumber: '3048915627',
     accountName: 'Unknown',
@@ -119,6 +133,8 @@ test('initiateSwitchBankPayout validates asset and applies institution lookup re
   const initiateRequest = calls.find((call) => call.url.endsWith('/offramp/initiate'));
   assert.ok(initiateRequest);
   const body = JSON.parse(String(initiateRequest?.init.body || '{}'));
+  assert.equal(body.country, 'NG');
+  assert.equal(body.currency, 'NGN');
   assert.equal(body.asset, 'base:usdc');
   assert.equal(body.beneficiary.bank_code, '058');
   assert.equal(body.beneficiary.account_number, '3048915627');
@@ -126,4 +142,56 @@ test('initiateSwitchBankPayout validates asset and applies institution lookup re
 
   const headers = initiateRequest?.init.headers as Record<string, string>;
   assert.equal(headers['x-service-key'], 'switch_test_service_key');
+});
+
+test('initiateSwitchBankPayout works for a non-NGN corridor reported by live Switch coverage', async () => {
+  const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+  const calls = mockSwitchFetch([
+    { country: 'KE', currency: 'KES', channel: ['BANK', 'MOBILEMONEY'], onramp: true },
+  ]);
+
+  const { initiateSwitchBankPayout } = await import('../src/switch');
+  const payout = await initiateSwitchBankPayout(makeClaim('KES', 'Kenya'), {
+    bank: 'Guaranty Trust Bank Plc',
+    accountNumber: '3048915627',
+    accountName: 'Unknown',
+  });
+
+  assert.equal(payout.reference, 'switch-ref-1');
+
+  const initiateRequest = calls.find((call) => call.url.endsWith('/offramp/initiate'));
+  const body = JSON.parse(String(initiateRequest?.init.body || '{}'));
+  assert.equal(body.country, 'KE');
+  assert.equal(body.currency, 'KES');
+});
+
+test('initiateSwitchBankPayout rejects a currency Switch does not pay out via BANK', async () => {
+  const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+  mockSwitchFetch([
+    { country: 'GH', currency: 'GHS', channel: ['MOBILEMONEY'], onramp: true },
+  ]);
+
+  const { initiateSwitchBankPayout } = await import('../src/switch');
+  await assert.rejects(
+    () => initiateSwitchBankPayout(makeClaim('GHS', 'Ghana'), {
+      bank: 'GTBank', accountNumber: '3048915627', accountName: 'Unknown',
+    }),
+    /does not support BANK payouts for GHS/,
+  );
+});
+
+test('supportsPayoutChannel reflects live Switch coverage per currency', async () => {
+  const { __resetSwitchCoverageCacheForTests, supportsPayoutChannel } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+  mockSwitchFetch([
+    { country: 'NG', currency: 'NGN', channel: ['BANK'], onramp: true },
+    { country: 'GH', currency: 'GHS', channel: ['MOBILEMONEY'], onramp: true },
+  ]);
+
+  assert.equal(await supportsPayoutChannel('NGN', 'BANK'), true);
+  assert.equal(await supportsPayoutChannel('GHS', 'BANK'), false);
+  assert.equal(await supportsPayoutChannel('GHS', 'MOBILEMONEY'), true);
+  assert.equal(await supportsPayoutChannel('ZZZ', 'BANK'), false);
 });

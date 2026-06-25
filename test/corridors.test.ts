@@ -1,14 +1,57 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildLiveCurrencies, supportedCurrencyList } from '../src/corridors';
 
-test('live payout corridors default to Nigeria only', () => {
-  assert.deepEqual(Object.keys(buildLiveCurrencies()), ['NGN']);
-  const list = supportedCurrencyList();
-  assert.match(list, /Nigeria \(NGN\)/);
-  assert.doesNotMatch(list, /Australia|Eurozone/);
+const originalFetch = globalThis.fetch;
+const originalSwitchKey = process.env.SWITCH_SERVICE_KEY;
+
+process.env.SWITCH_SERVICE_KEY = 'switch_test_service_key';
+
+test.after(() => {
+  globalThis.fetch = originalFetch;
+  if (originalSwitchKey === undefined) {
+    delete process.env.SWITCH_SERVICE_KEY;
+  } else {
+    process.env.SWITCH_SERVICE_KEY = originalSwitchKey;
+  }
 });
 
-test('future corridors must be explicitly enabled', () => {
-  assert.deepEqual(Object.keys(buildLiveCurrencies('NGN,EUR,AUD')), ['NGN', 'EUR', 'AUD']);
+test('refreshCurrencies repopulates CURRENCIES from live Switch coverage', async () => {
+  const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    success: true,
+    data: [
+      { country: 'NG', currency: 'NGN', channel: ['BANK'], onramp: true },
+      { country: 'GH', currency: 'GHS', channel: ['MOBILEMONEY'], onramp: true },
+      { country: 'UG', currency: 'UGX', channel: ['MOBILEMONEY'], onramp: true },
+    ],
+  }), { status: 200 })) as typeof fetch;
+
+  const { CURRENCIES, refreshCurrencies } = await import('../src/corridors');
+  await refreshCurrencies();
+
+  assert.deepEqual(Object.keys(CURRENCIES).sort(), ['GHS', 'NGN', 'UGX']);
+  assert.equal(CURRENCIES.NGN.country, 'Nigeria');
+  assert.equal(CURRENCIES.GHS.country, 'Ghana');
+  assert.equal(CURRENCIES.UGX.country, 'Uganda');
+});
+
+test('refreshCurrencies leaves existing data untouched when Switch coverage is unreachable', async () => {
+  const { __resetSwitchCoverageCacheForTests } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    success: true,
+    data: [{ country: 'KE', currency: 'KES', channel: ['BANK'], onramp: true }],
+  }), { status: 200 })) as typeof fetch;
+
+  const { CURRENCIES, refreshCurrencies } = await import('../src/corridors');
+  await refreshCurrencies();
+  assert.deepEqual(Object.keys(CURRENCIES), ['KES']);
+
+  __resetSwitchCoverageCacheForTests();
+  globalThis.fetch = (async () => { throw new Error('network down'); }) as typeof fetch;
+  await refreshCurrencies();
+  assert.deepEqual(Object.keys(CURRENCIES), ['KES'], 'unreachable Switch should not wipe existing currencies');
 });
