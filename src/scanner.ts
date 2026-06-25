@@ -554,9 +554,55 @@ export interface ReconciliationActions {
 }
 
 /**
- * Resolve unmatched deposits. Scans the ledger, attempts to link each
- * orphaned deposit to a sender, or refunds it, or flags it.
+ * Fetch a single transaction receipt from a chain by hash, parse any ERC-20
+ * Transfer events directed at the escrow wallet, and persist them in the
+ * deposits ledger. Safe to call multiple times — recordDeposits is idempotent.
+ * Returns the rows that were found (empty if tx doesn't exist or has no
+ * matching transfers on this chain).
  */
+export async function ingestTxHashDeposit(chainId: ChainId, txHash: string): Promise<DepositRow[]> {
+  const chain = getEvmChain(chainId);
+  if (!chain || !chain.escrowWallet) return [];
+
+  let receipt: any;
+  try {
+    receipt = await chain.client.getTransactionReceipt({ hash: txHash as `0x${string}` });
+  } catch (e: any) {
+    console.error(`ingestTxHashDeposit(${chainId}) getTransactionReceipt error:`, e.shortMessage || e.message);
+    return [];
+  }
+  if (!receipt) return [];
+
+  const detectedAt = Date.now();
+  const rows: DepositRow[] = [];
+
+  for (const log of receipt.logs) {
+    const token = chain.tokens.find((t) => t.address.toLowerCase() === (log.address as string).toLowerCase());
+    if (!token) continue;
+    // ERC-20 Transfer: topics[0]=sig, topics[1]=from, topics[2]=to (both indexed)
+    if (!log.topics || log.topics.length < 3) continue;
+    const toAddr = `0x${(log.topics[2] as string).slice(26)}`.toLowerCase();
+    if (toAddr !== chain.escrowWallet.toLowerCase()) continue;
+    const fromAddr = `0x${(log.topics[1] as string).slice(26)}`;
+    const value = BigInt(log.data as string);
+    if (value <= 0n) continue;
+    const usdMicros = toUsdMicros(value, token.decimals);
+    rows.push({
+      chain: chainId,
+      token: token.symbol,
+      amountRaw: value.toString(),
+      amountUsd: microsToUsd(usdMicros),
+      fromAddress: fromAddr.toLowerCase(),
+      txHash: (log.transactionHash as string),
+      logIndex: log.logIndex as number,
+      detectedAt,
+    });
+  }
+
+  await recordDeposits(rows);
+  return rows;
+}
+
 export async function reconcileDeposits(
   actions: ReconciliationActions,
 ): Promise<ReconciliationResult> {
