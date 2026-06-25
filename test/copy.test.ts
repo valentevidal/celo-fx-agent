@@ -249,7 +249,7 @@ test('README documents happy and unhappy paths for user activities', () => {
   assert.match(readme, /Wrong network or token/);
   assert.match(readme, /Underpayment/);
   assert.match(readme, /Overpayment/);
-  assert.match(readme, /Switch webhook success/);
+  assert.match(readme, /Provider webhook success/);
   assert.match(readme, /Compliance OCR mismatch/);
 });
 

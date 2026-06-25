@@ -14,9 +14,9 @@ Base USDC is the live wallet-funding rail today. Solana and additional rails are
 - Over-$200 identity review with age validation, restricted-jurisdiction controls, uploaded ID evidence, local OCR name/DOB matching, and OpenSanctions screening.
 - `STL-...` claim codes and claim links for receivers.
 - Live receiver payout methods:
-  - OnSwitch-covered African payout corridors, loaded dynamically from `/coverage?direction=offramp`.
+  - Supported African payout corridors, loaded dynamically from the active payout provider's coverage API.
   - Bank payout where the corridor supports `BANK`.
-  - Mobile-money payout coverage is visible in OnSwitch coverage; receiver UX must use the channel requirements for those corridors.
+  - Mobile-money payout coverage where the active payout provider exposes that channel.
   - EVM wallet payout.
 - Visible but not live in this deployment:
   - Airtime.
@@ -58,9 +58,9 @@ Base USDC is the live wallet-funding rail today. Solana and additional rails are
   1. Receiver opens the claim link or types `/claim STL-...`.
   2. Receiver chooses bank payout when the destination corridor supports `BANK`.
   3. Receiver enters bank name and account number.
-  4. Switch account lookup verifies or presents the account details for confirmation.
-  5. Bot locks the claim, initiates the Switch payout, sends the partner deposit, and waits for webhook status.
-  6. Switch webhook marks the claim `settled` on success and the bot notifies sender and receiver.
+  4. Payout-provider account lookup verifies or presents the account details for confirmation.
+  5. Bot locks the claim, initiates the provider payout, sends the partner deposit, and waits for webhook status.
+  6. The payout webhook marks the claim `settled` on success and the bot notifies sender and receiver.
 
 - Wallet payout:
   1. Receiver claims `STL-...`.
@@ -80,8 +80,8 @@ Base USDC is the live wallet-funding rail today. Solana and additional rails are
 - Missing payer wallet or missing refund transfer breakdown: refund is queued for manual reconciliation.
 - Sender refund before claim-code generation: funded `PAY-...` payments can be refunded to the recorded payer wallet when the transfer plan is available.
 - Payment already generated a claim code: automatic sender refund is blocked; operator review is required.
-- Switch bank payout failure: claim returns to `funded`, so the receiver can retry bank details or choose another live payout method.
-- Switch webhook success: claim moves to `settled` and notifications are sent.
+- Provider bank payout failure: claim returns to `funded`, so the receiver can retry bank details or choose another live payout method.
+- Provider webhook success: claim moves to `settled` and notifications are sent.
 - Compliance underage/restricted jurisdiction/blocked watchlist: transfer is blocked before payment link creation.
 - Compliance OCR mismatch, unreadable document, OpenSanctions error, or ambiguous result: transfer stays in manual review.
 
@@ -96,7 +96,7 @@ Telegram sender
   -> scanner confirms exact payment
   -> STL- claim code/link
   -> receiver chooses bank or wallet payout
-  -> Switch webhook or onchain payout settles the claim
+  -> payout webhook or onchain payout settles the claim
 ```
 
 ## Tech Stack
@@ -108,7 +108,7 @@ Telegram sender
 - `tesseract.js` for local OCR.
 - OpenSanctions for sanctions/watchlist screening.
 - Viem for EVM reads/transfers.
-- Switch for live African payout coverage, payout initiation, and webhook settlement.
+- Active payout provider for live African payout coverage, payout initiation, and webhook settlement.
 
 ## Environment
 
@@ -156,7 +156,7 @@ npm test
 npm start
 ```
 
-Static marketing/payment pages live in `public/`. The backend serves API routes and Telegram/Switch webhooks.
+Static marketing/payment pages live in `public/`. The backend serves API routes plus Telegram and payout-provider webhooks.
 
 ## Deployment Notes
 
