@@ -125,6 +125,20 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       return;
     }
 
+    // Extract country from OCR text (more reliable than self-declared)
+    const { extractCountryFromOcrText } = await import('../compliance-document');
+    const documentCountry = extractCountryFromOcrText(analysis.ocrText);
+    
+    // Use document country for sanctions screening if available, otherwise fall back to self-declared
+    const screeningCountry = documentCountry || pending.countryOfResidence;
+    
+    // Store document country in pending data for later cross-check
+    s.pendingComplianceData = {
+      ...pending,
+      documentCountry,
+    };
+    await saveSession(ctx.chat!.id, s);
+
     const documentSaved = await saveComplianceDocument(analysis.document);
     if (!documentSaved) {
       ctx.reply('We could not save your ID document review details. Please try again before paying.');
@@ -134,7 +148,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     const screening = await screenPersonWithOpenSanctions({
       fullName: pending.fullName,
       dateOfBirth: pending.dateOfBirth,
-      countryOfResidence: pending.countryOfResidence,
+      countryOfResidence: screeningCountry,
     });
     const topMatch = 'topMatch' in screening ? screening.topMatch : undefined;
     const screeningResult = {
@@ -165,7 +179,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       chatId: ctx.chat!.id,
       fullName: pending.fullName,
       dateOfBirth: pending.dateOfBirth,
-      countryOfResidence: pending.countryOfResidence,
+      countryOfResidence: screeningCountry,
       idNumberHash: pending.idNumberHash,
       idNumberLast4: pending.idNumberLast4,
       status,
@@ -441,13 +455,41 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       }
 
       s.pendingKycData = { fullName };
+      s.stage = 'awaiting_kyc_dob';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("What's your date of birth? (YYYY-MM-DD format)");
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_dob' && s.pendingVerificationData && s.pendingKycData?.fullName) {
+      const dob = text.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+        ctx.reply("Please enter your date of birth in YYYY-MM-DD format. Example: 1990-01-15");
+        return;
+      }
+
+      s.pendingKycData = { ...s.pendingKycData, dateOfBirth: dob };
+      s.stage = 'awaiting_kyc_country';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("What country do you live in?");
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_country' && s.pendingVerificationData && s.pendingKycData?.dateOfBirth) {
+      const country = cleanName(text);
+      if (!country || country.length < 2) {
+        ctx.reply("Please enter a valid country name.");
+        return;
+      }
+
+      s.pendingKycData = { ...s.pendingKycData, countryOfResidence: country };
       s.stage = 'awaiting_kyc_id';
       await saveSession(ctx.chat!.id, s);
       ctx.reply("Thanks. Now enter your government-issued ID number (passport, national ID, or driver's license).");
       return;
     }
 
-    if (s.stage === 'awaiting_kyc_id' && s.pendingVerificationData && s.pendingKycData?.fullName) {
+    if (s.stage === 'awaiting_kyc_id' && s.pendingVerificationData && s.pendingKycData?.countryOfResidence) {
       const idNumber = text.trim();
       if (idNumber.length < 4) {
         ctx.reply("That doesn't look like a valid ID number. Please try again.");
@@ -472,14 +514,14 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     if (s.stage === 'awaiting_kyc_phone' && s.pendingVerificationData && s.pendingKycData?.idNumber) {
       const phone = text.trim().replace(/\s/g, '');
       if (!/^\+?\d{10,15}$/.test(phone)) {
-        ctx.reply("That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+2348123456789`");
+        ctx.reply("That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+234****6789`");
         return;
       }
 
       s.pendingKycData = { ...s.pendingKycData, phone };
       s.stage = 'awaiting_kyc_email';
       await saveSession(ctx.chat!.id, s);
-      ctx.reply("Last step — what's your email address?");
+      ctx.reply("What's your email address?");
       return;
     }
 
@@ -490,13 +532,53 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         return;
       }
 
+      s.pendingKycData = { ...s.pendingKycData, email };
+      s.stage = 'awaiting_kyc_wallet';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("Last step — what's the wallet address you'll send from? (We'll screen it against sanctions lists.)");
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_wallet' && s.pendingVerificationData && s.pendingKycData?.email) {
+      const walletAddress = text.trim();
+      if (walletAddress.length < 20) {
+        ctx.reply("That doesn't look like a valid wallet address. Please try again.");
+        return;
+      }
+
+      s.pendingKycData = { ...s.pendingKycData, walletAddress };
+
+      // Run sanctions screening against the wallet address
+      const { screenWalletAddress } = await import('../opensanctions');
+      const screeningResult = await screenWalletAddress(walletAddress);
+
+      if (screeningResult.matched) {
+        // Wallet is on sanctions list - block the user
+        ctx.reply(
+          "We're unable to proceed with this transfer. Your wallet address has been flagged for review. " +
+          "Please contact support if you believe this is an error."
+        );
+        s.stage = 'idle';
+        s.pendingKycData = undefined;
+        s.pendingVerificationData = undefined;
+        await saveSession(ctx.chat!.id, s);
+        return;
+      }
+
+      // Wallet passed screening - save KYC with sanctions_screened flag
       await saveSenderKyc(ctx.chat!.id, {
-        fullName: s.pendingKycData.fullName,
+        fullName: s.pendingKycData.fullName!,
+        dateOfBirth: s.pendingKycData.dateOfBirth,
+        countryOfResidence: s.pendingKycData.countryOfResidence,
         idNumber: s.pendingKycData.idNumber!,
-        phone: s.pendingKycData.phone,
-        email,
+        phone: s.pendingKycData.phone!,
+        email: s.pendingKycData.email!,
+        walletAddress: s.pendingKycData.walletAddress,
         documentVerified: s.pendingKycData.documentVerified ?? false,
+        sanctionsScreened: true,
       });
+
+      ctx.reply("Identity verified and wallet screened. You're all set!");
 
       const verified = s.pendingVerificationData;
       const recipientName = verified.recipientName!;
@@ -918,7 +1000,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     const buffer = Buffer.from(await res.arrayBuffer());
 
     const attempts = (s.pendingKycData.docAttempts ?? 0) + 1;
-    const result = await scanDocumentAgainstName(buffer, s.pendingKycData.fullName);
+    const result = await scanDocumentAgainstName(buffer, s.pendingKycData.fullName!);
 
     if (result.matched) {
       s.pendingKycData = { ...s.pendingKycData, documentVerified: true };

@@ -5,7 +5,16 @@
 CREATE TABLE IF NOT EXISTS sender_kyc (
   chat_id BIGINT PRIMARY KEY,
   full_name TEXT NOT NULL,
+  date_of_birth TEXT,
+  country_of_residence TEXT,
   id_number TEXT NOT NULL,
+  id_number_hash TEXT,
+  id_number_last4 TEXT,
+  phone TEXT,
+  email TEXT,
+  wallet_address TEXT,
+  document_verified BOOLEAN NOT NULL DEFAULT false,
+  sanctions_screened BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

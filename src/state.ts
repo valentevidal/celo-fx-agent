@@ -428,10 +428,13 @@ export type Stage =
   | 'awaiting_compliance_id'
   | 'awaiting_compliance_document'
   | 'awaiting_kyc_name'
+  | 'awaiting_kyc_dob'
+  | 'awaiting_kyc_country'
   | 'awaiting_kyc_id'
   | 'awaiting_kyc_document'
   | 'awaiting_kyc_phone'
-  | 'awaiting_kyc_email';
+  | 'awaiting_kyc_email'
+  | 'awaiting_kyc_wallet';
 
 export interface Session {
   stage: Stage;
@@ -485,13 +488,18 @@ export interface Session {
     countryOfResidence?: string;
     idNumberHash?: string;
     idNumberLast4?: string;
+    documentCountry?: string;
   };
   pendingKycData?: {
-    fullName: string;
+    fullName?: string;
+    dateOfBirth?: string;
+    countryOfResidence?: string;
     idNumber?: string;
     documentVerified?: boolean;
     docAttempts?: number;
     phone?: string;
+    email?: string;
+    walletAddress?: string;
   };
   referredBy?: string;
   verifiedClaimPin?: string;
@@ -643,20 +651,31 @@ export async function deleteSession(chatId: number): Promise<void> {
 
 export interface SenderKyc {
   fullName: string;
+  dateOfBirth?: string;
+  countryOfResidence?: string;
   idNumber: string;
+  idNumberHash?: string;
+  idNumberLast4?: string;
   phone: string;
   email: string;
+  walletAddress?: string;
   documentVerified: boolean;
+  sanctionsScreened?: boolean;
 }
 
 interface SenderKycRow {
   chat_id: number;
   full_name: string;
+  date_of_birth?: string;
+  country_of_residence?: string;
   id_number: string;
-  id_number_hash: string;
+  id_number_hash?: string;
+  id_number_last4?: string;
   phone: string;
   email: string;
+  wallet_address?: string;
   document_verified: boolean;
+  sanctions_screened?: boolean;
 }
 
 export async function getSenderKyc(chatId: number): Promise<SenderKyc | undefined> {
@@ -670,10 +689,16 @@ export async function getSenderKyc(chatId: number): Promise<SenderKyc | undefine
   const row = data as SenderKycRow;
   return {
     fullName: decryptPii(row.full_name),
+    dateOfBirth: row.date_of_birth,
+    countryOfResidence: row.country_of_residence,
     idNumber: decryptPii(row.id_number),
+    idNumberHash: row.id_number_hash,
+    idNumberLast4: row.id_number_last4,
     phone: decryptPii(row.phone),
     email: decryptPii(row.email),
+    walletAddress: row.wallet_address,
     documentVerified: row.document_verified,
+    sanctionsScreened: row.sanctions_screened,
   };
 }
 
@@ -684,11 +709,16 @@ export async function saveSenderKyc(chatId: number, kyc: SenderKyc): Promise<voi
       {
         chat_id: chatId,
         full_name: encryptPii(kyc.fullName),
+        date_of_birth: kyc.dateOfBirth,
+        country_of_residence: kyc.countryOfResidence,
         id_number: encryptPii(kyc.idNumber),
-        id_number_hash: hashPii(kyc.idNumber),
+        id_number_hash: kyc.idNumberHash || hashPii(kyc.idNumber),
+        id_number_last4: kyc.idNumberLast4 || kyc.idNumber.slice(-4),
         phone: encryptPii(kyc.phone),
         email: encryptPii(kyc.email),
+        wallet_address: kyc.walletAddress,
         document_verified: kyc.documentVerified,
+        sanctions_screened: kyc.sanctionsScreened,
       },
       { onConflict: 'chat_id' },
     );

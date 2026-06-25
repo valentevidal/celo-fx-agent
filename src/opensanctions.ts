@@ -12,6 +12,12 @@ export interface OpenSanctionsMatchSummary {
   datasets: string[];
 }
 
+export interface WalletScreeningResult {
+  matched: boolean;
+  reason: string;
+  matches: OpenSanctionsMatchSummary[];
+}
+
 export type OpenSanctionsDecision =
   | { kind: 'not_configured'; reason: string }
   | { kind: 'clear'; reason: string; matches: OpenSanctionsMatchSummary[] }
@@ -129,6 +135,85 @@ export async function screenPersonWithOpenSanctions(
     return {
       kind: 'error',
       reason: error instanceof Error ? error.message : 'OpenSanctions screening failed',
+    };
+  }
+}
+
+/**
+ * Screen a wallet address against OpenSanctions to check if it's associated with
+ * sanctioned entities. Returns whether the wallet matched any sanctions lists.
+ */
+export async function screenWalletAddress(
+  walletAddress: string,
+): Promise<WalletScreeningResult> {
+  const key = apiKey();
+  if (!key) {
+    // If not configured, allow the transaction (fail open for wallet screening)
+    return { matched: false, reason: 'not_configured', matches: [] };
+  }
+
+  const baseUrl = (process.env.OPENSANCTIONS_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
+  const dataset = process.env.OPENSANCTIONS_DATASET || DEFAULT_DATASET;
+
+  // Search for the wallet address in OpenSanctions
+  // OpenSanctions stores wallet addresses as properties on entities
+  const query = {
+    schema: 'Thing',
+    properties: {
+      // Try common wallet address property names
+      walletAddress: [walletAddress],
+      address: [walletAddress],
+      publicKey: [walletAddress],
+    },
+  };
+
+  try {
+    const response = await fetch(`${baseUrl}/match/${encodeURIComponent(dataset)}`, {
+      method: 'POST',
+      headers: {
+        authorization: `ApiKey ${key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        queries: { wallet: query },
+        limit: Number(process.env.OPENSANCTIONS_LIMIT || '5'),
+      }),
+    });
+
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      // On error, fail open (allow transaction) but log
+      console.error(`OpenSanctions wallet screening HTTP ${response.status}:`, body?.message);
+      return { matched: false, reason: `http_error_${response.status}`, matches: [] };
+    }
+
+    const rawResults = body?.responses?.wallet?.results;
+    const matches = Array.isArray(rawResults)
+      ? rawResults.map(matchSummary).filter((match) => match.score >= minScore())
+      : [];
+
+    // Check if any matches have blocking topics (sanctions, crime, terror, etc.)
+    const hasBlockingMatch = matches.some((match) =>
+      match.topics.some(isBlockingTopic)
+    );
+
+    if (hasBlockingMatch) {
+      return {
+        matched: true,
+        reason: 'wallet_on_sanctions_list',
+        matches,
+      };
+    }
+
+    // No blocking matches found
+    return { matched: false, reason: 'no_sanctions_matches', matches };
+  } catch (error) {
+    // On error, fail open (allow transaction) but log
+    console.error('OpenSanctions wallet screening error:', error);
+    return {
+      matched: false,
+      reason: 'screening_error',
+      matches: [],
     };
   }
 }

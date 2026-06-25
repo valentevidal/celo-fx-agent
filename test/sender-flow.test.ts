@@ -90,7 +90,7 @@ test('routes an unsupported currency to the live transfer form instead of a text
   assert.equal(session.stage, 'idle');
 });
 
-test('requires identity capture (name, ID, document, phone, email) before a payment link for crypto transfers over $200', async () => {
+test('requires identity capture (name, DOB, country, ID, document, phone, email, wallet) before a payment link for crypto transfers over $200', async () => {
   const { store, processQuote, triggerAction, triggerText, triggerPhoto } = wired;
   store.reset();
   identityScanState.result = { matched: true, confidence: 1 };
@@ -101,7 +101,7 @@ test('requires identity capture (name, ID, document, phone, email) before a paym
 
   const confirmCtx = createCtx({ chatId: 206 });
   await triggerAction('confirm_payment', confirmCtx);
-  assert.match(lastReplyText(confirmCtx), /over \$200.*identity check/is);
+  assert.match(lastReplyText(confirmCtx), /over \$200.*verify your identity/is);
   let session = await store.getSession(206);
   assert.equal(session.stage, 'awaiting_kyc_name');
   // The verification draft must survive into the KYC stage so payment
@@ -111,8 +111,20 @@ test('requires identity capture (name, ID, document, phone, email) before a paym
   const nameCtx = createCtx({ chatId: 206, text: 'Jane Doe' });
   await triggerText(nameCtx);
   session = await store.getSession(206);
-  assert.equal(session.stage, 'awaiting_kyc_id');
+  assert.equal(session.stage, 'awaiting_kyc_dob');
   assert.equal(session.pendingKycData?.fullName, 'Jane Doe');
+
+  const dobCtx = createCtx({ chatId: 206, text: '1990-01-15' });
+  await triggerText(dobCtx);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_country');
+  assert.equal(session.pendingKycData?.dateOfBirth, '1990-01-15');
+
+  const countryCtx = createCtx({ chatId: 206, text: 'Nigeria' });
+  await triggerText(countryCtx);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_id');
+  assert.equal(session.pendingKycData?.countryOfResidence, 'Nigeria');
 
   const idCtx = createCtx({ chatId: 206, text: 'A1234567' });
   await triggerText(idCtx);
@@ -141,7 +153,14 @@ test('requires identity capture (name, ID, document, phone, email) before a paym
 
   const emailCtx = createCtx({ chatId: 206, text: 'jane@example.com' });
   await triggerText(emailCtx);
-  assert.match(lastReplyText(emailCtx), /now send the payment/i);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_wallet');
+  assert.equal(session.pendingKycData?.email, 'jane@example.com');
+
+  const walletCtx = createCtx({ chatId: 206, text: '0x1234567890abcdef1234567890abcdef12345678' });
+  await triggerText(walletCtx);
+  // After wallet screening, the flow completes and shows the payment message
+  assert.match(lastReplyText(walletCtx), /now send the payment/i);
 
   session = await store.getSession(206);
   assert.equal(session.stage, 'awaiting_payment');
@@ -149,10 +168,14 @@ test('requires identity capture (name, ID, document, phone, email) before a paym
 
   const kyc = await store.getSenderKyc(206);
   assert.equal(kyc?.fullName, 'Jane Doe');
+  assert.equal(kyc?.dateOfBirth, '1990-01-15');
+  assert.equal(kyc?.countryOfResidence, 'Nigeria');
   assert.equal(kyc?.idNumber, 'A1234567');
-  assert.equal(kyc?.phone, '+2348123456789');
+  assert.equal(kyc?.phone, '+1234567890');
   assert.equal(kyc?.email, 'jane@example.com');
+  assert.equal(kyc?.walletAddress, '0x1234567890abcdef1234567890abcdef12345678');
   assert.equal(kyc?.documentVerified, true);
+  assert.equal(kyc?.sanctionsScreened, true);
 });
 
 test('flags the document for manual review after repeated mismatches instead of blocking the sender', async () => {
@@ -167,6 +190,8 @@ test('flags the document for manual review after repeated mismatches instead of 
   await triggerAction('confirm_payment', confirmCtx);
 
   await triggerText(createCtx({ chatId: 209, text: 'Jane Doe' }));
+  await triggerText(createCtx({ chatId: 209, text: '1990-01-15' }));
+  await triggerText(createCtx({ chatId: 209, text: 'Nigeria' }));
   await triggerText(createCtx({ chatId: 209, text: 'A1234567' }));
 
   await triggerPhoto(createCtx({ chatId: 209, photo: true }));
@@ -189,10 +214,14 @@ test('reuses a previously captured identity without re-prompting', async () => {
   store.reset();
   await store.saveSenderKyc(207, {
     fullName: 'Jane Doe',
+    dateOfBirth: '1990-01-15',
+    countryOfResidence: 'Nigeria',
     idNumber: 'A1234567',
     phone: '+2348123456789',
     email: 'jane@example.com',
+    walletAddress: '0x1234567890abcdef1234567890abcdef12345678',
     documentVerified: true,
+    sanctionsScreened: true,
   });
   await store.saveSession(207, { stage: 'idle', senderName: 'John' });
 
@@ -212,10 +241,14 @@ test('/forgetme deletes stored identity data', async () => {
   store.reset();
   await store.saveSenderKyc(210, {
     fullName: 'Jane Doe',
+    dateOfBirth: '1990-01-15',
+    countryOfResidence: 'Nigeria',
     idNumber: 'A1234567',
-    phone: '+2348123456789',
+    phone: '+1234567890',
     email: 'jane@example.com',
+    walletAddress: '0x1234567890abcdef1234567890abcdef12345678',
     documentVerified: true,
+    sanctionsScreened: true,
   });
 
   const ctx = createCtx({ chatId: 210 });
