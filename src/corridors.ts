@@ -39,3 +39,18 @@ export const supportedCurrencyList = (): string =>
   Object.values(CURRENCIES)
     .map((currency) => `${currency.country} (${currency.code})`)
     .join(', ');
+
+// Switch's per-corridor minimum payout amount (USD). Not exposed by the
+// /coverage endpoint, so tracked here from Switch's docs rather than fetched
+// live. NGN allows $1 minimum; ZAR's bank channel requires $100 minimum;
+// every other corridor defaults to $10. Re-verify against Switch's docs if a
+// payout starts getting rejected for being under these floors.
+const MIN_PAYOUT_USD_OVERRIDES: Record<string, number> = {
+  NGN: 1,
+  ZAR: 100,
+};
+const DEFAULT_MIN_PAYOUT_USD = 10;
+
+export function minPayoutUsd(currencyCode: string): number {
+  return MIN_PAYOUT_USD_OVERRIDES[currencyCode.toUpperCase()] ?? DEFAULT_MIN_PAYOUT_USD;
+}

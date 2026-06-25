@@ -2,7 +2,7 @@ import { Markup, type Telegraf } from 'telegraf';
 import { chainLabel } from '../chains';
 import { txExplorerUrl, fmt } from '../format';
 import { sendEmail, buildClaimEmail } from '../email';
-import { CURRENCIES, supportedCurrencyList } from '../corridors';
+import { CURRENCIES } from '../corridors';
 import {
   cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
   senderNameReply, transferDetailsReply,
@@ -13,10 +13,11 @@ import {
 } from '../payout';
 import {
   getSession, saveSession, deleteSession, getClaim, updateClaimStatus,
-  lockClaimForPayout,
+  lockClaimForPayout, saveSenderKyc,
 } from '../state';
 import { showTransferForm, updateTransferForm } from './transfer-form';
 import { payoutMethodKeyboard } from './keyboards';
+import { finalizeConfirmedPayment } from './payment-flow';
 
 /** Functions defined in sibling bot modules, injected to avoid circular imports. */
 export interface TextRouterDeps {
@@ -185,6 +186,37 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           [Markup.button.callback('Change details', 'change_details')],
         ])
       );
+      return;
+    }
+
+    // --- KYC identity capture (crypto transfers over the KYC threshold) ---
+    if (s.stage === 'awaiting_kyc_name' && s.pendingVerificationData) {
+      const fullName = cleanName(text);
+      if (!fullName || fullName.trim().split(/\s+/).length < 2) {
+        ctx.reply("Please enter your full legal name (first and last name).");
+        return;
+      }
+
+      s.pendingKycData = { fullName };
+      s.stage = 'awaiting_kyc_id';
+      await saveSession(ctx.chat!.id, s);
+      ctx.reply("Thanks. Now enter your government-issued ID number (passport, national ID, or driver's license).");
+      return;
+    }
+
+    if (s.stage === 'awaiting_kyc_id' && s.pendingVerificationData && s.pendingKycData?.fullName) {
+      const idNumber = text.trim();
+      if (idNumber.length < 4) {
+        ctx.reply("That doesn't look like a valid ID number. Please try again.");
+        return;
+      }
+
+      await saveSenderKyc(ctx.chat!.id, { fullName: s.pendingKycData.fullName, idNumber });
+
+      const verified = s.pendingVerificationData;
+      const recipientName = verified.recipientName!;
+      s.pendingKycData = undefined;
+      await finalizeConfirmedPayment(ctx, s, verified, recipientName);
       return;
     }
 
@@ -553,11 +585,10 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     if (!currency) {
       if (code) {
         s.pendingIntentData = { ...draft, toCurrency: undefined };
+        s.stage = 'idle';
         await saveSession(ctx.chat!.id, s);
-        ctx.reply(
-          `I can't send to ${code} just yet. Right now I support:\n\n${supportedCurrencyList()}.\n\n` +
-            'Want to send to one of those instead?'
-        );
+        ctx.reply(`I can't send to ${code} just yet — let's pick from the live list instead.`);
+        await showTransferForm(ctx, { ...draft, toCurrency: undefined });
       } else {
         ctx.reply(intent.greeting || composeMissingDetailsPrompt(draft));
       }

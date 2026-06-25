@@ -381,7 +381,9 @@ export type Stage =
   | 'awaiting_resend_email'
   | 'awaiting_claim_pin'
   | 'awaiting_form_amount'
-  | 'awaiting_form_recipient';
+  | 'awaiting_form_recipient'
+  | 'awaiting_kyc_name'
+  | 'awaiting_kyc_id';
 
 export interface Session {
   stage: Stage;
@@ -429,6 +431,9 @@ export interface Session {
     accountNumber: string;
     accountName: string;
   };
+  pendingKycData?: {
+    fullName: string;
+  };
   referredBy?: string;
   verifiedClaimPin?: string;
 }
@@ -461,6 +466,7 @@ interface SessionRow {
   pending_verification_data: unknown;
   pending_payment_data: unknown;
   pending_bank_details: unknown;
+  pending_kyc_data: unknown;
   referred_by: string | null;
   verified_claim_pin: string | null;
 }
@@ -487,6 +493,7 @@ function mapSessionRow(row: SessionRow): Session {
     pendingVerificationData: (row.pending_verification_data as Session['pendingVerificationData']) || undefined,
     pendingPaymentData: (row.pending_payment_data as Session['pendingPaymentData']) || undefined,
     pendingBankDetails: (row.pending_bank_details as Session['pendingBankDetails']) || undefined,
+    pendingKycData: (row.pending_kyc_data as Session['pendingKycData']) || undefined,
     referredBy: row.referred_by || undefined,
     verifiedClaimPin: row.verified_claim_pin || undefined,
   };
@@ -515,6 +522,7 @@ function sessionToRow(chatId: number, s: Session) {
     pending_verification_data: s.pendingVerificationData ?? null,
     pending_payment_data: s.pendingPaymentData ?? null,
     pending_bank_details: s.pendingBankDetails ?? null,
+    pending_kyc_data: s.pendingKycData ?? null,
     referred_by: s.referredBy ?? null,
     verified_claim_pin: s.verifiedClaimPin ?? null,
   };
@@ -554,6 +562,46 @@ export async function deleteSession(chatId: number): Promise<void> {
     .delete()
     .eq('chat_id', chatId);
   if (error) console.error('deleteSession error:', error.message);
+}
+
+// ---------------------------------------------------------------------------
+// Sender KYC (Supabase) — persists per-chat identity capture independently of
+// the ephemeral session, so it survives /cancel and session expiry. Captured
+// once a sender's crypto-funded transfer exceeds KYC_THRESHOLD_USD; reused on
+// every later transfer above that threshold without re-prompting.
+// ---------------------------------------------------------------------------
+
+export interface SenderKyc {
+  fullName: string;
+  idNumber: string;
+}
+
+interface SenderKycRow {
+  chat_id: number;
+  full_name: string;
+  id_number: string;
+}
+
+export async function getSenderKyc(chatId: number): Promise<SenderKyc | undefined> {
+  const { data, error } = await supabase()
+    .from('sender_kyc')
+    .select('*')
+    .eq('chat_id', chatId)
+    .maybeSingle();
+  if (error) { console.error('getSenderKyc error:', error.message); return undefined; }
+  if (!data) return undefined;
+  const row = data as SenderKycRow;
+  return { fullName: row.full_name, idNumber: row.id_number };
+}
+
+export async function saveSenderKyc(chatId: number, kyc: SenderKyc): Promise<void> {
+  const { error } = await supabase()
+    .from('sender_kyc')
+    .upsert(
+      { chat_id: chatId, full_name: kyc.fullName, id_number: kyc.idNumber },
+      { onConflict: 'chat_id' },
+    );
+  if (error) console.error('saveSenderKyc error:', error.message);
 }
 
 // ---------------------------------------------------------------------------

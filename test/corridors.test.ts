@@ -55,3 +55,13 @@ test('refreshCurrencies leaves existing data untouched when Switch coverage is u
   await refreshCurrencies();
   assert.deepEqual(Object.keys(CURRENCIES), ['KES'], 'unreachable Switch should not wipe existing currencies');
 });
+
+test('minPayoutUsd applies per-corridor overrides with a $10 default', async () => {
+  const { minPayoutUsd } = await import('../src/corridors');
+
+  assert.equal(minPayoutUsd('NGN'), 1);
+  assert.equal(minPayoutUsd('ngn'), 1, 'lowercase currency code should still match');
+  assert.equal(minPayoutUsd('ZAR'), 100);
+  assert.equal(minPayoutUsd('KES'), 10);
+  assert.equal(minPayoutUsd('GHS'), 10);
+});

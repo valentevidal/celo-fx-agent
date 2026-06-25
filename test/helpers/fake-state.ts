@@ -1,4 +1,4 @@
-import type { Claim, ClaimStatus, PayoutMethod, Session } from '../../src/state';
+import type { Claim, ClaimStatus, PayoutMethod, Session, SenderKyc } from '../../src/state';
 
 /**
  * In-memory stand-in for src/state.ts (real impl is Supabase-backed). Mirrors
@@ -10,14 +10,26 @@ import type { Claim, ClaimStatus, PayoutMethod, Session } from '../../src/state'
 export function createFakeStateStore() {
   const sessions = new Map<number, Session>();
   const claims = new Map<string, Claim>();
+  const senderKyc = new Map<number, SenderKyc>();
 
   return {
     sessions,
     claims,
+    senderKyc,
 
     reset(): void {
       sessions.clear();
       claims.clear();
+      senderKyc.clear();
+    },
+
+    async getSenderKyc(chatId: number): Promise<SenderKyc | undefined> {
+      const k = senderKyc.get(chatId);
+      return k ? { ...k } : undefined;
+    },
+
+    async saveSenderKyc(chatId: number, kyc: SenderKyc): Promise<void> {
+      senderKyc.set(chatId, { ...kyc });
     },
 
     async getSession(chatId: number): Promise<Session> {

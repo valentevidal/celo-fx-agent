@@ -50,3 +50,111 @@ test('resumes quote flow right after sender name when draft is complete', async 
   assert.equal(session.pendingVerificationData?.amountUsd, 75);
   assert.equal(session.pendingVerificationData?.recipientName, 'Ada');
 });
+
+test('rejects an amount below the corridor minimum', async () => {
+  const { store, processQuote } = wired;
+  store.reset();
+  await store.saveSession(203, { stage: 'idle', senderName: 'John' });
+
+  const ctx = createCtx({ chatId: 203 });
+  await processQuote(ctx, 5, 'KES', 'Ada'); // KES has no override — default $10 minimum
+
+  assert.match(lastReplyText(ctx), /minimum transfer to Kenya \(KES\) is \$10/i);
+  const session = await store.getSession(203);
+  assert.notEqual(session.stage, 'awaiting_verification');
+});
+
+test('allows the $1 minimum for Nigeria', async () => {
+  const { store, processQuote } = wired;
+  store.reset();
+  await store.saveSession(204, { stage: 'idle', senderName: 'John' });
+
+  const ctx = createCtx({ chatId: 204 });
+  await processQuote(ctx, 1, 'NGN', 'Ada');
+
+  assert.match(lastReplyText(ctx), /You send: \$1/);
+  const session = await store.getSession(204);
+  assert.equal(session.stage, 'awaiting_verification');
+});
+
+test('routes an unsupported currency to the live transfer form instead of a text wall', async () => {
+  const { store, processQuote } = wired;
+  store.reset();
+  await store.saveSession(205, { stage: 'idle', senderName: 'John' });
+
+  const ctx = createCtx({ chatId: 205 });
+  await processQuote(ctx, 50, 'XYZ', 'Ada');
+
+  assert.match(lastReplyText(ctx), /New Transfer/);
+  const session = await store.getSession(205);
+  assert.equal(session.stage, 'idle');
+});
+
+test('requires identity capture before a payment link for crypto transfers over $200', async () => {
+  const { store, processQuote, triggerAction, triggerText } = wired;
+  store.reset();
+  await store.saveSession(206, { stage: 'idle', senderName: 'John' });
+
+  const quoteCtx = createCtx({ chatId: 206 });
+  await processQuote(quoteCtx, 250, 'NGN', 'Ada');
+
+  const confirmCtx = createCtx({ chatId: 206 });
+  await triggerAction('confirm_payment', confirmCtx);
+  assert.match(lastReplyText(confirmCtx), /over \$200.*identity check/is);
+  let session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_name');
+  // The verification draft must survive into the KYC stage so payment
+  // creation can resume once identity capture completes.
+  assert.equal(session.pendingVerificationData?.amountUsd, 250);
+
+  const nameCtx = createCtx({ chatId: 206, text: 'Jane Doe' });
+  await triggerText(nameCtx);
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_kyc_id');
+  assert.equal(session.pendingKycData?.fullName, 'Jane Doe');
+
+  const idCtx = createCtx({ chatId: 206, text: 'A1234567' });
+  await triggerText(idCtx);
+  assert.match(lastReplyText(idCtx), /now send the payment/i);
+
+  session = await store.getSession(206);
+  assert.equal(session.stage, 'awaiting_payment');
+  assert.equal(session.pendingKycData, undefined);
+
+  const kyc = await store.getSenderKyc(206);
+  assert.equal(kyc?.fullName, 'Jane Doe');
+  assert.equal(kyc?.idNumber, 'A1234567');
+});
+
+test('reuses a previously captured identity without re-prompting', async () => {
+  const { store, processQuote, triggerAction } = wired;
+  store.reset();
+  await store.saveSenderKyc(207, { fullName: 'Jane Doe', idNumber: 'A1234567' });
+  await store.saveSession(207, { stage: 'idle', senderName: 'John' });
+
+  const quoteCtx = createCtx({ chatId: 207 });
+  await processQuote(quoteCtx, 250, 'NGN', 'Ada');
+
+  const confirmCtx = createCtx({ chatId: 207 });
+  await triggerAction('confirm_payment', confirmCtx);
+
+  assert.match(lastReplyText(confirmCtx), /now send the payment/i);
+  const session = await store.getSession(207);
+  assert.equal(session.stage, 'awaiting_payment');
+});
+
+test('does not require identity capture under the $200 threshold', async () => {
+  const { store, processQuote, triggerAction } = wired;
+  store.reset();
+  await store.saveSession(208, { stage: 'idle', senderName: 'John' });
+
+  const quoteCtx = createCtx({ chatId: 208 });
+  await processQuote(quoteCtx, 150, 'NGN', 'Ada');
+
+  const confirmCtx = createCtx({ chatId: 208 });
+  await triggerAction('confirm_payment', confirmCtx);
+
+  assert.match(lastReplyText(confirmCtx), /now send the payment/i);
+  const session = await store.getSession(208);
+  assert.equal(session.stage, 'awaiting_payment');
+});
