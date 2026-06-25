@@ -1,4 +1,4 @@
-import type { Claim, ClaimStatus, PayoutMethod, Session, SenderKyc } from '../../src/state';
+import type { Claim, ClaimStatus, PayoutMethod, Session, SenderKyc, ComplianceProfile, ComplianceDocument } from '../../src/state';
 
 /**
  * In-memory stand-in for src/state.ts (real impl is Supabase-backed). Mirrors
@@ -11,16 +11,22 @@ export function createFakeStateStore() {
   const sessions = new Map<number, Session>();
   const claims = new Map<string, Claim>();
   const senderKyc = new Map<number, SenderKyc>();
+  const complianceProfiles = new Map<number, ComplianceProfile>();
+  const complianceDocuments = new Map<string, ComplianceDocument>();
 
   return {
     sessions,
     claims,
     senderKyc,
+    complianceProfiles,
+    complianceDocuments,
 
     reset(): void {
       sessions.clear();
       claims.clear();
       senderKyc.clear();
+      complianceProfiles.clear();
+      complianceDocuments.clear();
     },
 
     async getSenderKyc(chatId: number): Promise<SenderKyc | undefined> {
@@ -34,6 +40,29 @@ export function createFakeStateStore() {
 
     async deleteSenderKyc(chatId: number): Promise<void> {
       senderKyc.delete(chatId);
+    },
+
+    async getComplianceProfile(chatId: number): Promise<ComplianceProfile | undefined> {
+      const p = complianceProfiles.get(chatId);
+      return p ? { ...p } : undefined;
+    },
+
+    async saveComplianceProfile(profile: ComplianceProfile): Promise<boolean> {
+      complianceProfiles.set(profile.chatId, { ...profile });
+      return true;
+    },
+
+    async updateComplianceStatus(): Promise<boolean> {
+      return false;
+    },
+
+    async saveComplianceDocument(document: ComplianceDocument): Promise<boolean> {
+      complianceDocuments.set(document.id, { ...document });
+      return true;
+    },
+
+    async listComplianceDocuments(chatId: number): Promise<ComplianceDocument[]> {
+      return [...complianceDocuments.values()].filter((d) => d.chatId === chatId);
     },
 
     async getSession(chatId: number): Promise<Session> {

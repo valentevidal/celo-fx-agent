@@ -15,7 +15,8 @@ import {
 import {
   getSession, saveSession, deleteSession, getClaim, setClaim, generateClaimCode,
   updateClaimStatus, markClaimFundedFromPending, getClaimBySourceTxHash, matchDeposit,
-  getSenderKyc, saveSenderKyc, type Claim, type Session,
+  getSenderKyc, saveSenderKyc, getComplianceProfile, saveComplianceProfile,
+  type Claim, type Session,
 } from '../state';
 
 /** Crypto transfers above this USD amount require identity verification before payment. */
@@ -271,6 +272,56 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
     }
     const recipientName = verified.recipientName;
 
+    // Over-threshold transfers need identity verification before payment.
+    // We have two flows:
+    // 1. Compliance flow (full screening with OpenSanctions) - for new senders
+    // 2. KYC flow (simpler identity capture) - for senders who already have KYC from before
+    //
+    // Priority:
+    // - If sender has KYC captured, skip both compliance and KYC flows, go to payment
+    // - If sender has an approved compliance profile, skip compliance but check KYC
+    // - If sender has a pending/blocked/rejected compliance profile, handle accordingly
+    // - If sender has no compliance profile and no KYC, start compliance flow
+    if (verified.amountUsd > KYC_THRESHOLD_USD) {
+      // First check if sender already has KYC captured (from a prior transfer)
+      const kyc = await getSenderKyc(ctx.chat!.id);
+      if (kyc) {
+        // Already have KYC - skip both flows and go to payment
+        await finalizeConfirmedPayment(ctx, s, verified, recipientName);
+        return;
+      }
+
+      // No KYC yet - check compliance profile
+      const compliance = await getComplianceProfile(ctx.chat!.id);
+      if (compliance) {
+        if (compliance.status === 'blocked') {
+          ctx.reply('We cannot continue with this transfer because your identity review is blocked.');
+          return;
+        }
+        if (compliance.status === 'pending_review') {
+          ctx.reply('Your identity review is still pending. We will unlock the payment link once review is approved.');
+          return;
+        }
+        if (compliance.status === 'rejected') {
+          ctx.reply('Your identity review was rejected. Please contact support for assistance.');
+          return;
+        }
+        // status === 'approved' - fall through to KYC check
+      } else {
+        // No compliance profile yet - start the compliance identity capture flow
+        s.stage = 'awaiting_compliance_name';
+        s.pendingComplianceData = {};
+        await saveSession(ctx.chat!.id, s);
+        ctx.reply(
+          `Since this transfer is over $${KYC_THRESHOLD_USD}, we need to verify the sender identity first.\\n\\n` +
+          `We'll ask for the sender full legal name, date of birth, country of residence, and ID number. ` +
+          `Then we'll OCR a government ID photo and screen against sanctions lists.\\n\\n` +
+          `What's the sender full legal name?`
+        );
+        return;
+      }
+    }
+
     // Crypto-funded transfers above the KYC threshold need identity capture
     // (full name + ID number) before we hand the sender a payment link.
     // Skip if this sender has already completed it on a prior transfer.
@@ -280,9 +331,9 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
         s.stage = 'awaiting_kyc_name';
         await saveSession(ctx.chat!.id, s);
         ctx.reply(
-          `Since this transfer is over $${KYC_THRESHOLD_USD} and funded with crypto, we need a quick identity check first.\n\n` +
+          `Since this transfer is over $${KYC_THRESHOLD_USD} and funded with crypto, we need a quick identity check first.\\n\\n` +
           `We'll ask for your full name, ID number, a photo of that ID, your phone number, and email. ` +
-          `It's stored encrypted and used only to verify your identity and stay compliant — you can request deletion anytime with /forgetme.\n\n` +
+          `It's stored encrypted and used only to verify your identity and stay compliant — you can request deletion anytime with /forgetme.\\n\\n` +
           `What's your full legal name?`
         );
         return;
