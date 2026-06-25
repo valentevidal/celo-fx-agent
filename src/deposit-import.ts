@@ -10,6 +10,7 @@ import {
   EVM_CHAINS,
   type ChainId,
 } from './chains';
+import { ERC20_BALANCE_ABI } from './config';
 import { getDepositFactoryAddress, readDepositAddress } from './deposit-address';
 import { sweepDepositAddress } from './deposit-sweep';
 import { isDeterministicPaymentAsset } from './settlement-asset';
@@ -80,6 +81,44 @@ async function matchingPaymentClaim(opts: {
   return undefined;
 }
 
+/**
+ * Finds a PAY-claim whose deterministic vault matches `to` but has already been
+ * funded or linked to a tx (i.e. would be skipped by matchingPaymentClaim).
+ * Used to detect late/duplicate transfers to a used vault so they can be
+ * rescued as orphaned deposits rather than silently dropped.
+ */
+async function matchingUsedPaymentVault(opts: {
+  chainId: ChainId;
+  tokenSymbol: string;
+  to: Address;
+  claims: Claim[];
+}): Promise<Claim | undefined> {
+  const factory = getDepositFactoryAddress(opts.chainId);
+  if (!factory) return undefined;
+
+  for (const claim of opts.claims) {
+    if (!claim.code.startsWith('PAY-')) continue;
+    // Only look at claims that matchingPaymentClaim would skip
+    const isPendingUnlinked = ['pending', 'expired'].includes(claim.status) && !claim.sourceTxHash;
+    if (isPendingUnlinked) continue;
+    if (claim.sourceChain !== opts.chainId) continue;
+    if (claim.sourceToken !== opts.tokenSymbol) continue;
+    if (!isDeterministicPaymentAsset(claim.sourceChain, claim.sourceToken)) continue;
+
+    try {
+      const depositAddress = await readDepositAddress({
+        chainId: opts.chainId,
+        factory,
+        paymentReference: claim.code,
+      });
+      if (eqAddress(depositAddress, opts.to)) return claim;
+    } catch {
+      // Keep scanning
+    }
+  }
+  return undefined;
+}
+
 export async function importDepositTx(txHash: string): Promise<DepositImportResult> {
   const normalizedHash = txHash.trim() as Hex;
   if (!/^0x[a-fA-F0-9]{64}$/.test(normalizedHash)) {
@@ -143,7 +182,30 @@ export async function importDepositTx(txHash: string): Promise<DepositImportResu
         to,
         claims,
       });
-      if (!claim) continue;
+      if (!claim) {
+        // `to` is not a pending/expired vault — check if it belongs to an
+        // already-funded claim. If so, sweep any remaining balance and record
+        // as an orphaned deposit for admin review (don't mutate the funded claim).
+        const usedVaultClaim = await matchingUsedPaymentVault({
+          chainId: chain.id,
+          tokenSymbol: token.symbol,
+          to,
+          claims,
+        });
+        if (!usedVaultClaim) continue;
+
+        const usedFactory = getDepositFactoryAddress(chain.id);
+        if (usedFactory) {
+          await sweepDepositAddress({
+            chainId: chain.id,
+            factoryAddress: usedFactory,
+            paymentReference: usedVaultClaim.code,
+            tokenSymbol: token.symbol,
+          }).catch((e) => console.error(`deposit-import: sweep of used vault ${usedVaultClaim.code} failed:`, e.message));
+        }
+        importedRows.push(row);
+        continue;
+      }
 
       const candidate: DepositCandidate = {
         txHash: normalizedHash,
@@ -169,6 +231,25 @@ export async function importDepositTx(txHash: string): Promise<DepositImportResu
       if (!factory) {
         return { status: 'blocked', txHash: normalizedHash, paymentReference: claim.code, reason: 'deposit_factory_not_configured' };
       }
+
+      // Read the vault's actual token balance — sweep moves the full balance, not
+      // just the amount in this specific log. A batch tx or prior duplicate send
+      // can leave extra tokens that would be silently swept without being tracked.
+      let vaultBalance: bigint;
+      try {
+        vaultBalance = await chain.client.readContract({
+          address: token.address as Address,
+          abi: ERC20_BALANCE_ABI,
+          functionName: 'balanceOf',
+          args: [to],
+        }) as bigint;
+      } catch {
+        return { status: 'blocked', txHash: normalizedHash, paymentReference: claim.code, reason: 'vault_balance_read_failed' };
+      }
+      if (vaultBalance === 0n) {
+        return { status: 'blocked', txHash: normalizedHash, paymentReference: claim.code, reason: 'vault_already_empty' };
+      }
+
       const sweep = await sweepDepositAddress({
         chainId: chain.id,
         factoryAddress: factory,
@@ -184,13 +265,20 @@ export async function importDepositTx(txHash: string): Promise<DepositImportResu
         };
       }
 
-      await recordDeposits([row]);
+      // Use vaultBalance (the full swept amount) rather than value (single log) so
+      // refundTransfers accounts for any extra tokens that were in the vault.
+      const sweepRow: DepositRow = {
+        ...row,
+        amountRaw: vaultBalance.toString(),
+        amountUsd: amountUsd(vaultBalance, token.decimals),
+      };
+      await recordDeposits([sweepRow]);
       const payoutDetails = {
         payer: from.toLowerCase(),
         tokenSummary: token.symbol,
         refundTransfers: JSON.stringify([{
           token: token.symbol,
-          amount: value.toString(),
+          amount: vaultBalance.toString(),
           decimals: token.decimals,
           txHash: normalizedHash,
         }]),
@@ -205,7 +293,7 @@ export async function importDepositTx(txHash: string): Promise<DepositImportResu
       if (!funded) {
         return { status: 'blocked', txHash: normalizedHash, paymentReference: claim.code, reason: 'claim_status_changed' };
       }
-      await matchDeposit(normalizedHash, log.logIndex ?? null, claim.code);
+      await matchDeposit(normalizedHash, sweepRow.logIndex ?? null, claim.code);
       return {
         status: 'recovered_payment',
         txHash: normalizedHash,
