@@ -7,7 +7,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { arbitrum, base, celo } from 'viem/chains';
-import { type ChainId, getEvmChain } from './chains';
+import { type ChainId, getEvmChain, requireEvmEscrowWallet } from './chains';
 import { DEPOSIT_FACTORY_ABI, depositSalt } from './deposit-address';
 
 type SweepStatus = 'swept' | 'skipped' | 'failed';
@@ -78,7 +78,7 @@ export async function sweepDepositAddress(opts: {
     if (!privateKey) return { status: 'skipped', reason: 'missing_operator_key' };
 
     const account = privateKeyToAccount(privateKey);
-    if (account.address.toLowerCase() !== chain.escrowWallet.toLowerCase()) {
+    if (account.address.toLowerCase() !== requireEvmEscrowWallet(opts.chainId).toLowerCase()) {
       return { status: 'skipped', reason: 'operator_key_mismatch' };
     }
 

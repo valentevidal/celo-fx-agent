@@ -3,6 +3,12 @@ import test from 'node:test';
 import { buildPaymentAddress, resolvePaymentAddressSelection } from '../src/payment-address';
 import { type Claim } from '../src/state';
 
+const factoryAddress = '0x1234567890123456789012345678901234567890' as const;
+const factoryDepositAddress = '0x9876543210987654321098765432109876543210' as const;
+const factoryClient = {
+  readContract: async () => factoryDepositAddress,
+};
+
 function claim(overrides: Partial<Claim> = {}): Claim {
   return {
     id: 'PAY-ABC',
@@ -22,38 +28,41 @@ function claim(overrides: Partial<Claim> = {}): Claim {
   };
 }
 
-test('builds deterministic Base USDC deposit address response', () => {
-  const result = buildPaymentAddress({
+test('builds deterministic Base USDC deposit address response', async () => {
+  const result = await buildPaymentAddress({
     claim: claim(),
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   });
 
   assert.equal(result.chain, 'base');
   assert.equal(result.token, 'USDC');
   assert.equal(result.amountUsd, 10);
   assert.equal(result.paymentReference, 'PAY-ABC');
-  assert.match(result.depositAddress, /^0x[a-fA-F0-9]{40}$/);
+  assert.equal(result.depositAddress, factoryDepositAddress);
 });
 
-test('builds deterministic Arbitrum USDC deposit address response', () => {
-  const result = buildPaymentAddress({
+test('builds deterministic Arbitrum USDC deposit address response', async () => {
+  const result = await buildPaymentAddress({
     claim: claim({ sourceChain: 'arbitrum', sourceToken: 'USDC' }),
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   });
 
   assert.equal(result.chain, 'arbitrum');
   assert.equal(result.token, 'USDC');
   assert.equal(result.amountUsd, 10);
   assert.equal(result.paymentReference, 'PAY-ABC');
-  assert.match(result.depositAddress, /^0x[a-fA-F0-9]{40}$/);
+  assert.equal(result.depositAddress, factoryDepositAddress);
 });
 
-test('resolves a requested deterministic payment asset and returns claim updates', () => {
-  const result = resolvePaymentAddressSelection({
+test('resolves a requested deterministic payment asset and returns claim updates', async () => {
+  const result = await resolvePaymentAddressSelection({
     claim: claim(),
     requestedChain: 'arbitrum',
     requestedToken: 'USDC',
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   });
 
   assert.equal(result.response.chain, 'arbitrum');
@@ -64,12 +73,13 @@ test('resolves a requested deterministic payment asset and returns claim updates
   });
 });
 
-test('does not return claim updates when requested asset already matches', () => {
-  const result = resolvePaymentAddressSelection({
+test('does not return claim updates when requested asset already matches', async () => {
+  const result = await resolvePaymentAddressSelection({
     claim: claim({ sourceChain: 'base', sourceToken: 'USDC' }),
     requestedChain: 'base',
     requestedToken: 'USDC',
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   });
 
   assert.equal(result.response.chain, 'base');
@@ -77,35 +87,40 @@ test('does not return claim updates when requested asset already matches', () =>
   assert.equal(result.claimUpdates, undefined);
 });
 
-test('rejects non-pending or expired payment claims', () => {
-  assert.throws(() => buildPaymentAddress({
+test('rejects non-pending or expired payment claims', async () => {
+  await assert.rejects(() => buildPaymentAddress({
     claim: claim({ status: 'funded' }),
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   }), /not awaiting payment/);
 
-  assert.throws(() => buildPaymentAddress({
+  await assert.rejects(() => buildPaymentAddress({
     claim: claim({ expiresAt: Date.now() - 1 }),
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   }), /expired/);
 });
 
-test('rejects deterministic payment assets that are not enabled', () => {
-  assert.throws(() => buildPaymentAddress({
+test('rejects deterministic payment assets that are not enabled', async () => {
+  await assert.rejects(() => buildPaymentAddress({
     claim: claim({ sourceChain: 'celo', sourceToken: 'USDC' }),
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   }), /only active for Base or Arbitrum USDC/);
 
-  assert.throws(() => resolvePaymentAddressSelection({
+  await assert.rejects(() => resolvePaymentAddressSelection({
     claim: claim(),
     requestedChain: 'solana',
     requestedToken: 'USDC',
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   }), /only active for Base or Arbitrum USDC/);
 
-  assert.throws(() => resolvePaymentAddressSelection({
+  await assert.rejects(() => resolvePaymentAddressSelection({
     claim: claim(),
     requestedChain: 'base',
     requestedToken: 'USDT',
-    factoryAddress: '0x1234567890123456789012345678901234567890',
+    factoryAddress,
+    factoryClient,
   }), /only active for Base or Arbitrum USDC/);
 });

@@ -1428,7 +1428,14 @@
       el.escrowWallets.innerHTML = wallets.map((w) => {
         const bals = balances.filter((b) => b.chainId === w.id);
         const balText = bals.length
-          ? bals.map((b) => `<span style="font-weight:700;color:var(--brand);">${esc(b.token)}</span> ${b.status === 'ok' ? money.format(b.balanceUsd || 0) : '<span style="color:var(--muted-2)">unavailable</span>'}`).join(' · ')
+          ? bals.map((b) => {
+              const label = `<span style="font-weight:700;color:var(--brand);">${esc(b.token)}</span> ${b.status === 'ok' ? money.format(b.balanceUsd || 0) : '<span style="color:var(--muted-2)">unavailable</span>'}`;
+              if (b.status !== 'ok' || !b.obligationsUsd) return label;
+              const short = (b.netUsd || 0) < 0;
+              const netStyle = short ? 'color:#d11;font-weight:700;' : 'color:var(--muted-2);';
+              const netText = short ? `short ${money.format(Math.abs(b.netUsd))}` : `net ${money.format(b.netUsd)}`;
+              return `${label} <span style="${netStyle}">(owes ${money.format(b.obligationsUsd)}, ${netText})</span>`;
+            }).join(' · ')
           : '<span style="color:var(--muted-2)">Balances unavailable</span>';
         return `
         <div class="escrow-card">
@@ -1449,6 +1456,7 @@
       el.reconBalance.textContent     = money.format(r.escrowBalanceUsd || 0);
       el.reconObligations.textContent = money.format(r.openObligationsUsd || 0);
       el.reconUnmatched.textContent   = money.format(r.unmatchedEscrowUsd || 0);
+      el.reconUnmatched.classList.toggle('is-warn', (r.unmatchedEscrowUsd || 0) < 0);
       el.reconCodes.textContent       = String(r.generatedClaimCodes || 0);
       const claimCodes   = (r.receiverClaimCodes || []).slice(0,4).join(', ') || 'none';
       const refundCodes  = (r.refundablePaymentCodes || []).slice(0,4).join(', ') || 'none';

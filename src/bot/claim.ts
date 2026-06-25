@@ -10,6 +10,13 @@ import { payoutMethodKeyboard } from './keyboards';
 
 const SELF_REFUNDABLE_STATUSES: ClaimStatus[] = ['pending', 'funded', 'bridging', 'delivering', 'expired', 'refund_pending'];
 
+function escapeTelegramHtml(value: unknown): string {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
 function isSelfRefundable(claim: Claim): boolean {
   return SELF_REFUNDABLE_STATUSES.includes(claim.status) && parseWalletTransferPlan(claim.payoutDetails).length > 0;
 }
@@ -119,57 +126,108 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     const statusLabel: Record<string, string> = {
-      pending: 'Awaiting payment',
-      funded: 'Ready to claim',
-      delivering: 'Sent to receiver',
-      claimed: 'Claimed',
-      paying: 'Processing payout',
-      settled: 'Completed',
-      expired: 'Expired',
-      refund_pending: 'Refund pending',
-      refunding: 'Refunding',
-      refunded: 'Refunded',
-      bridging: 'Bridging',
+      pending: '⏳ Awaiting payment',
+      funded: '✅ Ready to claim',
+      delivering: '📤 Sent to receiver',
+      claimed: '🎯 Claimed',
+      paying: '⚙️ Processing payout',
+      settled: '✅ Completed',
+      expired: '⚠️ Expired',
+      refund_pending: '💰 Refund pending',
+      refunding: '💰 Refunding',
+      refunded: '💰 Refunded',
+      bridging: '🌉 Bridging',
     };
 
-    const unspent = codes.filter(c => !['claimed', 'settled', 'refunded'].includes(c.status));
+    // Separate by status for better UX
+    const expiredUnpaid = codes.filter(c => c.status === 'expired' && !c.sourceTxHash);
+    const active = codes.filter(c => [
+      'pending', 'funded', 'bridging', 'delivering', 'paying', 'refund_pending', 'refunding',
+    ].includes(c.status));
     const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
+    const otherExpired = codes.filter(c => c.status === 'expired' && c.sourceTxHash);
+    const categorized = new Set([...active, ...completed, ...expiredUnpaid, ...otherExpired]);
+    const uncategorized = codes.filter(c => !categorized.has(c));
 
     const lines: string[] = [];
     const buttons: any[][] = [];
 
-    if (unspent.length) {
-      lines.push('*Unspent transfers*');
-      for (const c of unspent) {
-        const label = statusLabel[c.status] || c.status;
-        const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-        lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+    const formatClaim = (c: typeof codes[0]) => {
+      const recipient = escapeTelegramHtml(c.payoutDetails?.recipientName || 'Unknown recipient');
+      const country = escapeTelegramHtml(c.country || '');
+      const amount = c.expectedLocalAmount 
+        ? `~${fmt(c.expectedLocalAmount)} ${escapeTelegramHtml(c.currency || '')}`.trim()
+        : `$${c.amountUsd}`;
+      const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const status = escapeTelegramHtml(statusLabel[c.status] || c.status);
+      
+      return {
+        header: `<b>${recipient}</b>${country ? ` · ${country}` : ''}`,
+        details: `${amount} · ${status} · ${date}`,
+        code: `<code>${escapeTelegramHtml(c.code)}</code>`,
+      };
+    };
 
-        const row: any[] = [];
-        row.push(Markup.button.callback('Copy link', `mycodes_link_${c.code}`));
-        row.push(Markup.button.callback('Send email', `resend_email_${c.code}`));
-        buttons.push(row);
+    const appendActions = (c: typeof codes[0]) => {
+      buttons.push([
+        Markup.button.callback('Copy link', `mycodes_link_${c.code}`),
+        Markup.button.callback('Send email', `resend_email_${c.code}`),
+      ]);
+      if (isSelfRefundable(c)) {
+        buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
+      }
+    };
 
-        if (isSelfRefundable(c)) {
-          buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
-        }
+    if (active.length) {
+      lines.push('<b>🔄 Active transfers</b>');
+      for (const c of active) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+
+        appendActions(c);
       }
     }
 
     if (completed.length) {
-      lines.push('\n*Completed*');
+      lines.push('\n<b>✅ Completed</b>');
       for (const c of completed) {
-        const label = statusLabel[c.status] || c.status;
-        const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-        lines.push(`\`${c.code}\` · $${c.amountUsd} · ${label} · ${date}`);
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+      }
+    }
+
+    if (expiredUnpaid.length) {
+      lines.push('\n<b>⚠️ Expired (payment not received)</b>');
+      lines.push('<i>These transfers expired before payment arrived. No charge was made.</i>');
+      for (const c of expiredUnpaid) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+      }
+    }
+
+    if (otherExpired.length) {
+      lines.push('\n<b>⚠️ Other expired</b>');
+      for (const c of otherExpired) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+        appendActions(c);
+      }
+    }
+
+    if (uncategorized.length) {
+      lines.push('\n<b>Other transfers</b>');
+      for (const c of uncategorized) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+        appendActions(c);
       }
     }
 
     await ctx.reply(
-      lines.join('\n') + '\n\nTap below to copy a link, send an email, or request a refund.',
+      lines.join('\n') + (buttons.length ? '\n\nTap below to copy a link, send an email, or request a refund.' : ''),
       buttons.length
-        ? Markup.inlineKeyboard(buttons)
-        : {}
+        ? { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+        : { parse_mode: 'HTML' }
     );
   });
 

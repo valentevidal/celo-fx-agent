@@ -498,17 +498,17 @@
 
     <div class="section-label">Payment method</div>
     <div class="method-toggle">
-      <button class="method-btn selected" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
-      <button class="method-btn" id="methodAddress" onclick="showMethod('address')">Send to address</button>
+      <button class="method-btn" id="methodConnect" onclick="showMethod('connect')">Connect wallet</button>
+      <button class="method-btn selected" id="methodAddress" onclick="showMethod('address')">Send to address</button>
     </div>
 
-    <div class="connect-section active" id="connectSection">
+    <div class="connect-section" id="connectSection">
       <select id="connectToken" class="token-select"></select>
       <button class="connect-btn" id="connectBtn" onclick="connectWallet()">Connect wallet &amp; pay now</button>
       <div class="status" id="connectStatus"></div>
     </div>
 
-    <div class="deposit-section" id="depositSection">
+    <div class="deposit-section active" id="depositSection">
       <div class="section-label">Payment address</div>
       <div class="address-box" id="addressBox">
         <button class="copy-btn" onclick="copyAddress()">Copy</button>
@@ -568,16 +568,10 @@
     const amountRaw = params.get('amount') || '50';
     const PAYMENT_RAILS = {
       base: {
-        chainId: 8453,
         name: 'Base',
         status: 'active',
         statusLabel: 'Live now',
-        explorer: 'https://basescan.org/tx/',
-        escrow: '0x39E0248AfCE7021396CA604f18f3B47Affa25c06',
-        paymentRouter: '0x7772281614be6f5392a43864f1fa4917d98176f6',
-        tokens: [
-          { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
-        ],
+        tokens: [{ symbol: 'USDC' }],
       },
       solana: {
         name: 'Solana',
@@ -586,6 +580,16 @@
         tokens: [{ symbol: 'USDC' }],
       },
     };
+
+    // Networks shown on this page. Everything else (router/factory/token
+    // addresses) comes from /api/pay-config — nothing financial is
+    // hardcoded here, so this list is the only thing to edit when another
+    // network is ready to go live.
+    const VISIBLE_CHAINS = Object.keys(PAYMENT_RAILS);
+
+    let EXPLORERS = {};
+    let CHAIN_TOKENS = {};
+    let CHAINS = {};
 
     function parseUnits(value, decimals) {
       const normalized = String(value).trim();
@@ -636,37 +640,44 @@
     }
 
     function renderTokenOptions() {
-      const tokens = PAYMENT_RAILS[selectedChain]?.tokens || [];
+      const tokens = CHAIN_TOKENS[selectedChain] || PAYMENT_RAILS[selectedChain]?.tokens || [];
       tokenSelect.innerHTML = tokens.map((token) => (
         `<option value="${token.symbol}">${token.symbol}${token.decimals ? ` (${token.decimals} decimals)` : ''}</option>`
       )).join('');
       tokenSelect.disabled = tokens.length === 0;
+      // Copy-address mode only ever resolves a deterministic deposit address for
+      // USDC (see isDeterministicPaymentAsset) — default to it so the address
+      // isn't "unavailable" on first load when USDT happens to list first.
+      if (tokens.some((token) => token.symbol === 'USDC')) {
+        tokenSelect.value = 'USDC';
+      }
     }
 
     function activeRailIds() {
       return Object.entries(PAYMENT_RAILS)
-        .filter(([, rail]) => rail.status === 'active')
+        .filter(([id, rail]) => rail.status === 'active' && CHAINS[id]?.supported)
         .map(([id]) => id);
     }
 
     function renderRailOptions() {
       const activeIds = activeRailIds();
       chainGrid.innerHTML = Object.entries(PAYMENT_RAILS).map(([id, rail]) => {
-        const tokens = (rail.tokens || []).map((token) => token.symbol).join(' · ');
+        const tokens = (CHAIN_TOKENS[id] || rail.tokens || []).map((token) => token.symbol).join(' · ');
         const selected = id === selectedChain ? ' selected' : '';
-        const disabled = rail.status !== 'active' ? ' disabled' : '';
+        const enabled = rail.status === 'active' && CHAINS[id]?.supported;
+        const disabled = enabled ? '' : ' disabled';
         return (
           `<button class="chain-opt${selected}" data-chain="${id}"${disabled}>` +
           `<span class="chain-name">${rail.name}</span>` +
-          `<span class="chain-tokens">${rail.status === 'active' ? `${tokens} only` : rail.statusLabel}</span>` +
+          `<span class="chain-tokens">${enabled ? `${tokens} only` : rail.statusLabel}</span>` +
           `</button>`
         );
       }).join('');
-      if (!activeIds.includes(selectedChain)) selectedChain = activeIds[0] || Object.keys(PAYMENT_RAILS)[0];
+      if (!activeIds.includes(selectedChain)) selectedChain = activeIds[0] || selectedChain || Object.keys(PAYMENT_RAILS)[0];
       chainGrid.querySelectorAll('.chain-opt').forEach(btn => {
         btn.addEventListener('click', () => {
           const rail = PAYMENT_RAILS[btn.dataset.chain];
-          if (!rail || rail.status !== 'active') return;
+          if (!rail || rail.status !== 'active' || !CHAINS[btn.dataset.chain]?.supported) return;
           chainGrid.querySelectorAll('.chain-opt').forEach(b => b.classList.remove('selected'));
           btn.classList.add('selected');
           selectedChain = btn.dataset.chain;
@@ -675,13 +686,42 @@
       });
     }
 
-    let selectedChain = activeRailIds()[0] || 'base';
+    let selectedChain = 'base';
     let depositAddress = '';
     let pollInterval;
     let hasReportedApiError = false;
+    let payConfigLoadFailed = false;
     let expiresAt = Date.now() + 5 * 60 * 1000;
 
     tokenSelect.addEventListener('change', updateAddress);
+
+    /** Pull every chain/token/router address from the backend's env config
+     * instead of hardcoding any of it here — if a value isn't configured
+     * server-side, that rail just shows as unsupported instead of the page
+     * shipping a stale address. */
+    async function loadPayConfig() {
+      try {
+        const res = await fetch(`${apiBase}/api/pay-config`);
+        if (!res.ok) throw new Error('pay-config request failed');
+        const data = await res.json();
+        for (const id of VISIBLE_CHAINS) {
+          const chain = data.chains?.[id];
+          if (!chain) continue;
+          EXPLORERS[id] = chain.explorer;
+          CHAIN_TOKENS[id] = chain.tokens;
+          CHAINS[id] = {
+            chainId: chain.chainId,
+            name: chain.name,
+            explorer: chain.explorer,
+            paymentRouter: chain.paymentRouter || '',
+            tokens: chain.tokens || [],
+            supported: Boolean(chain.paymentRouter) || Boolean(chain.depositFactory),
+          };
+        }
+      } catch (err) {
+        payConfigLoadFailed = true;
+      }
+    }
 
     function showExpiredState() {
       clearInterval(pollInterval);
@@ -722,45 +762,62 @@
       }
     }
 
+    const UNCONFIGURED_CHAIN = { name: 'This network', supported: false, paymentRouter: '' };
+
     function updateAddress() {
-      const chain = PAYMENT_RAILS[selectedChain];
-      const supported = Boolean(chain && chain.status === 'active');
-      const walletSupported = supported && Boolean(chain.paymentRouter && chain.chainId);
+      const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
+      const rail = PAYMENT_RAILS[selectedChain] || { name: chain.name, statusLabel: 'not active' };
+      if (payConfigLoadFailed) {
+        networkHint.classList.remove('warn');
+        networkHint.classList.add('danger');
+        networkHint.textContent = "We couldn't load payment network settings. Refresh the page before sending funds.";
+        connectBtn.disabled = true;
+        copyBtn.disabled = true;
+        document.getElementById('methodConnect').disabled = true;
+        document.getElementById('methodAddress').disabled = true;
+        tokenSelect.disabled = true;
+        return;
+      }
+      const supported = Boolean(chain.supported && rail.status === 'active');
+      const walletSupported = supported && Boolean(chain.paymentRouter);
       renderTokenOptions();
       const selectedSymbol = tokenSelect.value;
       connectBtn.disabled = !walletSupported;
       copyBtn.disabled = true;
       document.getElementById('methodConnect').disabled = !walletSupported;
       document.getElementById('methodAddress').disabled = !supported;
-      tokenSelect.disabled = !supported || (chain.tokens || []).length === 0;
-      amountSub.textContent = selectedSymbol ? `${selectedSymbol} on ${chain.name}` : chain.name;
+      tokenSelect.disabled = !supported || (CHAIN_TOKENS[selectedChain] || []).length === 0;
+      amountSub.textContent = selectedSymbol ? `${selectedSymbol} on ${rail.name || chain.name}` : (rail.name || chain.name);
 
       if (supported) {
         networkHint.classList.remove('warn');
-        const tokens = chain.tokens || [];
+        networkHint.classList.remove('danger');
+        const tokens = (CHAIN_TOKENS[selectedChain] || []);
         const tokenList = tokens.length === 1
           ? `${tokens[0].symbol} only`
           : tokens.map((t) => t.symbol).join(' or ');
         networkHint.textContent = `Use ${chain.name}. Pay exactly $${amount} in ${tokenList}. The copied address is unique to this payment.`;
         loadDepositAddress();
-        showMethod(walletSupported ? 'connect' : 'address');
+        showMethod('address');
         return;
       }
 
       networkHint.classList.add('warn');
-      networkHint.textContent = `${chain.name} is ${chain.statusLabel.toLowerCase()}. Use the active rail for this payment.`;
+      networkHint.textContent = `${rail.name || chain.name} is ${(rail.statusLabel || 'not active').toLowerCase()}. Use the active rail for this payment.`;
       showMethod('connect');
       connectStatus.textContent = '';
       depositStatus.className = 'status';
-      depositStatus.textContent = `${chain.name} payments are not active yet.`;
+      depositStatus.textContent = `${rail.name || chain.name} payments are not active yet.`;
     }
 
-    renderRailOptions();
-    updateAddress();
+    loadPayConfig().then(() => {
+      renderRailOptions();
+      updateAddress();
+    });
 
     function showMethod(method) {
-      const chain = PAYMENT_RAILS[selectedChain];
-      if (!chain || chain.status !== 'active') return;
+      const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
+      if (!chain.supported) return;
       document.getElementById('methodConnect').classList.toggle('selected', method === 'connect');
       document.getElementById('methodAddress').classList.toggle('selected', method === 'address');
       document.getElementById('connectSection').classList.toggle('active', method === 'connect');
@@ -768,10 +825,10 @@
     }
 
     async function connectWallet() {
-      const chain = PAYMENT_RAILS[selectedChain];
-      if (!chain || chain.status !== 'active') return;
+      const chain = CHAINS[selectedChain] || UNCONFIGURED_CHAIN;
+      if (!chain.supported) return;
       const selectedSymbol = tokenSelect.value;
-      const token = (chain.tokens || []).find((item) => item.symbol === selectedSymbol);
+      const token = (CHAIN_TOKENS[selectedChain] || []).find((item) => item.symbol === selectedSymbol);
       if (!token) {
         connectStatus.textContent = 'Select a supported token before continuing.';
         return;

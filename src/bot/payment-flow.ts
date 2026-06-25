@@ -252,7 +252,6 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
       }));
       return;
     }
-
     const profile = await getComplianceProfile(ctx.chat!.id);
     const decision = evaluateTransferCompliance(verified.amountUsd, profile);
     if (decision.kind === 'collect_identity') {

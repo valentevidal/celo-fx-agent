@@ -7,6 +7,7 @@ import { getClaim, updateClaimStatus, updatePendingPaymentAsset } from '../state
 import { sendJson } from '../http-helpers';
 import { getDepositFactoryAddress } from '../deposit-address';
 import { resolvePaymentAddressSelection } from '../payment-address';
+import { buildPayConfig } from '../pay-config';
 
 const PUBLIC_HTML_ROUTES: Record<string, string> = {
   '/onramp-demo': 'onramp-demo.html',
@@ -94,7 +95,7 @@ export async function handlePublicRoute(
         return true;
       }
 
-      const selection = resolvePaymentAddressSelection({
+      const selection = await resolvePaymentAddressSelection({
         claim,
         factoryAddress,
         requestedChain,
@@ -115,6 +116,13 @@ export async function handlePublicRoute(
     } catch (error: any) {
       sendJson(res, 400, { error: error.message || 'Payment address unavailable' });
     }
+    return true;
+  }
+
+  // Chain/token/router config for the pay page — env-driven, no addresses
+  // hardcoded in the frontend.
+  if (req.method === 'GET' && path === '/api/pay-config') {
+    sendJson(res, 200, buildPayConfig());
     return true;
   }
 
