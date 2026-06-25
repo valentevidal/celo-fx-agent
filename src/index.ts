@@ -24,13 +24,6 @@ dotenv.config();
 
 const { TELEGRAM_BOT_TOKEN } = config;
 
-// Populate the sender-facing currency/country list from Switch's live coverage —
-// refreshed hourly so newly-added corridors show up without a redeploy.
-refreshCurrencies().catch((error) => console.error('Initial currency refresh failed:', error));
-setInterval(() => {
-  refreshCurrencies().catch((error) => console.error('Currency refresh failed:', error));
-}, 60 * 60 * 1000);
-
 async function fetchAdminEscrowBalances(): Promise<AdminEscrowBalance[]> {
   const balances: AdminEscrowBalance[] = [];
   for (const chain of ALL_CHAINS) {
@@ -354,4 +347,14 @@ setInterval(async () => {
 // HTTP server (Fly.io webhook + API) — see src/server.ts
 // ---------------------------------------------------------------------------
 
-startServer(bot, { fetchAdminEscrowBalances, getBotUsername });
+// Wait for the first live currency refresh before accepting traffic, so the very
+// first sender never sees the bare two-currency fallback. One round-trip on cold
+// start only — refreshes afterward run hourly in the background and never block
+// a request.
+(async () => {
+  await refreshCurrencies().catch((error) => console.error('Initial currency refresh failed:', error));
+  startServer(bot, { fetchAdminEscrowBalances, getBotUsername });
+  setInterval(() => {
+    refreshCurrencies().catch((error) => console.error('Currency refresh failed:', error));
+  }, 60 * 60 * 1000);
+})();
