@@ -23,7 +23,7 @@ test('refreshCurrencies repopulates CURRENCIES from live Switch coverage', async
     success: true,
     data: [
       { country: 'NG', currency: 'NGN', channel: ['BANK'], onramp: true },
-      { country: 'GH', currency: 'GHS', channel: ['MOBILEMONEY'], onramp: true },
+      { country: 'GH', currency: ['GHS'], channel: ['MOBILEMONEY'], onramp: true },
       { country: 'UG', currency: 'UGX', channel: ['MOBILEMONEY'], onramp: true },
     ],
   }), { status: 200 })) as typeof fetch;

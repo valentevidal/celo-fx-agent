@@ -57,7 +57,7 @@ function makeClaim(currency: string, country: string): Claim {
   };
 }
 
-function mockSwitchFetch(coverage: Array<{ country: string; currency: string; channel: string[]; onramp: boolean }>) {
+function mockSwitchFetch(coverage: Array<{ country: string; currency: string | string[]; channel: string[]; onramp: boolean }>) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = String(input);
@@ -194,4 +194,17 @@ test('supportsPayoutChannel reflects live Switch coverage per currency', async (
   assert.equal(await supportsPayoutChannel('GHS', 'BANK'), false);
   assert.equal(await supportsPayoutChannel('GHS', 'MOBILEMONEY'), true);
   assert.equal(await supportsPayoutChannel('ZZZ', 'BANK'), false);
+});
+
+test('supportsPayoutChannel accepts Switch coverage rows with currency arrays', async () => {
+  const { __resetSwitchCoverageCacheForTests, supportsPayoutChannel } = await import('../src/switch');
+  __resetSwitchCoverageCacheForTests();
+  mockSwitchFetch([
+    { country: 'NG', currency: ['NGN'], channel: ['BANK'], onramp: true },
+    { country: 'KE', currency: ['KES'], channel: ['MOBILEMONEY', 'BANK'], onramp: true },
+  ]);
+
+  assert.equal(await supportsPayoutChannel('NGN', 'BANK'), true);
+  assert.equal(await supportsPayoutChannel('KES', 'BANK'), true);
+  assert.equal(await supportsPayoutChannel('KES', 'MOBILEMONEY'), true);
 });
