@@ -1288,7 +1288,21 @@
               <span class="card-title">Orphaned deposits</span>
               <span class="card-count" id="depositsCount">0</span>
             </div>
-            <button class="btn-ghost" id="refreshDeposits">Refresh</button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="ingestTxInput" class="field-input" type="text" placeholder="0x… tx hash to look up" style="width:280px;padding:7px 10px;" />
+              <select id="ingestChainSelect" class="field-select">
+                <option value="">All chains</option>
+                <option value="base">Base</option>
+                <option value="celo">Celo</option>
+                <option value="arbitrum">Arbitrum</option>
+              </select>
+              <button class="btn-ghost" id="ingestTxBtn">Look up tx</button>
+              <button class="btn-ghost" id="refreshDeposits">Refresh</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;margin:0 0 14px;flex-wrap:wrap;">
+            <input id="importDepositTx" type="text" placeholder="Paste Base/Arbitrum/Celo tx hash" style="flex:1;min-width:280px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;">
+            <button class="row-action" id="importDepositTxBtn">Import tx</button>
           </div>
           <div class="claims-table-wrap" id="depositsBody">
             <div class="deposits-empty">Loading deposits…</div>
@@ -1298,6 +1312,26 @@
 
     </div><!-- /content -->
   </div><!-- /main -->
+
+  <!-- ── Issue claim modal ── -->
+  <div class="modal-overlay" id="issueClaimModal">
+    <div class="modal">
+      <h3>Issue claim code</h3>
+      <p>Creates a funded claim code for this deposit. Optionally notify the sender on Telegram.</p>
+      <div class="modal-detail"><span>Tx hash</span><strong id="issueTxHash" style="word-break:break-all;font-size:11px;">—</strong></div>
+      <div class="modal-detail"><span>Amount</span><strong id="issueAmount">—</strong></div>
+      <div class="modal-detail"><span>Chain</span><strong id="issueChain">—</strong></div>
+      <div style="margin-top:14px;">
+        <label class="field-label" for="issueChatId">Sender's Telegram chat ID <span style="font-weight:400;color:var(--muted-2);">(optional — leave blank to skip notification)</span></label>
+        <input id="issueChatId" class="field-input" type="number" placeholder="e.g. 123456789" style="margin-top:6px;" />
+      </div>
+      <div id="issueResultBox" style="display:none;margin-top:14px;padding:12px;background:var(--good-bg);border:1px solid var(--good-border);border-radius:8px;font-size:13px;"></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="issueClaimCancel">Cancel</button>
+        <button class="btn-primary" id="issueClaimConfirm">Issue claim code</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ── Refund modal ── -->
   <div class="modal-overlay" id="refundModal">
@@ -1311,6 +1345,29 @@
       <div class="modal-actions">
         <button class="btn-ghost" id="refundCancel">Cancel</button>
         <button class="btn-primary" id="refundConfirm">Confirm refund</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Vault action modal (sweep vault to escrow / refund sender) ── -->
+  <div class="modal-overlay" id="vaultActionModal">
+    <div class="modal">
+      <h3 id="vaultActionTitle">Vault action</h3>
+      <p id="vaultActionDesc"></p>
+      <div class="modal-detail"><span>Tx hash</span><strong id="vaultActionTxHash" style="font-size:11px;word-break:break-all;">—</strong></div>
+      <div class="modal-detail"><span>Amount</span><strong id="vaultActionAmount">—</strong></div>
+      <div class="modal-detail"><span>Chain / Token</span><strong id="vaultActionChain">—</strong></div>
+      <div class="modal-detail" id="vaultRecipientRow" style="display:none;">
+        <span>Refund to</span><strong id="vaultActionRecipient" style="font-size:11px;word-break:break-all;">—</strong>
+      </div>
+      <label style="display:block;margin-top:14px;">
+        <span style="font-size:12px;color:var(--muted);">Payment reference — leave blank to auto-detect</span>
+        <input id="vaultPaymentRef" type="text" placeholder="PAY-XXXXXXXX" class="field-input" style="width:100%;margin-top:4px;" />
+      </label>
+      <div id="vaultActionResult" style="display:none;margin-top:10px;font-size:13px;"></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="vaultActionCancel">Cancel</button>
+        <button class="btn-primary" id="vaultActionConfirm">Confirm</button>
       </div>
     </div>
   </div>
@@ -1365,16 +1422,39 @@
       claimsBody:       document.getElementById('claimsBody'),
       claimsCount:      document.getElementById('claimsCount'),
       refreshClaims:    document.getElementById('refreshClaims'),
-      depositsBody:     document.getElementById('depositsBody'),
-      depositsCount:    document.getElementById('depositsCount'),
-      refreshDeposits:  document.getElementById('refreshDeposits'),
-      refundModal:      document.getElementById('refundModal'),
+      depositsBody:       document.getElementById('depositsBody'),
+      depositsCount:      document.getElementById('depositsCount'),
+      refreshDeposits:    document.getElementById('refreshDeposits'),
+      ingestTxInput:      document.getElementById('ingestTxInput'),
+      ingestChainSelect:  document.getElementById('ingestChainSelect'),
+      ingestTxBtn:        document.getElementById('ingestTxBtn'),
+      issueClaimModal:    document.getElementById('issueClaimModal'),
+      issueTxHash:        document.getElementById('issueTxHash'),
+      issueAmount:        document.getElementById('issueAmount'),
+      issueChain:         document.getElementById('issueChain'),
+      issueChatId:        document.getElementById('issueChatId'),
+      issueResultBox:     document.getElementById('issueResultBox'),
+      issueClaimCancel:   document.getElementById('issueClaimCancel'),
+      issueClaimConfirm:  document.getElementById('issueClaimConfirm'),
+      refundModal:        document.getElementById('refundModal'),
       refundCode:       document.getElementById('refundCode'),
       refundAmount:     document.getElementById('refundAmount'),
       refundChain:      document.getElementById('refundChain'),
       refundRecipient:  document.getElementById('refundRecipient'),
       refundCancel:     document.getElementById('refundCancel'),
       refundConfirm:    document.getElementById('refundConfirm'),
+      vaultActionModal:    document.getElementById('vaultActionModal'),
+      vaultActionTitle:    document.getElementById('vaultActionTitle'),
+      vaultActionDesc:     document.getElementById('vaultActionDesc'),
+      vaultActionTxHash:   document.getElementById('vaultActionTxHash'),
+      vaultActionAmount:   document.getElementById('vaultActionAmount'),
+      vaultActionChain:    document.getElementById('vaultActionChain'),
+      vaultRecipientRow:   document.getElementById('vaultRecipientRow'),
+      vaultActionRecipient:document.getElementById('vaultActionRecipient'),
+      vaultPaymentRef:     document.getElementById('vaultPaymentRef'),
+      vaultActionResult:   document.getElementById('vaultActionResult'),
+      vaultActionCancel:   document.getElementById('vaultActionCancel'),
+      vaultActionConfirm:  document.getElementById('vaultActionConfirm'),
       navItems:         Array.from(document.querySelectorAll('.nav-item[data-section]')),
       pageTitle:        document.querySelector('.page-title'),
     };
@@ -1949,16 +2029,82 @@
                 <td style="font-size:12px;">${creatorCell}</td>
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
-                <td>
-                  <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
-                  <button class="row-action" data-issue-claim="${esc(d.tx_hash)}">Issue code</button>
+                <td style="white-space:nowrap;">
+                  <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
+                  <button class="row-action" data-issue-claim='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, amountUsd: d.amount_usd }))}'>Issue code</button>
+                  <button class="row-action" data-vault-sweep='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountUsd: d.amount_usd }))}'>Sweep vault</button>
+                  <button class="row-action danger" data-vault-refund='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountUsd: d.amount_usd, from: d.from_address }))}'>Refund sender</button>
                 </td>
               </tr>`;
             }).join('')}
           </tbody>
         </table>
       `;
-      // Wire refund buttons on deposits
+      wireDepositButtons();
+    }
+
+    // ── Issue-claim modal ──
+    let pendingIssueTxHash = null;
+    let pendingIssueLogIndex = null;
+
+    function openIssueClaimModal(deposit) {
+      pendingIssueTxHash = deposit.txHash;
+      pendingIssueLogIndex = deposit.logIndex ?? null;
+      el.issueTxHash.textContent = deposit.txHash;
+      el.issueAmount.textContent = '$' + Number(deposit.amountUsd || 0).toFixed(2);
+      el.issueChain.textContent = deposit.chain || '—';
+      el.issueChatId.value = '';
+      el.issueResultBox.style.display = 'none';
+      el.issueResultBox.textContent = '';
+      el.issueClaimConfirm.disabled = false;
+      el.issueClaimConfirm.textContent = 'Issue claim code';
+      el.issueClaimModal.classList.add('show');
+    }
+
+    el.issueClaimCancel.addEventListener('click', () => {
+      el.issueClaimModal.classList.remove('show');
+      pendingIssueTxHash = null;
+      pendingIssueLogIndex = null;
+    });
+
+    el.issueClaimConfirm.addEventListener('click', async () => {
+      if (!pendingIssueTxHash) return;
+      el.issueClaimConfirm.disabled = true;
+      el.issueClaimConfirm.textContent = 'Issuing…';
+      el.issueResultBox.style.display = 'none';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const senderChatId = parseInt(el.issueChatId.value, 10) || 0;
+        const res = await fetch(`${apiBase}/api/admin/deposits/issue-claim`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify({ txHash: pendingIssueTxHash, logIndex: pendingIssueLogIndex, ...(senderChatId ? { senderChatId } : {}) }),
+        });
+        const result = await res.json();
+        if (res.ok && result.issued) {
+          el.issueResultBox.innerHTML =
+            `<strong style="color:var(--good);">Claim code issued.</strong><br>` +
+            `Code: <code style="font-family:var(--mono);user-select:all;">${esc(result.code)}</code><br>` +
+            (senderChatId ? `<span style="color:var(--muted);">Telegram notification sent to chat ${senderChatId}.</span>` : `<span style="color:var(--muted);">No Telegram notification sent (no chat ID provided).</span>`) +
+            `<br><a href="${esc(result.claimLink)}" target="_blank" style="color:var(--brand);">Open claim link</a>`;
+          el.issueResultBox.style.display = 'block';
+          el.issueClaimConfirm.textContent = 'Done';
+          showToast(`Code ${result.code} issued.`, 5000);
+          loadDeposits();
+        } else {
+          showToast('Issue code failed: ' + (result.error || 'Unknown error'));
+          el.issueClaimConfirm.disabled = false;
+          el.issueClaimConfirm.textContent = 'Issue claim code';
+        }
+      } catch (err) {
+        showToast('Issue code request failed.');
+        el.issueClaimConfirm.disabled = false;
+        el.issueClaimConfirm.textContent = 'Issue claim code';
+      }
+    });
+
+    // Wire "Issue code" and vault action buttons on deposits
+    function wireDepositButtons() {
       el.depositsBody.querySelectorAll('[data-refund-deposit]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1966,44 +2112,168 @@
           openRefundModal(data);
         });
       });
-      // Wire "Issue code" buttons on deposits
       el.depositsBody.querySelectorAll('[data-issue-claim]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          issueClaimForDeposit(btn.getAttribute('data-issue-claim'), btn);
+          const data = JSON.parse(btn.getAttribute('data-issue-claim'));
+          openIssueClaimModal(data);
+        });
+      });
+      el.depositsBody.querySelectorAll('[data-vault-sweep]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const data = JSON.parse(btn.getAttribute('data-vault-sweep'));
+          openVaultActionModal({ ...data, action: 'sweep' });
+        });
+      });
+      el.depositsBody.querySelectorAll('[data-vault-refund]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const data = JSON.parse(btn.getAttribute('data-vault-refund'));
+          openVaultActionModal({ ...data, action: 'refund' });
         });
       });
     }
 
-    async function issueClaimForDeposit(txHash, btn) {
-      if (!confirm('Create a new claim code for this deposit\'s full amount? The deposit will be marked as matched.')) return;
-      btn.disabled = true;
-      btn.textContent = 'Issuing…';
+    // ── Vault action modal (sweep / refund sender) ──
+    let pendingVaultAction = null;
+
+    function openVaultActionModal(data) {
+      pendingVaultAction = data;
+      const isSweep = data.action === 'sweep';
+      el.vaultActionTitle.textContent = isSweep ? 'Sweep vault to escrow' : 'Refund sender from vault';
+      el.vaultActionDesc.textContent = isSweep
+        ? 'Calls factory.sweep() to move the vault balance to the escrow wallet.'
+        : 'Calls factory.refund() to return the vault balance directly to the sender\'s address.';
+      el.vaultActionTxHash.textContent = data.txHash || '—';
+      el.vaultActionAmount.textContent = data.amountUsd ? '$' + Number(data.amountUsd).toFixed(2) : '—';
+      el.vaultActionChain.textContent = (data.chain || '—') + (data.token ? ' / ' + data.token : '');
+      el.vaultRecipientRow.style.display = isSweep ? 'none' : '';
+      el.vaultActionRecipient.textContent = data.from || '—';
+      el.vaultPaymentRef.value = '';
+      el.vaultActionResult.style.display = 'none';
+      el.vaultActionResult.textContent = '';
+      el.vaultActionConfirm.disabled = false;
+      el.vaultActionConfirm.textContent = isSweep ? 'Sweep vault' : 'Refund sender';
+      el.vaultActionModal.classList.add('show');
+    }
+
+    el.vaultActionCancel.addEventListener('click', () => {
+      el.vaultActionModal.classList.remove('show');
+      pendingVaultAction = null;
+    });
+
+    el.vaultActionConfirm.addEventListener('click', async () => {
+      if (!pendingVaultAction) return;
+      el.vaultActionConfirm.disabled = true;
+      el.vaultActionConfirm.textContent = 'Working…';
+      el.vaultActionResult.style.display = 'none';
       try {
         const apiBase = state.apiBase || getApiBase();
-        const res = await fetch(`${apiBase}/api/admin/deposits/issue-claim`, {
+        const body = {
+          txHash: pendingVaultAction.txHash,
+          logIndex: pendingVaultAction.logIndex ?? null,
+          action: pendingVaultAction.action,
+        };
+        const ref = el.vaultPaymentRef.value.trim();
+        if (ref) body.paymentReference = ref;
+        if (pendingVaultAction.action === 'refund' && pendingVaultAction.from) {
+          body.recipientAddress = pendingVaultAction.from;
+        }
+        const res = await fetch(`${apiBase}/api/admin/deposits/vault-action`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify(body),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          const txLabel = result.sweepTxHash || result.refundTxHash || '';
+          el.vaultActionResult.innerHTML =
+            `<strong style="color:var(--good);">${pendingVaultAction.action === 'sweep' ? 'Vault swept.' : 'Sender refunded.'}</strong>` +
+            (result.paymentReference ? `<br>Reference: <code>${esc(result.paymentReference)}</code>` : '') +
+            (txLabel ? `<br>On-chain tx: <code style="word-break:break-all;">${esc(txLabel)}</code>` : '');
+          el.vaultActionResult.style.display = 'block';
+          el.vaultActionConfirm.textContent = 'Done';
+          showToast(pendingVaultAction.action === 'sweep' ? 'Vault swept to escrow.' : 'Refund sent to sender.', 5000);
+          loadDeposits();
+        } else {
+          el.vaultActionResult.innerHTML = `<span style="color:var(--danger);">${esc(result.error || 'Action failed')}</span>`;
+          el.vaultActionResult.style.display = 'block';
+          el.vaultActionConfirm.disabled = false;
+          el.vaultActionConfirm.textContent = pendingVaultAction.action === 'sweep' ? 'Sweep vault' : 'Refund sender';
+        }
+      } catch (err) {
+        showToast('Vault action request failed.');
+        el.vaultActionConfirm.disabled = false;
+        el.vaultActionConfirm.textContent = pendingVaultAction.action === 'sweep' ? 'Sweep vault' : 'Refund sender';
+      }
+    });
+
+    // ── Ingest tx-hash lookup ──
+    el.ingestTxBtn.addEventListener('click', async () => {
+      const txHash = (el.ingestTxInput.value || '').trim();
+      if (!txHash) { showToast('Enter a tx hash first.'); return; }
+      el.ingestTxBtn.disabled = true;
+      el.ingestTxBtn.textContent = 'Looking up…';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const chainId = el.ingestChainSelect.value || undefined;
+        const res = await fetch(`${apiBase}/api/admin/deposits/ingest`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify({ txHash, ...(chainId ? { chainId } : {}) }),
+        });
+        const result = await res.json();
+        if (res.ok && result.ingested) {
+          showToast(`Found ${result.ingested} transfer(s) — reloading deposits.`, 4000);
+          el.ingestTxInput.value = '';
+          loadDeposits();
+        } else {
+          showToast('No matching transfer found: ' + (result.error || 'Unknown error'), 5000);
+        }
+      } catch (err) {
+        showToast('Lookup failed.');
+      } finally {
+        el.ingestTxBtn.disabled = false;
+        el.ingestTxBtn.textContent = 'Look up tx';
+      }
+    });
+
+    el.refreshDeposits.addEventListener('click', loadDeposits);
+    el.importDepositTxBtn.addEventListener('click', async () => {
+      const txHash = (el.importDepositTx.value || '').trim();
+      if (!txHash) {
+        showToast('Paste a transaction hash first.');
+        return;
+      }
+      el.importDepositTxBtn.disabled = true;
+      el.importDepositTxBtn.textContent = 'Importing…';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const res = await fetch(`${apiBase}/api/admin/deposits/import-tx`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: state.authHeader },
           body: JSON.stringify({ txHash }),
         });
         const result = await res.json();
-        if (res.ok && result.issued) {
-          showToast(`Code ${result.code} created. Copy it and send it to the recipient.`, 6000);
-          prompt('Claim code created — copy it below:', result.code);
+        if (res.ok && result.status === 'recovered_payment') {
+          showToast(`Recovered ${result.paymentReference}. It is now funded; generate the receiver claim from that payment.`, 7000);
+          el.importDepositTx.value = '';
+          loadClaims();
+        } else if (res.ok && result.status === 'imported_orphan') {
+          showToast(`Imported ${result.imported || 1} orphaned deposit row.`, 6000);
+          el.importDepositTx.value = '';
           loadDeposits();
         } else {
-          showToast('Issue code failed: ' + (result.error || 'Unknown error'));
-          btn.disabled = false;
-          btn.textContent = 'Issue code';
+          showToast(`Import did not complete: ${result.reason || result.error || 'Unknown result'}`, 7000);
         }
       } catch (err) {
-        showToast('Issue code request failed.');
-        btn.disabled = false;
-        btn.textContent = 'Issue code';
+        showToast('Import request failed.');
+      } finally {
+        el.importDepositTxBtn.disabled = false;
+        el.importDepositTxBtn.textContent = 'Import tx';
       }
-    }
-
-    el.refreshDeposits.addEventListener('click', loadDeposits);
+    });
 
     // ── Refund modal ──
     let pendingRefund = null;
@@ -2031,7 +2301,7 @@
         var isDeposit = !pendingRefund.code;
         var endpoint = isDeposit ? '/api/admin/refund-deposit' : '/api/admin/refund';
         var payload = isDeposit
-          ? { txHash: pendingRefund.txHash }
+          ? { txHash: pendingRefund.txHash, logIndex: pendingRefund.logIndex }
           : { code: pendingRefund.code, recipientAddress: pendingRefund.recipient || pendingRefund.from };
         const res = await fetch(apiBase + endpoint, {
           method: 'POST',

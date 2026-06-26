@@ -28,6 +28,28 @@ This repository moves customer money. Treat every payment, claim, sweep, refund,
 7. **No Solana Shortcut**: Native Solana payments cannot reuse the EVM deterministic deposit factory. Add Solana only with a Solana-specific reference/listener/recovery design and tests.
 8. **PINs Are Optional Protection**: A legacy or generated `claimPin` must not block payout unless `requireClaimPin === "true"` is explicitly set on the claim metadata.
 
+## 🧭 Payment & Payout Routing Rules
+
+The product will support multiple funding rails, payout networks, on-ramp partners, off-ramp partners, and non-EVM networks. The internal routing model must stay provider-agnostic and capability-driven.
+
+1. **One Capability Source of Truth**: UI payout options, validation, payout initiation, and recovery paths must all use the same normalized capability model. Do not show a method because a button was hardcoded; show it because the backend can route that exact currency/country/channel/provider combination.
+2. **Normalize Partner Schemas at the Boundary**: Partner APIs may return fields in unexpected shapes, such as `currency: ["NGN"]` instead of `currency: "NGN"`. Normalize once at the integration boundary, preserve tests with real response shapes, and keep the rest of the app on stable internal types.
+3. **No Single-Partner or Single-Currency Assumptions**: Do not hardcode `NGN`, `SWITCH_CURRENCY`, one bank provider, one on-ramp, or one chain into generic claim/payout UI. If a provider-specific fallback is needed, keep it behind a provider adapter and document why.
+4. **Fail Closed, Explain Clearly**: If live coverage, secrets, partner requirements, wallet liquidity, or route validation is unavailable, hide or reject that payout path and give the user a safe retry/alternate-method path. Never let a user loop through the same failing payout attempt.
+5. **State Transitions Must Be Idempotent**: Failed payouts should reset the session to a clean method-selection state while preserving the claim code and funded status. Successful payouts must settle once. Tests must cover retry, stale `paying`, provider failure, and duplicate-click paths.
+6. **Live Partner Checks Before Shipping**: For payment-critical partner changes, verify the deployed app can reach the partner and inspect the raw response shape without exposing secrets. Add regression tests for the exact shape that caused or could cause breakage.
+7. **New Rails Require End-to-End Tests**: Adding MoonPay, Solana, additional on/off-ramp providers, or new networks requires source-of-truth capability tests, UI option tests, scanner/listener tests, payout/refund/recovery tests, and production-secret verification before enabling the route.
+
+### Recent Payout Incident: Switch Coverage Parsing
+
+On 2026-06-25, live Switch coverage was reachable from Fly and returned HTTP 200, but the app parsed zero payout countries because Switch returned `currency` as an array (`["NGN"]`) while the parser only accepted strings. This made the app think supported payout routes were unavailable. The fix expanded partner coverage rows into normalized per-currency entries and made payout buttons read live channel capabilities instead of a hardcoded currency. Future partner integrations must include tests for real raw response shapes.
+
+## 🪪 Compliance OCR Rules
+
+1. **Secrets Are Not Integration**: A deployed key such as `QWEN_KEY` does nothing unless the compliance module reads it and calls that provider. Verify provider usage in source, not only env presence.
+2. **Provider Choice Must Be Explicit**: If Qwen, Tesseract, or another OCR provider is used, expose the provider through clear config and tests. Do not leave dead secrets or silent fallback behavior in compliance-critical flows.
+3. **Do Not Store Raw OCR Unnecessarily**: Keep storing hashes/excerpts and private document references unless a compliance requirement explicitly needs more. Preserve retention and private bucket behavior.
+
 ## 🎨 Design & UX Principles
 
 1. **Anti-AI-Slop**: Avoid generic, soulless, or overly verbose AI-generated UI/UX. Strive for genuine design quality and high-contrast, accessible interfaces.

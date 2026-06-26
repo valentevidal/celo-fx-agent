@@ -14,7 +14,6 @@ export const config = {
   DAPP_URL: process.env.DAPP_URL || 'http://localhost:8080',
   PAY_API_BASE_URL: process.env.PAY_API_BASE_URL || '',
   API_CORS_ORIGIN: process.env.API_CORS_ORIGIN || '*',
-  SWITCH_PAYOUT_CURRENCY: process.env.SWITCH_CURRENCY || 'NGN',
   SWITCH_WEBHOOK_SECRET: (process.env.SWITCH_WEBHOOK_SECRET || '').trim(),
   ADMIN_USERNAME: (process.env.ADMIN_USERNAME || '').trim(),
   ADMIN_PASSWORD: (process.env.ADMIN_PASSWORD || '').trim(),
@@ -23,6 +22,11 @@ export const config = {
   // never reach client code, mirroring the SWITCH_WEBHOOK_SECRET pattern.
   MOONPAY_API_KEY: (process.env.MOONPAY_API_KEY || '').trim(),
   MOONPAY_SECRET_KEY: (process.env.MOONPAY_SECRET_KEY || '').trim(),
+  // 64-char hex (32-byte) key used to encrypt sender KYC PII (name/ID/phone/
+  // email) at rest and to derive the one-way ID-number hash used for
+  // deduplication. Never logged or sent to clients. Generate with:
+  // openssl rand -hex 32. See src/crypto-util.ts.
+  KYC_ENCRYPTION_KEY: (process.env.KYC_ENCRYPTION_KEY || '').trim(),
 };
 
 export const ADMIN_AUTH_CONFIGURED = Boolean(config.ADMIN_USERNAME && config.ADMIN_PASSWORD);

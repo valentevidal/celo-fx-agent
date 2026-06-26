@@ -2,7 +2,7 @@ import { Markup, type Telegraf } from 'telegraf';
 import { chainLabel, type ChainId } from '../chains';
 import { txExplorerUrl, fmt } from '../format';
 import { estimateUsdToCurrency } from '../fx';
-import { CURRENCIES, supportedCurrencyList } from '../corridors';
+import { CURRENCIES, minPayoutUsd, supportedCurrencyList } from '../corridors';
 import { transferDetailsReply } from '../llm';
 import { paymentScanPayoutDetails, scanForPaymentClaim } from '../payment-scan';
 import { paymentUrl, createPaymentReference } from '../http-helpers';
@@ -28,6 +28,12 @@ export async function processQuote(ctx: any, amount: number, code: string, recip
 
   if (!currency) {
     ctx.reply(`I can't send to ${code} just yet. I currently support: ${supportedCurrencyList()}.`);
+    return;
+  }
+
+  const minUsd = minPayoutUsd(code);
+  if (amount < minUsd) {
+    ctx.reply(`The minimum transfer to ${currency.country} (${code}) is $${minUsd}. Please enter at least $${minUsd}.`);
     return;
   }
 
@@ -127,7 +133,7 @@ export async function generateClaimFromFundedPayment(ctx: any, paymentClaim: Cla
     `Claim code generated.\n\n` +
       `Code: \`${claimCode}\`\n` +
       (claimPin ? `Receiver PIN: \`${claimPin}\`\n\n` : '\n') +
-      `Share it with the receiver. They choose where it lands — bank, airtime, card, or wallet.`,
+      `Share it with the receiver. They choose where it lands — bank where supported, or wallet.`,
     Markup.inlineKeyboard([
       [Markup.button.callback('Copy link', 'delivery_link')],
       [Markup.button.callback('Send by email', 'delivery_email')],
@@ -302,7 +308,7 @@ export function registerPaymentFlowHandlers(bot: Telegraf): void {
     await ctx.reply(
       `Claim link:\n\n` +
       `${claimLink}\n\n` +
-      `Share this with the receiver. They can choose bank, airtime, card, or wallet when they claim.`,
+      `Share this with the receiver. They can choose bank where supported, or wallet when they claim.`,
       Markup.inlineKeyboard([
         [Markup.button.callback('Copy link', 'delivery_link')],
         [Markup.button.callback('Send by email', 'delivery_email')],

@@ -240,6 +240,52 @@ test('payment page is strict for the current invoice but data-driven for future 
   assert.match(source, /status:\s*'active'/);
 });
 
+test('customer-facing copy only advertises payout methods that can complete today', () => {
+  const files = [
+    '../README.md',
+    '../public/index.html',
+    '../src/bot/onboarding.ts',
+    '../src/bot/payment-flow.ts',
+    '../src/email.ts',
+  ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const combined = files.join('\n');
+
+  const unavailableLiveClaims = [
+    /bank,\s*airtime,\s*card/i,
+    /Bank\s*·\s*Airtime\s*·\s*Card/i,
+    /Airtime\s*&amp;\s*data/i,
+    /<h3>Virtual card<\/h3>/i,
+    /mobile-money payout coverage/i,
+    /where it lands:\s*bank,\s*airtime,\s*card/i,
+  ];
+
+  for (const pattern of unavailableLiveClaims) {
+    assert.doesNotMatch(combined, pattern);
+  }
+});
+
+test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
+  const adminRoutes = readFileSync(new URL('../src/http/admin-routes.ts', import.meta.url), 'utf8');
+  const adminHtml = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
+  const recovery = readFileSync(new URL('../src/recovery.ts', import.meta.url), 'utf8');
+
+  // Both the original import-tx route (PR 64) and our ingest route must be present
+  assert.match(adminRoutes, /importDepositTx/);
+  assert.match(adminRoutes, /\/api\/admin\/deposits\/import-tx/);
+  assert.match(adminRoutes, /\/api\/admin\/deposits\/ingest/);
+  // Our UI: tx-hash lookup input + ingest endpoint call
+  assert.match(adminHtml, /id="ingestTxInput"/);
+  assert.match(adminHtml, /\/api\/admin\/deposits\/ingest/);
+  // Deposit rows pass logIndex for precise ledger targeting
+  assert.match(adminHtml, /logIndex: d\.log_index/);
+  // Issue-claim modal passes logIndex and senderChatId to the API
+  assert.match(adminHtml, /logIndex: pendingIssueLogIndex/);
+  assert.match(adminHtml, /senderChatId/);
+  assert.match(recovery, /findUnmatchedDeposit\(txHash: string, logIndex: number \| null\)/);
+  assert.match(adminRoutes, /logIndex is required/);
+  assert.match(adminRoutes, /findUnmatchedDeposit\(body\.txHash, body\.logIndex \?\? null\)/);
+});
+
 test('README documents happy and unhappy paths for user activities', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
@@ -249,7 +295,7 @@ test('README documents happy and unhappy paths for user activities', () => {
   assert.match(readme, /Wrong network or token/);
   assert.match(readme, /Underpayment/);
   assert.match(readme, /Overpayment/);
-  assert.match(readme, /Switch webhook success/);
+  assert.match(readme, /Provider webhook success/);
   assert.match(readme, /Compliance OCR mismatch/);
 });
 

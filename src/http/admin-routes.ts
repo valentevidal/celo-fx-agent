@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { ALL_CHAINS, EVM_CHAINS } from '../chains';
+import { ALL_CHAINS, EVM_CHAINS, type ChainId } from '../chains';
 import { ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from '../config';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from '../admin';
 import { parseWalletTransferPlan } from '../payout';
@@ -12,14 +12,19 @@ import {
   refundClaimToPayer, refundDepositToSender, findUnmatchedDeposit,
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
-import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
+import { importDepositTx, getVaultAddressFromTx, findPaymentRefForVault } from '../deposit-import';
+import { sweepDepositAddress, refundVaultToAddress } from '../deposit-sweep';
 import { getDepositFactoryAddress, readDepositAddress } from '../deposit-address';
+import { ingestTxHashDeposit } from '../scanner';
+import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
 import { isDeterministicPaymentAsset } from '../settlement-asset';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
 export interface AdminRouteDeps {
   fetchAdminEscrowBalances: () => Promise<AdminEscrowBalance[]>;
   getBotUsername: () => Promise<string>;
+  /** Send a Telegram message to a sender notifying them of their new claim code. */
+  botNotifySender?: (chatId: number, code: string, claimLink: string, amountUsd: number, chain: string) => Promise<void>;
 }
 
 /**
@@ -249,6 +254,37 @@ export async function handleAdminRoute(
     return true;
   }
 
+  // ── /api/admin/deposits/import-tx ──
+  if (req.method === 'POST' && path === '/api/admin/deposits/import-tx') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { txHash?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.txHash) {
+      sendJson(res, 400, { error: 'txHash is required' });
+      return true;
+    }
+
+    try {
+      const result = await importDepositTx(body.txHash);
+      if (result.status === 'not_imported') {
+        sendJson(res, 404, result);
+      } else if (result.status === 'blocked') {
+        sendJson(res, 409, result);
+      } else {
+        sendJson(res, 200, result);
+      }
+    } catch (e: any) {
+      console.error(`Admin tx import failed for ${body.txHash}:`, e.shortMessage || e.message);
+      sendJson(res, 502, { error: 'Transaction import failed', detail: e.shortMessage || e.message });
+    }
+    return true;
+  }
+
   // ── /api/admin/refund-deposit ──
   if (req.method === 'POST' && path === '/api/admin/refund-deposit') {
     if (!requireAdmin(req, res)) return true;
@@ -263,10 +299,14 @@ export async function handleAdminRoute(
       sendJson(res, 400, { error: 'txHash is required' });
       return true;
     }
+    if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
+      sendJson(res, 400, { error: 'logIndex is required' });
+      return true;
+    }
 
-    const depositRow = await findUnmatchedDeposit(body.txHash);
+    const depositRow = await findUnmatchedDeposit(body.txHash, body.logIndex ?? null);
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash' });
+      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash and log index' });
       return true;
     }
 
@@ -280,10 +320,42 @@ export async function handleAdminRoute(
     return true;
   }
 
+  // ── /api/admin/deposits/ingest ──
+  // Fetch a tx from the chain and insert it into the deposits ledger so it
+  // shows up in the orphaned-deposits view even if the scanner cursor skipped it.
+  if (req.method === 'POST' && path === '/api/admin/deposits/ingest') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { txHash?: string; chainId?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.txHash) {
+      sendJson(res, 400, { error: 'txHash is required' });
+      return true;
+    }
+    const chains: ChainId[] = body.chainId
+      ? [body.chainId as ChainId]
+      : ['base', 'celo', 'arbitrum'];
+    const allRows: Array<{ chain: string; token: string; amountUsd: number }> = [];
+    for (const chainId of chains) {
+      const rows = await ingestTxHashDeposit(chainId, body.txHash);
+      allRows.push(...rows.map((r) => ({ chain: r.chain, token: r.token, amountUsd: r.amountUsd })));
+    }
+    if (!allRows.length) {
+      sendJson(res, 404, { error: 'No matching transfers to the escrow wallet found in this tx on any configured chain' });
+      return true;
+    }
+    sendJson(res, 200, { ingested: allRows.length, deposits: allRows });
+    return true;
+  }
+
   // ── /api/admin/deposits/issue-claim ──
   if (req.method === 'POST' && path === '/api/admin/deposits/issue-claim') {
     if (!requireAdmin(req, res)) return true;
-    let body: { txHash?: string };
+    let body: { txHash?: string; logIndex?: number | null; senderChatId?: number };
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch {
@@ -295,18 +367,39 @@ export async function handleAdminRoute(
       return true;
     }
 
-    const depositRow = await findUnmatchedDeposit(body.txHash);
+    // If logIndex is known, look up that exact deposit row.
+    // Otherwise auto-ingest the tx from the chain and use the first ingested row's logIndex.
+    let depositRow = body.logIndex !== undefined
+      ? await findUnmatchedDeposit(body.txHash, body.logIndex ?? null)
+      : undefined;
+
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash' });
+      for (const chainId of ['base', 'celo', 'arbitrum'] as ChainId[]) {
+        const ingested = await ingestTxHashDeposit(chainId, body.txHash);
+        if (ingested.length > 0) {
+          depositRow = await findUnmatchedDeposit(body.txHash, ingested[0].logIndex ?? null);
+          break;
+        }
+      }
+    }
+    if (!depositRow) {
+      sendJson(res, 404, { error: 'Deposit not found — tx hash not in ledger and no matching transfer found on chain' });
       return true;
     }
 
     const botUsername = await deps.getBotUsername();
+    const senderChatId = Number(body.senderChatId) || 0;
     const result = await issueClaimFromDeposit(depositRow, {
-      senderChatId: 0,
+      senderChatId,
       claimLink: (code) => `https://t.me/${botUsername}?start=claim_${code}`,
       source: 'admin',
     });
+
+    // Notify the sender on Telegram if a chat ID was supplied.
+    if (senderChatId && deps.botNotifySender) {
+      await deps.botNotifySender(senderChatId, result.code, result.claimLink, result.amountUsd, result.chain)
+        .catch(() => { /* don't fail the request if Telegram DM fails */ });
+    }
 
     sendJson(res, 200, { issued: true, ...result });
     return true;
@@ -379,6 +472,102 @@ export async function handleAdminRoute(
     ];
 
     sendJson(res, 200, { chains, vaults, total: vaults.length });
+    return true;
+  }
+
+  // ── /api/admin/deposits/vault-action ──
+  // Sweep or refund funds from an unrecognized deterministic deposit vault.
+  // The vault's payment reference is auto-detected from PAY claims, or the
+  // admin can supply it explicitly.
+  if (req.method === 'POST' && path === '/api/admin/deposits/vault-action') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { txHash?: string; logIndex?: number | null; action?: string; paymentReference?: string; recipientAddress?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.txHash) { sendJson(res, 400, { error: 'txHash is required' }); return true; }
+    if (body.action !== 'sweep' && body.action !== 'refund') {
+      sendJson(res, 400, { error: 'action must be "sweep" or "refund"' });
+      return true;
+    }
+    if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
+      sendJson(res, 400, { error: 'logIndex is required' });
+      return true;
+    }
+    const logIndex = body.logIndex ?? null;
+
+    const depositRow = await findUnmatchedDeposit(body.txHash, logIndex);
+    if (!depositRow) {
+      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx + logIndex' });
+      return true;
+    }
+
+    const chainId = depositRow.chain as ChainId;
+    const factory = getDepositFactoryAddress(chainId);
+    if (!factory) {
+      sendJson(res, 422, { error: 'Deposit factory not configured for this chain', chain: chainId });
+      return true;
+    }
+
+    // Resolve vault address from the tx receipt.
+    const vaultAddress = await getVaultAddressFromTx({ chainId, txHash: body.txHash, logIndex });
+    if (!vaultAddress) {
+      sendJson(res, 422, { error: 'Could not decode vault address from tx receipt' });
+      return true;
+    }
+
+    // Resolve payment reference — admin-supplied or auto-detected.
+    let paymentReference = body.paymentReference?.trim() || undefined;
+    if (!paymentReference) {
+      paymentReference = await findPaymentRefForVault({
+        chainId,
+        tokenSymbol: depositRow.token,
+        vaultAddress,
+      });
+    }
+    if (!paymentReference) {
+      sendJson(res, 422, {
+        error: 'Could not find a PAY claim matching this vault. Supply paymentReference explicitly.',
+        vaultAddress,
+      });
+      return true;
+    }
+
+    try {
+      if (body.action === 'sweep') {
+        const result = await sweepDepositAddress({
+          chainId,
+          factoryAddress: factory,
+          paymentReference,
+          tokenSymbol: depositRow.token,
+        });
+        if (result.status !== 'swept') {
+          sendJson(res, 502, { error: result.reason || result.error || 'Sweep did not complete', detail: result });
+        } else {
+          sendJson(res, 200, { action: 'sweep', paymentReference, sweepTxHash: result.txHash });
+        }
+      } else {
+        const recipientAddress = (body.recipientAddress?.trim() || depositRow.from_address) as `0x${string}`;
+        const result = await refundVaultToAddress({
+          chainId,
+          factoryAddress: factory,
+          paymentReference,
+          tokenSymbol: depositRow.token,
+          recipientAddress,
+        });
+        if (result.status !== 'refunded') {
+          sendJson(res, 502, { error: result.reason || result.error || 'Refund did not complete', detail: result });
+        } else {
+          sendJson(res, 200, { action: 'refund', paymentReference, refundTxHash: result.txHash, recipient: recipientAddress });
+        }
+      }
+    } catch (e: any) {
+      console.error('vault-action failed:', e.shortMessage || e.message);
+      sendJson(res, 502, { error: 'Vault action failed', detail: e.shortMessage || e.message });
+    }
     return true;
   }
 

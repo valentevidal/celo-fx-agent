@@ -17,12 +17,9 @@ export async function payoutMethodKeyboard(currency?: string) {
     return Markup.inlineKeyboard([
       [
         Markup.button.callback('🏦 Bank account', 'payout_bank'),
-        Markup.button.callback('📱 Airtime & data', 'payout_airtime'),
-      ],
-      [
         Markup.button.callback('💳 Virtual card', 'payout_card'),
-        Markup.button.callback('🪙 Crypto wallet', 'payout_wallet'),
       ],
+      [Markup.button.callback('🪙 Crypto wallet', 'payout_wallet')],
     ]);
   }
 
@@ -38,7 +35,7 @@ export async function payoutMethodKeyboard(currency?: string) {
     buttons.push(Markup.button.callback('🏦 Bank account', 'payout_bank'));
   }
   if (channels.includes('MOBILEMONEY')) {
-    buttons.push(Markup.button.callback('📱 Airtime & data', 'payout_airtime'));
+    buttons.push(Markup.button.callback('💸 Mobile money', 'payout_mobile_money'));
   }
   if (channels.includes('CARD')) {
     buttons.push(Markup.button.callback('💳 Virtual card', 'payout_card'));

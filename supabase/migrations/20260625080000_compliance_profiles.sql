@@ -22,6 +22,26 @@ CREATE TABLE IF NOT EXISTS compliance_profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Idempotent hardening for environments where this table already exists from
+-- an earlier branch/manual Supabase push.
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS full_name TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS date_of_birth DATE;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS country_of_residence TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS id_number_hash TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS id_number_last4 TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending_review';
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS risk_reason TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS provider_reference TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS screening_result JSONB;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE compliance_profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE compliance_profiles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE compliance_profiles FROM anon, authenticated;
+
 CREATE INDEX IF NOT EXISTS compliance_profiles_status_idx
   ON compliance_profiles (status, updated_at DESC);
 

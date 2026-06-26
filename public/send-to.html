@@ -191,13 +191,24 @@
       kenya: { code: 'KES', country: 'Kenya', flag: '🇰🇪', rate: 129 },
       ghana: { code: 'GHS', country: 'Ghana', flag: '🇬🇭', rate: 11.1 },
       'south-africa': { code: 'ZAR', country: 'South Africa', flag: '🇿🇦', rate: 16.2 },
-      'west-africa': { code: 'XOF', country: 'West Africa', flag: '🇨🇮', rate: 566 },
-      colombia: { code: 'COP', country: 'Colombia', flag: '🇨🇴', rate: 3500 },
-      brazil: { code: 'BRL', country: 'Brazil', flag: '🇧🇷', rate: 5.08 },
-      eurozone: { code: 'EUR', country: 'Eurozone', flag: '🇪🇺', rate: 0.86 },
-      australia: { code: 'AUD', country: 'Australia', flag: '🇦🇺', rate: 1.42 },
-      canada: { code: 'CAD', country: 'Canada', flag: '🇨🇦', rate: 1.4 },
-      philippines: { code: 'PHP', country: 'Philippines', flag: '🇵🇭', rate: 60.8 },
+      'dr-congo': { code: 'CDF', country: 'DR Congo', flag: '🇨🇩', rate: 2800 },
+      guinea: { code: 'GNF', country: 'Guinea', flag: '🇬🇳', rate: 8650 },
+      uganda: { code: 'UGX', country: 'Uganda', flag: '🇺🇬', rate: 3600 },
+      ethiopia: { code: 'ETB', country: 'Ethiopia', flag: '🇪🇹', rate: 130 },
+      'cote-divoire': { code: 'XOF', country: "Cote d'Ivoire", flag: '🇨🇮', rate: 566 },
+      cameroon: { code: 'XAF', country: 'Cameroon', flag: '🇨🇲', rate: 566 },
+      senegal: { code: 'XOF', country: 'Senegal', flag: '🇸🇳', rate: 566 },
+      rwanda: { code: 'RWF', country: 'Rwanda', flag: '🇷🇼', rate: 1445 },
+      benin: { code: 'XOF', country: 'Benin', flag: '🇧🇯', rate: 566 },
+      'burkina-faso': { code: 'XOF', country: 'Burkina Faso', flag: '🇧🇫', rate: 566 },
+      gabon: { code: 'XAF', country: 'Gabon', flag: '🇬🇦', rate: 566 },
+      mali: { code: 'XOF', country: 'Mali', flag: '🇲🇱', rate: 566 },
+      tanzania: { code: 'TZS', country: 'Tanzania', flag: '🇹🇿', rate: 2600 },
+      zambia: { code: 'ZMW', country: 'Zambia', flag: '🇿🇲', rate: 22.6 },
+      'sierra-leone': { code: 'SLE', country: 'Sierra Leone', flag: '🇸🇱', rate: 23 },
+      malawi: { code: 'MWK', country: 'Malawi', flag: '🇲🇼', rate: 1735 },
+      liberia: { code: 'LRD', country: 'Liberia', flag: '🇱🇷', rate: 200 },
+      gambia: { code: 'GMD', country: 'Gambia', flag: '🇬🇲', rate: 72 },
     };
 
     var slug = new URLSearchParams(window.location.search).get('country');
@@ -225,7 +236,7 @@
         document.getElementById('rateLine').textContent = '1 USD = ' + fmt(rate) + ' ' + code;
       } else {
         document.getElementById('heroTitle').innerHTML = 'The cheapest way to <span class="accent">send money.</span>';
-        document.getElementById('rateLine').textContent = '11 corridors live';
+        document.getElementById('rateLine').textContent = '22 African payout countries live';
         document.getElementById('receiveLine').textContent = 'Pick a country below';
       }
 

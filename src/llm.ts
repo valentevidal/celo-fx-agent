@@ -100,12 +100,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-const COUNTRY_OR_CURRENCY_ALIASES: Record<string, string> = {};
-for (const currency of Object.values(CURRENCIES)) {
-  COUNTRY_OR_CURRENCY_ALIASES[currency.country.toLowerCase()] = currency.code;
-  COUNTRY_OR_CURRENCY_ALIASES[currency.code.toLowerCase()] = currency.code;
-}
-Object.assign(COUNTRY_OR_CURRENCY_ALIASES, {
+const STATIC_CURRENCY_ALIASES: Record<string, string> = {
   naira: 'NGN', nigerian: 'NGN', lagos: 'NGN', abuja: 'NGN',
   cedi: 'GHS', cedis: 'GHS', ghanaian: 'GHS', accra: 'GHS',
   shilling: 'KES', shillings: 'KES', kenyan: 'KES', nairobi: 'KES',
@@ -116,9 +111,23 @@ Object.assign(COUNTRY_OR_CURRENCY_ALIASES, {
   australian: 'AUD', sydney: 'AUD', melbourne: 'AUD',
   canadian: 'CAD', toronto: 'CAD', vancouver: 'CAD',
   filipino: 'PHP', philippine: 'PHP', manila: 'PHP',
-});
-// Longest alias first so "south african" matches before "south africa" gets cut mid-phrase.
-const ALIAS_ENTRIES = Object.entries(COUNTRY_OR_CURRENCY_ALIASES).sort((a, b) => b[0].length - a[0].length);
+};
+
+/**
+ * Built fresh on every call (not cached at module load) — CURRENCIES is
+ * repopulated from live Switch coverage well after this module is first
+ * imported, so a one-time alias map would only ever see the 2-entry
+ * fallback and never the real corridor list.
+ */
+function buildAliasEntries(): Array<[string, string]> {
+  const aliases: Record<string, string> = { ...STATIC_CURRENCY_ALIASES };
+  for (const currency of Object.values(CURRENCIES)) {
+    aliases[currency.country.toLowerCase()] = currency.code;
+    aliases[currency.code.toLowerCase()] = currency.code;
+  }
+  // Longest alias first so "south african" matches before "south africa" gets cut mid-phrase.
+  return Object.entries(aliases).sort((a, b) => b[0].length - a[0].length);
+}
 
 const FILLER_WORDS = /\b(to|for|in|send|sending|money|please|the|dollar|dollars|usd|bucks)\b/gi;
 
@@ -133,7 +142,7 @@ export function ruleBasedExtract(userMessage: string, context: SendIntentDraft =
 
   let toCurrency: string | null = null;
   let matchedAlias = '';
-  for (const [alias, code] of ALIAS_ENTRIES) {
+  for (const [alias, code] of buildAliasEntries()) {
     if (new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'i').test(text)) {
       toCurrency = code;
       matchedAlias = alias;
