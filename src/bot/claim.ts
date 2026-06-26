@@ -21,6 +21,61 @@ function isSelfRefundable(claim: Claim): boolean {
   return SELF_REFUNDABLE_STATUSES.includes(claim.status) && parseWalletTransferPlan(claim.payoutDetails).length > 0;
 }
 
+function shouldHideGeneratedPaymentPlaceholder(claim: Claim, claims: Claim[]): boolean {
+  const generatedCode = claim.payoutDetails?.generatedClaimCode;
+  if (!claim.code.startsWith('PAY-') || claim.status !== 'claimed' || !generatedCode) {
+    return false;
+  }
+  return claims.some((candidate) => candidate.code === generatedCode);
+}
+
+function senderStatusLabel(claim: Claim): string {
+  if (claim.code.startsWith('PAY-') && claim.payoutDetails?.generatedClaimCode) {
+    return `🎟️ Claim code created (${claim.payoutDetails.generatedClaimCode})`;
+  }
+
+  const labels: Record<string, string> = {
+    pending: '⏳ Awaiting payment',
+    funded: '📨 Waiting for receiver to claim',
+    delivering: '📨 Waiting for receiver to claim',
+    claimed: '🎯 Receiver claimed code',
+    paying: '🏦 Receiver claimed · payout processing',
+    settled: '✅ Delivered to receiver',
+    expired: '⚠️ Expired',
+    refund_pending: '💰 Refund pending',
+    refunding: '💰 Refunding',
+    refunded: '💰 Refunded',
+    bridging: '🌉 Payment confirming',
+  };
+  return labels[claim.status] || claim.status;
+}
+
+function senderProgressNote(claim: Claim): string | undefined {
+  if (claim.code.startsWith('PAY-') && claim.payoutDetails?.generatedClaimCode) {
+    return `Receiver claim code ${claim.payoutDetails.generatedClaimCode} was created from this payment.`;
+  }
+  if (claim.status === 'funded' || claim.status === 'delivering') {
+    return 'Share this claim link or code with the receiver.';
+  }
+  if (claim.status === 'claimed') {
+    return 'The receiver has used the claim code.';
+  }
+  if (claim.status === 'paying') {
+    return 'The receiver has used the claim code and payout is processing.';
+  }
+  if (claim.status === 'settled') {
+    const settledAt = claim.payoutDetails?.settledAt
+      ? new Date(claim.payoutDetails.settledAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+      : undefined;
+    return settledAt ? `Delivered on ${settledAt}.` : 'Delivered to the receiver.';
+  }
+  return undefined;
+}
+
+function canResendClaimDelivery(claim: Claim): boolean {
+  return claim.code.startsWith('STL-') && ['funded', 'delivering', 'expired'].includes(claim.status);
+}
+
 /**
  * Validate a claim code and present the payout-method picker to the receiver.
  * Reusable for the /claim command, the deep-link button, and raw-code text.
@@ -117,6 +172,9 @@ export function registerClaimHandlers(bot: Telegraf): void {
   bot.command('mycodes', async (ctx) => {
     const chatId = ctx.chat!.id;
     const codes = await getSenderClaims(chatId);
+    const visibleCodes = codes
+      .filter((claim) => !shouldHideGeneratedPaymentPlaceholder(claim, codes))
+      .sort((a, b) => b.createdAt - a.createdAt);
 
     if (!codes.length) {
       ctx.reply(
@@ -125,62 +183,57 @@ export function registerClaimHandlers(bot: Telegraf): void {
       return;
     }
 
-    const statusLabel: Record<string, string> = {
-      pending: '⏳ Awaiting payment',
-      funded: '✅ Ready to claim',
-      delivering: '📤 Sent to receiver',
-      claimed: '🎯 Claimed',
-      paying: '⚙️ Processing payout',
-      settled: '✅ Completed',
-      expired: '⚠️ Expired',
-      refund_pending: '💰 Refund pending',
-      refunding: '💰 Refunding',
-      refunded: '💰 Refunded',
-      bridging: '🌉 Bridging',
-    };
-
-    // Separate by status for better UX
-    const expiredUnpaid = codes.filter(c => c.status === 'expired' && !c.sourceTxHash);
-    const active = codes.filter(c => [
-      'pending', 'funded', 'bridging', 'delivering', 'paying', 'refund_pending', 'refunding',
-    ].includes(c.status));
-    const completed = codes.filter(c => ['claimed', 'settled', 'refunded'].includes(c.status));
-    const otherExpired = codes.filter(c => c.status === 'expired' && c.sourceTxHash);
-    const categorized = new Set([...active, ...completed, ...expiredUnpaid, ...otherExpired]);
-    const uncategorized = codes.filter(c => !categorized.has(c));
+    const expiredUnpaid = visibleCodes.filter(c => c.status === 'expired' && !c.sourceTxHash);
+    const needsSenderAction = visibleCodes.filter(c => ['pending', 'refund_pending', 'refunding'].includes(c.status));
+    const waitingForReceiver = visibleCodes.filter(c => ['funded', 'bridging', 'delivering'].includes(c.status));
+    const receiverClaimed = visibleCodes.filter(c => ['claimed', 'paying'].includes(c.status));
+    const deliveredOrRefunded = visibleCodes.filter(c => ['settled', 'refunded'].includes(c.status));
+    const otherExpired = visibleCodes.filter(c => c.status === 'expired' && c.sourceTxHash);
+    const categorized = new Set([
+      ...needsSenderAction,
+      ...waitingForReceiver,
+      ...receiverClaimed,
+      ...deliveredOrRefunded,
+      ...expiredUnpaid,
+      ...otherExpired,
+    ]);
+    const uncategorized = visibleCodes.filter(c => !categorized.has(c));
 
     const lines: string[] = [];
     const buttons: any[][] = [];
 
-    const formatClaim = (c: typeof codes[0]) => {
+    const formatClaim = (c: Claim) => {
       const recipient = escapeTelegramHtml(c.payoutDetails?.recipientName || 'Unknown recipient');
       const country = escapeTelegramHtml(c.country || '');
       const amount = c.expectedLocalAmount 
         ? `~${fmt(c.expectedLocalAmount)} ${escapeTelegramHtml(c.currency || '')}`.trim()
         : `$${c.amountUsd}`;
       const date = new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-      const status = escapeTelegramHtml(statusLabel[c.status] || c.status);
+      const status = escapeTelegramHtml(senderStatusLabel(c));
+      const note = senderProgressNote(c);
       
       return {
         header: `<b>${recipient}</b>${country ? ` · ${country}` : ''}`,
-        details: `${amount} · ${status} · ${date}`,
+        details: `${amount} · ${status} · ${date}${note ? `\n<i>${escapeTelegramHtml(note)}</i>` : ''}`,
         code: `<code>${escapeTelegramHtml(c.code)}</code>`,
       };
     };
 
-    const appendActions = (c: typeof codes[0]) => {
-      buttons.push([
-        Markup.button.callback('Copy link', `mycodes_link_${c.code}`),
-        Markup.button.callback('Send email', `resend_email_${c.code}`),
-      ]);
-      if (isSelfRefundable(c)) {
+    const appendActions = (c: Claim) => {
+      if (canResendClaimDelivery(c)) {
+        buttons.push([
+          Markup.button.callback('Copy link', `mycodes_link_${c.code}`),
+          Markup.button.callback('Send email', `resend_email_${c.code}`),
+        ]);
+      }
+      if (c.code.startsWith('STL-') && isSelfRefundable(c)) {
         buttons.push([Markup.button.callback('Refund me', `refund_self_${c.code}`)]);
       }
     };
 
-    if (active.length) {
-      lines.push('<b>🔄 Active transfers</b>');
-      for (const c of active) {
+    if (needsSenderAction.length) {
+      lines.push('<b>Needs your attention</b>');
+      for (const c of needsSenderAction) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
 
@@ -188,16 +241,33 @@ export function registerClaimHandlers(bot: Telegraf): void {
       }
     }
 
-    if (completed.length) {
-      lines.push('\n<b>✅ Completed</b>');
-      for (const c of completed) {
+    if (waitingForReceiver.length) {
+      lines.push(`${lines.length ? '\n' : ''}<b>Waiting for receiver</b>`);
+      for (const c of waitingForReceiver) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+        appendActions(c);
+      }
+    }
+
+    if (receiverClaimed.length) {
+      lines.push(`${lines.length ? '\n' : ''}<b>Receiver claimed</b>`);
+      for (const c of receiverClaimed) {
+        const { header, details, code } = formatClaim(c);
+        lines.push(`${header}\n${details}\n${code}`);
+      }
+    }
+
+    if (deliveredOrRefunded.length) {
+      lines.push(`${lines.length ? '\n' : ''}<b>Delivered and refunded</b>`);
+      for (const c of deliveredOrRefunded) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
       }
     }
 
     if (expiredUnpaid.length) {
-      lines.push('\n<b>⚠️ Expired (payment not received)</b>');
+      lines.push(`${lines.length ? '\n' : ''}<b>Expired before payment</b>`);
       lines.push('<i>These transfers expired before payment arrived. No charge was made.</i>');
       for (const c of expiredUnpaid) {
         const { header, details, code } = formatClaim(c);
@@ -206,7 +276,8 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     if (otherExpired.length) {
-      lines.push('\n<b>⚠️ Other expired</b>');
+      lines.push(`${lines.length ? '\n' : ''}<b>Expired after payment</b>`);
+      lines.push('<i>Payment was detected, so refund or recovery actions remain available.</i>');
       for (const c of otherExpired) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);
@@ -215,7 +286,7 @@ export function registerClaimHandlers(bot: Telegraf): void {
     }
 
     if (uncategorized.length) {
-      lines.push('\n<b>Other transfers</b>');
+      lines.push(`${lines.length ? '\n' : ''}<b>Other transfers</b>`);
       for (const c of uncategorized) {
         const { header, details, code } = formatClaim(c);
         lines.push(`${header}\n${details}\n${code}`);

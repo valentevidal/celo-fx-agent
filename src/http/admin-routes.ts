@@ -16,7 +16,9 @@ import { importDepositTx, getVaultAddressFromTx, findPaymentRefForVault } from '
 import { sweepDepositAddress, refundVaultToAddress } from '../deposit-sweep';
 import { getDepositFactoryAddress, readDepositAddress } from '../deposit-address';
 import { ingestTxHashDeposit } from '../scanner';
-import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
+import {
+  RequestBodyTooLargeError, readBody, sendJson, requireAdmin, isAuthorizedAdminRequest,
+} from '../http-helpers';
 import { isDeterministicPaymentAsset } from '../settlement-asset';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
@@ -175,8 +177,10 @@ export async function handleAdminRoute(
     let body: { chatId?: number; status?: string; reviewer?: string; reason?: string };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
 
@@ -210,8 +214,10 @@ export async function handleAdminRoute(
     let body: { code?: string; recipientAddress?: string };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
     const { code, recipientAddress } = body;
@@ -260,8 +266,10 @@ export async function handleAdminRoute(
     let body: { txHash?: string };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
     if (!body.txHash) {
@@ -291,8 +299,10 @@ export async function handleAdminRoute(
     let body: { txHash?: string; logIndex?: number | null };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
     if (!body.txHash) {
@@ -328,8 +338,10 @@ export async function handleAdminRoute(
     let body: { txHash?: string; chainId?: string };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
     if (!body.txHash) {
@@ -358,8 +370,10 @@ export async function handleAdminRoute(
     let body: { txHash?: string; logIndex?: number | null; senderChatId?: number };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
     if (!body.txHash) {
@@ -484,8 +498,10 @@ export async function handleAdminRoute(
     let body: { txHash?: string; logIndex?: number | null; action?: string; paymentReference?: string; recipientAddress?: string };
     try {
       body = JSON.parse((await readBody(req)).toString());
-    } catch {
-      sendJson(res, 400, { error: 'Invalid JSON body' });
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
       return true;
     }
     if (!body.txHash) { sendJson(res, 400, { error: 'txHash is required' }); return true; }

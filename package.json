@@ -37,5 +37,8 @@
     "@types/sanitize-html": "^2.16.1",
     "solc": "^0.8.35",
     "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "ws": "$ws"
   }
 }

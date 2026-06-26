@@ -153,6 +153,56 @@ test('/mycodes escapes recipient HTML and never hides an unknown status', async 
   assert.equal(ctx.replies.at(-1)?.extra?.parse_mode, 'HTML');
 });
 
+test('/mycodes hides generated payment placeholders and shows receiver claim progress', async () => {
+  const { store, triggerCommand } = wired;
+  store.reset();
+  const chatId = 1142;
+  const payment = makeClaim({
+    code: 'PAY-SENT01',
+    senderChatId: chatId,
+    status: 'claimed',
+    payoutDetails: { recipientName: 'Ada', generatedClaimCode: 'STL-SENT01' },
+  });
+  const receiverClaim = makeClaim({
+    code: 'STL-SENT01',
+    senderChatId: chatId,
+    status: 'paying',
+    payoutDetails: { recipientName: 'Ada', generatedFromPaymentCode: 'PAY-SENT01' },
+  });
+  store.claims.set(payment.code, payment);
+  store.claims.set(receiverClaim.code, receiverClaim);
+
+  const ctx = createCtx({ chatId });
+  await triggerCommand('mycodes', ctx);
+
+  const reply = lastReplyText(ctx);
+  assert.match(reply, /Receiver claimed/);
+  assert.match(reply, /payout is processing/);
+  assert.match(reply, /STL-SENT01/);
+  assert.doesNotMatch(reply, /PAY-SENT01/);
+});
+
+test('/mycodes tells senders when a claim code was delivered', async () => {
+  const { store, triggerCommand } = wired;
+  store.reset();
+  const chatId = 1143;
+  const delivered = makeClaim({
+    code: 'STL-DONE01',
+    senderChatId: chatId,
+    status: 'settled',
+    payoutDetails: { recipientName: 'Mum', settledAt: '2026-06-25T10:00:00.000Z' },
+  });
+  store.claims.set(delivered.code, delivered);
+
+  const ctx = createCtx({ chatId });
+  await triggerCommand('mycodes', ctx);
+
+  const reply = lastReplyText(ctx);
+  assert.match(reply, /Delivered to receiver/);
+  assert.match(reply, /Delivered on 25 Jun/);
+  assert.match(reply, /STL-DONE01/);
+});
+
 test('sender intake does not hardcode narrow transfer examples', async () => {
   const { senderNameReply, transferDetailsReply, composeMissingDetailsPrompt } = await import('../src/llm');
   const forbiddenSenderExamples = [
@@ -284,6 +334,15 @@ test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
   assert.match(recovery, /findUnmatchedDeposit\(txHash: string, logIndex: number \| null\)/);
   assert.match(adminRoutes, /logIndex is required/);
   assert.match(adminRoutes, /findUnmatchedDeposit\(body\.txHash, body\.logIndex \?\? null\)/);
+  // Vault config values come from env/database-backed admin APIs and must be escaped before innerHTML rendering.
+  assert.match(adminHtml, /\$\{esc\(c\.factoryAddress \|\| '—'\)\}/);
+  assert.match(adminHtml, /\$\{esc\(c\.escrowWallet \|\| '—'\)\}/);
+  // Admin can hide noisy orphan rows locally without deleting ledger records, and the vault filter uses one default rule.
+  assert.match(adminHtml, /settley_dismissed_deposits/);
+  assert.match(adminHtml, /data-dismiss=/);
+  assert.match(adminHtml, /data-restore=/);
+  assert.match(adminHtml, /function defaultVisibleVaults/);
+  assert.match(adminHtml, /claimed', 'delivering'/);
 });
 
 test('README documents happy and unhappy paths for user activities', () => {
