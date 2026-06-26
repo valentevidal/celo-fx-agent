@@ -1926,8 +1926,8 @@
         <div style="margin-bottom:12px;padding:10px;background:var(--surface2);border-radius:6px;">
           <div style="font-weight:700;margin-bottom:6px;">${esc(c.chain.toUpperCase())} (chainId: ${c.chainId})</div>
           <div style="display:grid;grid-template-columns:120px 1fr;gap:3px 8px;font-size:12px;">
-            <span style="color:var(--muted);">Factory</span><span class="claims-wallet" style="font-size:12px;">${c.factoryAddress || '—'}</span>
-            <span style="color:var(--muted);">Escrow</span><span class="claims-wallet" style="font-size:12px;">${c.escrowWallet || '—'}</span>
+            <span style="color:var(--muted);">Factory</span><span class="claims-wallet" style="font-size:12px;">${esc(c.factoryAddress || '—')}</span>
+            <span style="color:var(--muted);">Escrow</span><span class="claims-wallet" style="font-size:12px;">${esc(c.escrowWallet || '—')}</span>
             <span style="color:var(--muted);">Tokens</span><span>${c.tokens.map((t) => `${esc(t.symbol)} (${esc(t.address.slice(0,10))}…)`).join(', ')}</span>
           </div>
         </div>

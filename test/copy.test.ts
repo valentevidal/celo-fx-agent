@@ -284,6 +284,9 @@ test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
   assert.match(recovery, /findUnmatchedDeposit\(txHash: string, logIndex: number \| null\)/);
   assert.match(adminRoutes, /logIndex is required/);
   assert.match(adminRoutes, /findUnmatchedDeposit\(body\.txHash, body\.logIndex \?\? null\)/);
+  // Vault config values come from env/database-backed admin APIs and must be escaped before innerHTML rendering.
+  assert.match(adminHtml, /\$\{esc\(c\.factoryAddress \|\| '—'\)\}/);
+  assert.match(adminHtml, /\$\{esc\(c\.escrowWallet \|\| '—'\)\}/);
 });
 
 test('README documents happy and unhappy paths for user activities', () => {

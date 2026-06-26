@@ -9,7 +9,7 @@ import { handleMoonpayRoute } from './http/moonpay-routes';
 import { handleAdminRoute } from './http/admin-routes';
 import { processSwitchWebhook } from './http/switch-webhook';
 import type { AdminEscrowBalance } from './admin';
-import { readBody } from './http-helpers';
+import { RequestBodyTooLargeError, readBody } from './http-helpers';
 
 /** Functions the server needs that live in the entry point (index.ts). */
 export interface ServerDeps {
@@ -30,7 +30,7 @@ export function startServer(bot: Telegraf, deps: ServerDeps): void {
 
   const server = createServer(async (req, res) => {
     const path = req.url?.split('?')[0] || '/';
-    const url = new URL(req.url || '', `http://${req.headers.host}`);
+    const url = new URL(req.url || '/', 'http://localhost');
 
     // CORS preflight
     if (req.method === 'OPTIONS' && path.startsWith('/api/')) {
@@ -45,25 +45,31 @@ export function startServer(bot: Telegraf, deps: ServerDeps): void {
 
     // Switch payment webhook
     if (req.method === 'POST' && path === '/api/webhook/switch') {
-      const rawBody = await readBody(req);
+      let rawBody: Buffer;
+      try {
+        rawBody = await readBody(req);
+      } catch (error) {
+        const status = error instanceof RequestBodyTooLargeError ? 413 : 400;
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: status === 413 ? 'Request body too large' : 'Invalid request body' }));
+        return;
+      }
 
       if (switchWebhookSecret) {
-        const sig = req.headers['x-switch-signature'];
+        const sig = parseSingleHeader(req.headers['x-switch-signature']);
         if (!sig) {
           res.writeHead(401, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: 'Missing signature' }));
           return;
         }
         const expected = createHmac('sha256', switchWebhookSecret).update(rawBody).digest('hex');
-        let sigBuf: Buffer, expBuf: Buffer;
-        try {
-          sigBuf = Buffer.from(String(sig), 'hex');
-          expBuf = Buffer.from(expected, 'hex');
-        } catch {
+        if (!/^[a-f0-9]{64}$/i.test(sig)) {
           res.writeHead(401, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: 'Invalid signature format' }));
           return;
         }
+        const sigBuf = Buffer.from(sig, 'hex');
+        const expBuf = Buffer.from(expected, 'hex');
         if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
           console.warn('Switch webhook signature mismatch');
           res.writeHead(401, { 'content-type': 'application/json' });
@@ -115,6 +121,10 @@ export function startServer(bot: Telegraf, deps: ServerDeps): void {
 
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+function parseSingleHeader(value: string | string[] | undefined): string | undefined {
+  return typeof value === 'string' ? value.trim() : undefined;
 }
 
 async function configureWebhook(bot: Telegraf) {

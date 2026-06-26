@@ -1,6 +1,15 @@
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { config, ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from './config';
+
+export const DEFAULT_MAX_BODY_BYTES = 256 * 1024;
+
+export class RequestBodyTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`Request body exceeds ${maxBytes} bytes`);
+    this.name = 'RequestBodyTooLargeError';
+  }
+}
 
 /** Build the /pay deep link a sender follows to fund a transfer. */
 export function paymentUrl(code: string, amount: number, opts: { apiBase?: string; botUsername?: string } = {}): string {
@@ -37,25 +46,55 @@ export function isAuthorizedAdminRequest(authHeader?: string): boolean {
   if (!ADMIN_AUTH_CONFIGURED) return false;
   const parsed = parseBasicAuthHeader(authHeader);
   if (!parsed) return false;
-  return parsed.username === config.ADMIN_USERNAME && parsed.password === config.ADMIN_PASSWORD;
+  return timingSafeStringEqual(parsed.username, config.ADMIN_USERNAME)
+    && timingSafeStringEqual(parsed.password, config.ADMIN_PASSWORD);
 }
 
 /**
  * Read and return the full request body as a Buffer. Replaces the repeated
  * `req.on('data')` Promise-chunk pattern that was copy-pasted across routes.
  */
-export function readBody(req: IncomingMessage): Promise<Buffer> {
+export function readBody(req: IncomingMessage, maxBytes = DEFAULT_MAX_BODY_BYTES): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    let total = 0;
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+
+    req.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        fail(new RequestBodyTooLargeError(maxBytes));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', (error) => {
+      if (error instanceof RequestBodyTooLargeError) return;
+      fail(error);
+    });
   });
 }
 
 /** Write a JSON response with CORS headers. Replaces repeated writeHead/end pairs. */
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json', ...apiCorsHeaders });
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...apiCorsHeaders,
+  });
   res.end(JSON.stringify(body));
 }
 
@@ -68,6 +107,19 @@ export function requireAdmin(req: IncomingMessage, res: ServerResponse): boolean
   if (ADMIN_AUTH_CONFIGURED && isAuthorizedAdminRequest(req.headers.authorization)) {
     return true;
   }
-  sendJson(res, 401, { error: 'Unauthorized' });
+  res.writeHead(401, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'www-authenticate': 'Basic realm="Settley Send Admin", charset="UTF-8"',
+    ...apiCorsHeaders,
+  });
+  res.end(JSON.stringify({ error: 'Unauthorized' }));
   return false;
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const aDigest = createHash('sha256').update(a, 'utf8').digest();
+  const bDigest = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(aDigest, bDigest);
 }

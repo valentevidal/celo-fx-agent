@@ -4,6 +4,13 @@ import { config } from '../config';
 import { sendJson } from '../http-helpers';
 import { getOnrampSettlementAsset } from '../settlement-asset';
 
+const ALLOWED_MOONPAY_SIGN_HOSTS = new Set([
+  'buy.moonpay.com',
+  'sell.moonpay.com',
+  'buy-sandbox.moonpay.com',
+  'sell-sandbox.moonpay.com',
+]);
+
 /**
  * MoonPay on-ramp routes: exposes the publishable key for the demo page and
  * signs widget URLs with the secret key (HMAC-SHA256 over the URL's query
@@ -40,14 +47,18 @@ export async function handleMoonpayRoute(
       sendJson(res, 503, { error: 'MoonPay on-ramp is not configured yet' });
       return true;
     }
-    let search: string;
+    let parsedTarget: URL;
     try {
-      search = new URL(target).search;
+      parsedTarget = new URL(target);
     } catch {
       sendJson(res, 400, { error: 'Invalid url parameter' });
       return true;
     }
-    const signature = createHmac('sha256', config.MOONPAY_SECRET_KEY).update(search).digest('base64');
+    if (!ALLOWED_MOONPAY_SIGN_HOSTS.has(parsedTarget.hostname.toLowerCase())) {
+      sendJson(res, 400, { error: 'Unsupported MoonPay URL host' });
+      return true;
+    }
+    const signature = createHmac('sha256', config.MOONPAY_SECRET_KEY).update(parsedTarget.search).digest('base64');
     sendJson(res, 200, { signature });
     return true;
   }
