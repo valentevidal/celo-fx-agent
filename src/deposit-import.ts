@@ -119,6 +119,72 @@ async function matchingUsedPaymentVault(opts: {
   return undefined;
 }
 
+/**
+ * Re-fetch a tx receipt and return the ERC-20 transfer destination at the
+ * given log index. Used to determine whether an orphaned deposit landed in a
+ * vault (non-escrow) address so admin can invoke factory sweep/refund.
+ */
+export async function getVaultAddressFromTx(opts: {
+  chainId: ChainId;
+  txHash: string;
+  logIndex: number | null;
+}): Promise<Address | undefined> {
+  const chain = EVM_CHAINS.find((c) => c.id === opts.chainId);
+  if (!chain) return undefined;
+
+  let receipt: Awaited<ReturnType<typeof chain.client.getTransactionReceipt>>;
+  try {
+    receipt = await chain.client.getTransactionReceipt({ hash: opts.txHash as Hex });
+  } catch {
+    return undefined;
+  }
+
+  for (const log of receipt.logs) {
+    if (opts.logIndex !== null && log.logIndex !== opts.logIndex) continue;
+    const token = chain.tokens.find((t) => eqAddress(t.address, log.address));
+    if (!token) continue;
+    try {
+      const decoded = decodeEventLog({
+        abi: [ERC20_TRANSFER_EVENT],
+        data: log.data,
+        topics: log.topics,
+      }) as { args: { from?: Address; to?: Address; value?: bigint } };
+      if (decoded.args.to) return getAddress(decoded.args.to);
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Iterate all PAY claims and find one whose deterministic vault equals
+ * `vaultAddress`. Returns the matching claim code (payment reference) or
+ * undefined if none is found or the factory is not configured.
+ */
+export async function findPaymentRefForVault(opts: {
+  chainId: ChainId;
+  tokenSymbol: string;
+  vaultAddress: Address;
+}): Promise<string | undefined> {
+  const factory = getDepositFactoryAddress(opts.chainId);
+  if (!factory) return undefined;
+
+  const claims = await getAllClaims();
+  for (const claim of claims) {
+    if (!claim.code.startsWith('PAY-')) continue;
+    if (claim.sourceChain !== opts.chainId) continue;
+    if (claim.sourceToken !== opts.tokenSymbol) continue;
+    try {
+      const addr = await readDepositAddress({ chainId: opts.chainId, factory, paymentReference: claim.code });
+      if (eqAddress(addr, opts.vaultAddress)) return claim.code;
+    } catch {
+      // keep scanning
+    }
+  }
+  return undefined;
+}
+
 export async function importDepositTx(txHash: string): Promise<DepositImportResult> {
   const normalizedHash = txHash.trim() as Hex;
   if (!/^0x[a-fA-F0-9]{64}$/.test(normalizedHash)) {
@@ -192,7 +258,13 @@ export async function importDepositTx(txHash: string): Promise<DepositImportResu
           to,
           claims,
         });
-        if (!usedVaultClaim) continue;
+        if (!usedVaultClaim) {
+          // Vault address is unrecognized (factory not configured or no matching
+          // claim in DB). Record as orphan so admin can review and issue a claim.
+          console.warn(`deposit-import: unrecognized vault ${to} in ${normalizedHash} — orphan recorded for admin review`);
+          importedRows.push(row);
+          continue;
+        }
 
         const usedFactory = getDepositFactoryAddress(chain.id);
         if (usedFactory) {
