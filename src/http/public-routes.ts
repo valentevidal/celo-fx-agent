@@ -4,7 +4,7 @@ import { join } from 'path';
 import { estimateUsdToCurrency, staticFallbackRates } from '../fx';
 import { CURRENCIES } from '../corridors';
 import { getClaim, updateClaimStatus, updatePendingPaymentAsset, logVaultAddress } from '../state';
-import { sendJson } from '../http-helpers';
+import { RequestBodyTooLargeError, readBody, sendJson } from '../http-helpers';
 import { getDepositFactoryAddress } from '../deposit-address';
 import { resolvePaymentAddressSelection } from '../payment-address';
 import { buildPayConfig } from '../pay-config';
@@ -72,8 +72,18 @@ export async function handlePublicRoute(
     return true;
   }
 
-  if (req.method === 'GET' && path === '/api/payment-address') {
-    const code = url.searchParams.get('code');
+  if (req.method === 'POST' && path === '/api/payment-address') {
+    let body: { code?: string; chain?: string; token?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch (error) {
+      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+        error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
+      });
+      return true;
+    }
+
+    const code = String(body.code || '').trim();
     if (!code) {
       sendJson(res, 400, { error: 'Missing code parameter' });
       return true;
@@ -86,8 +96,8 @@ export async function handlePublicRoute(
     }
 
     try {
-      const requestedChain = url.searchParams.get('chain');
-      const requestedToken = url.searchParams.get('token');
+      const requestedChain = typeof body.chain === 'string' ? body.chain : undefined;
+      const requestedToken = typeof body.token === 'string' ? body.token : undefined;
       const targetChain = (requestedChain || claim.sourceChain).trim().toLowerCase();
       const factoryAddress = getDepositFactoryAddress(targetChain as any);
       if (!factoryAddress) {

@@ -37,3 +37,33 @@ test('sendJson marks API responses as non-cacheable JSON', async () => {
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
   assert.equal(res.body, '{"ok":true}');
 });
+
+test('API CORS defaults are explicit and admin routes have separate headers', async () => {
+  const { apiCorsHeaders, adminApiCorsHeaders } = await import('../src/config');
+
+  assert.notEqual(apiCorsHeaders['access-control-allow-origin'], '*');
+  assert.equal(adminApiCorsHeaders['access-control-allow-origin'], 'https://admin.settleysend.com');
+  assert.equal(adminApiCorsHeaders['access-control-allow-headers'], 'content-type,authorization');
+});
+
+test('sendJson can write admin-specific CORS headers', async () => {
+  const { adminApiCorsHeaders } = await import('../src/config');
+  const { sendJson } = await import('../src/http-helpers');
+  const res: any = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    writeHead(statusCode: number, headers: Record<string, string>) {
+      this.statusCode = statusCode;
+      this.headers = headers;
+    },
+    end(body = '') {
+      this.body = String(body);
+    },
+  };
+
+  sendJson(res, 401, { error: 'Unauthorized' }, adminApiCorsHeaders);
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.headers['access-control-allow-origin'], 'https://admin.settleysend.com');
+});

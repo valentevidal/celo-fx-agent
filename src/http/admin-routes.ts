@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { ALL_CHAINS, EVM_CHAINS, type ChainId } from '../chains';
-import { ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from '../config';
+import { ADMIN_AUTH_CONFIGURED, adminApiCorsHeaders } from '../config';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from '../admin';
 import { parseWalletTransferPlan } from '../payout';
 import {
@@ -20,6 +20,10 @@ import {
   RequestBodyTooLargeError, readBody, sendJson, requireAdmin, isAuthorizedAdminRequest,
 } from '../http-helpers';
 import { isDeterministicPaymentAsset } from '../settlement-asset';
+
+function sendAdminJson(res: ServerResponse, status: number, body: unknown): void {
+  sendJson(res, status, body, adminApiCorsHeaders);
+}
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
 export interface AdminRouteDeps {
@@ -52,15 +56,15 @@ export async function handleAdminRoute(
     // Special-cased auth: 503 when unconfigured (so the dashboard can show a
     // setup hint), 401 + WWW-Authenticate when configured but unauthorized.
     if (!ADMIN_AUTH_CONFIGURED) {
-      sendJson(res, 503, { error: 'Admin route is disabled until ADMIN_USERNAME and ADMIN_PASSWORD are configured' });
+      sendAdminJson(res, 503, { error: 'Admin route is disabled until ADMIN_USERNAME and ADMIN_PASSWORD are configured' });
       return true;
     }
-    if (!isAuthorizedAdminRequest(req.headers.authorization)) {
-      res.writeHead(401, {
-        'content-type': 'application/json',
-        'www-authenticate': 'Basic realm="Settley Send Admin", charset="UTF-8"',
-        ...apiCorsHeaders,
-      });
+        if (!isAuthorizedAdminRequest(req.headers.authorization)) {
+          res.writeHead(401, {
+            'content-type': 'application/json',
+            'www-authenticate': 'Basic realm="Settley Send Admin", charset="UTF-8"',
+            ...adminApiCorsHeaders,
+          });
       res.end(JSON.stringify({ error: 'Unauthorized admin request' }));
       return true;
     }
@@ -96,7 +100,7 @@ export async function handleAdminRoute(
       users = users.slice(0, limit);
     }
 
-    sendJson(res, 200, {
+    sendAdminJson(res, 200, {
       ...dashboard,
       escrowWallets: ALL_CHAINS.map((chain) => ({
         id: chain.id,
@@ -141,7 +145,7 @@ export async function handleAdminRoute(
         && !['refunded', 'refund_pending', 'refunding'].includes(claim.status),
     }));
 
-    sendJson(res, 200, { claims: rows, total: rows.length });
+    sendAdminJson(res, 200, { claims: rows, total: rows.length });
     return true;
   }
 
@@ -167,7 +171,7 @@ export async function handleAdminRoute(
       });
       reset.push(c.code);
     }
-    sendJson(res, 200, { recovered: reset.length, codes: reset });
+    sendAdminJson(res, 200, { recovered: reset.length, codes: reset });
     return true;
   }
 
@@ -178,7 +182,7 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
@@ -186,11 +190,11 @@ export async function handleAdminRoute(
 
     const chatId = Number(body.chatId);
     if (!Number.isFinite(chatId) || chatId <= 0) {
-      sendJson(res, 400, { error: 'chatId is required' });
+      sendAdminJson(res, 400, { error: 'chatId is required' });
       return true;
     }
     if (!['approved', 'rejected', 'blocked'].includes(body.status || '')) {
-      sendJson(res, 400, { error: 'status must be approved, rejected, or blocked' });
+      sendAdminJson(res, 400, { error: 'status must be approved, rejected, or blocked' });
       return true;
     }
 
@@ -200,11 +204,11 @@ export async function handleAdminRoute(
       riskReason: body.reason,
     });
     if (!updated) {
-      sendJson(res, 404, { error: 'Compliance profile not found' });
+      sendAdminJson(res, 404, { error: 'Compliance profile not found' });
       return true;
     }
 
-    sendJson(res, 200, { updated: true, chatId, status: body.status });
+    sendAdminJson(res, 200, { updated: true, chatId, status: body.status });
     return true;
   }
 
@@ -215,19 +219,19 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
     }
     const { code, recipientAddress } = body;
     if (!code) {
-      sendJson(res, 400, { error: 'code is required' });
+      sendAdminJson(res, 400, { error: 'code is required' });
       return true;
     }
     const claim = await getClaim(code);
     if (!claim) {
-      sendJson(res, 404, { error: 'Claim not found' });
+      sendAdminJson(res, 404, { error: 'Claim not found' });
       return true;
     }
 
@@ -236,11 +240,11 @@ export async function handleAdminRoute(
         recipientOverride: recipientAddress,
         source: 'admin',
       });
-      sendJson(res, 200, { code, refunded: true, recipient, txHashes });
+      sendAdminJson(res, 200, { code, refunded: true, recipient, txHashes });
     } catch (e: any) {
       console.error(`Admin refund failed for ${code}:`, e.shortMessage || e.message);
       const status = e instanceof RefundValidationError ? 400 : 502;
-      sendJson(res, status, { error: 'Refund execution failed', detail: e.shortMessage || e.message });
+      sendAdminJson(res, status, { error: 'Refund execution failed', detail: e.shortMessage || e.message });
     }
     return true;
   }
@@ -256,7 +260,7 @@ export async function handleAdminRoute(
       const audit = await getVaultAuditByAddress(d.vault_address);
       return { ...d, vaultAudit: audit ?? null };
     }));
-    sendJson(res, 200, { deposits: enriched });
+    sendAdminJson(res, 200, { deposits: enriched });
     return true;
   }
 
@@ -267,28 +271,28 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
     }
     if (!body.txHash) {
-      sendJson(res, 400, { error: 'txHash is required' });
+      sendAdminJson(res, 400, { error: 'txHash is required' });
       return true;
     }
 
     try {
       const result = await importDepositTx(body.txHash);
       if (result.status === 'not_imported') {
-        sendJson(res, 404, result);
+        sendAdminJson(res, 404, result);
       } else if (result.status === 'blocked') {
-        sendJson(res, 409, result);
+        sendAdminJson(res, 409, result);
       } else {
-        sendJson(res, 200, result);
+        sendAdminJson(res, 200, result);
       }
     } catch (e: any) {
       console.error(`Admin tx import failed for ${body.txHash}:`, e.shortMessage || e.message);
-      sendJson(res, 502, { error: 'Transaction import failed', detail: e.shortMessage || e.message });
+      sendAdminJson(res, 502, { error: 'Transaction import failed', detail: e.shortMessage || e.message });
     }
     return true;
   }
@@ -300,32 +304,32 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
     }
     if (!body.txHash) {
-      sendJson(res, 400, { error: 'txHash is required' });
+      sendAdminJson(res, 400, { error: 'txHash is required' });
       return true;
     }
     if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
-      sendJson(res, 400, { error: 'logIndex is required' });
+      sendAdminJson(res, 400, { error: 'logIndex is required' });
       return true;
     }
 
     const depositRow = await findUnmatchedDeposit(body.txHash, body.logIndex ?? null);
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash and log index' });
+      sendAdminJson(res, 404, { error: 'Unmatched deposit not found for this tx hash and log index' });
       return true;
     }
 
     try {
       const result = await refundDepositToSender(depositRow, { source: 'admin' });
-      sendJson(res, 200, { refunded: true, txHash: body.txHash, ...result });
+      sendAdminJson(res, 200, { refunded: true, txHash: body.txHash, ...result });
     } catch (e: any) {
       console.error(`Admin deposit refund failed for ${body.txHash}:`, e.shortMessage || e.message);
-      sendJson(res, 502, { error: 'Refund execution failed', detail: e.shortMessage || e.message });
+      sendAdminJson(res, 502, { error: 'Refund execution failed', detail: e.shortMessage || e.message });
     }
     return true;
   }
@@ -339,13 +343,13 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
     }
     if (!body.txHash) {
-      sendJson(res, 400, { error: 'txHash is required' });
+      sendAdminJson(res, 400, { error: 'txHash is required' });
       return true;
     }
     const chains: ChainId[] = body.chainId
@@ -357,10 +361,10 @@ export async function handleAdminRoute(
       allRows.push(...rows.map((r) => ({ chain: r.chain, token: r.token, amountUsd: r.amountUsd })));
     }
     if (!allRows.length) {
-      sendJson(res, 404, { error: 'No matching transfers to the escrow wallet found in this tx on any configured chain' });
+      sendAdminJson(res, 404, { error: 'No matching transfers to the escrow wallet found in this tx on any configured chain' });
       return true;
     }
-    sendJson(res, 200, { ingested: allRows.length, deposits: allRows });
+    sendAdminJson(res, 200, { ingested: allRows.length, deposits: allRows });
     return true;
   }
 
@@ -371,13 +375,13 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
     }
     if (!body.txHash) {
-      sendJson(res, 400, { error: 'txHash is required' });
+      sendAdminJson(res, 400, { error: 'txHash is required' });
       return true;
     }
 
@@ -397,7 +401,7 @@ export async function handleAdminRoute(
       }
     }
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Deposit not found — tx hash not in ledger and no matching transfer found on chain' });
+      sendAdminJson(res, 404, { error: 'Deposit not found — tx hash not in ledger and no matching transfer found on chain' });
       return true;
     }
 
@@ -415,7 +419,7 @@ export async function handleAdminRoute(
         .catch(() => { /* don't fail the request if Telegram DM fails */ });
     }
 
-    sendJson(res, 200, { issued: true, ...result });
+    sendAdminJson(res, 200, { issued: true, ...result });
     return true;
   }
 
@@ -485,7 +489,7 @@ export async function handleAdminRoute(
       ...computed,
     ];
 
-    sendJson(res, 200, { chains, vaults, total: vaults.length });
+    sendAdminJson(res, 200, { chains, vaults, total: vaults.length });
     return true;
   }
 
@@ -499,39 +503,39 @@ export async function handleAdminRoute(
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch (error) {
-      sendJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
+      sendAdminJson(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {
         error: error instanceof RequestBodyTooLargeError ? 'Request body too large' : 'Invalid JSON body',
       });
       return true;
     }
-    if (!body.txHash) { sendJson(res, 400, { error: 'txHash is required' }); return true; }
+    if (!body.txHash) { sendAdminJson(res, 400, { error: 'txHash is required' }); return true; }
     if (body.action !== 'sweep' && body.action !== 'refund') {
-      sendJson(res, 400, { error: 'action must be "sweep" or "refund"' });
+      sendAdminJson(res, 400, { error: 'action must be "sweep" or "refund"' });
       return true;
     }
     if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
-      sendJson(res, 400, { error: 'logIndex is required' });
+      sendAdminJson(res, 400, { error: 'logIndex is required' });
       return true;
     }
     const logIndex = body.logIndex ?? null;
 
     const depositRow = await findUnmatchedDeposit(body.txHash, logIndex);
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx + logIndex' });
+      sendAdminJson(res, 404, { error: 'Unmatched deposit not found for this tx + logIndex' });
       return true;
     }
 
     const chainId = depositRow.chain as ChainId;
     const factory = getDepositFactoryAddress(chainId);
     if (!factory) {
-      sendJson(res, 422, { error: 'Deposit factory not configured for this chain', chain: chainId });
+      sendAdminJson(res, 422, { error: 'Deposit factory not configured for this chain', chain: chainId });
       return true;
     }
 
     // Resolve vault address from the tx receipt.
     const vaultAddress = await getVaultAddressFromTx({ chainId, txHash: body.txHash, logIndex });
     if (!vaultAddress) {
-      sendJson(res, 422, { error: 'Could not decode vault address from tx receipt' });
+      sendAdminJson(res, 422, { error: 'Could not decode vault address from tx receipt' });
       return true;
     }
 
@@ -545,7 +549,7 @@ export async function handleAdminRoute(
       });
     }
     if (!paymentReference) {
-      sendJson(res, 422, {
+      sendAdminJson(res, 422, {
         error: 'Could not find a PAY claim matching this vault. Supply paymentReference explicitly.',
         vaultAddress,
       });
@@ -561,9 +565,9 @@ export async function handleAdminRoute(
           tokenSymbol: depositRow.token,
         });
         if (result.status !== 'swept') {
-          sendJson(res, 502, { error: result.reason || result.error || 'Sweep did not complete', detail: result });
+          sendAdminJson(res, 502, { error: result.reason || result.error || 'Sweep did not complete', detail: result });
         } else {
-          sendJson(res, 200, { action: 'sweep', paymentReference, sweepTxHash: result.txHash });
+          sendAdminJson(res, 200, { action: 'sweep', paymentReference, sweepTxHash: result.txHash });
         }
       } else {
         const recipientAddress = (body.recipientAddress?.trim() || depositRow.from_address) as `0x${string}`;
@@ -575,14 +579,14 @@ export async function handleAdminRoute(
           recipientAddress,
         });
         if (result.status !== 'refunded') {
-          sendJson(res, 502, { error: result.reason || result.error || 'Refund did not complete', detail: result });
+          sendAdminJson(res, 502, { error: result.reason || result.error || 'Refund did not complete', detail: result });
         } else {
-          sendJson(res, 200, { action: 'refund', paymentReference, refundTxHash: result.txHash, recipient: recipientAddress });
+          sendAdminJson(res, 200, { action: 'refund', paymentReference, refundTxHash: result.txHash, recipient: recipientAddress });
         }
       }
     } catch (e: any) {
       console.error('vault-action failed:', e.shortMessage || e.message);
-      sendJson(res, 502, { error: 'Vault action failed', detail: e.shortMessage || e.message });
+      sendAdminJson(res, 502, { error: 'Vault action failed', detail: e.shortMessage || e.message });
     }
     return true;
   }

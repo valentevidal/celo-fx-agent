@@ -250,10 +250,35 @@ test('payment page keeps copy-address flow through deterministic deposit address
 
 test('payment page requests deposit addresses for the selected chain and token', () => {
   const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+  const publicRoutes = readFileSync(new URL('../src/http/public-routes.ts', import.meta.url), 'utf8');
 
-  assert.match(source, /chain=\$\{encodeURIComponent\(selectedChain\)\}/);
-  assert.match(source, /token=\$\{encodeURIComponent\(selectedSymbol\)\}/);
+  assert.match(source, /\/api\/payment-address`/);
+  assert.match(source, /method:\s*'POST'/);
+  assert.match(source, /'content-type':\s*'application\/json'/);
+  assert.match(source, /JSON\.stringify\(\{\s*code,/);
+  assert.match(publicRoutes, /req\.method === 'POST' && path === '\/api\/payment-address'/);
+  assert.doesNotMatch(publicRoutes, /req\.method === 'GET' && path === '\/api\/payment-address'/);
+  assert.doesNotMatch(source, /\/api\/payment-address\?code=/);
   assert.doesNotMatch(source, /Send only Base USDC to the address shown/);
+});
+
+test('payment page does not render query-controlled Telegram bot values as HTML', () => {
+  const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+
+  assert.match(source, /function sanitizeBotUsername/);
+  assert.match(source, /function setStatusLink/);
+  assert.doesNotMatch(source, /const botUsername = params\.get\('bot'\) \|\| 'settleysendbot'/);
+  assert.doesNotMatch(source, /depositStatus\.innerHTML = `Payment link expired\. <a href="\$\{telegramStartLink\}"/);
+  assert.doesNotMatch(source, /depositStatus\.innerHTML = `Waiting for payment… <a href="\$\{telegramStartLink\}"/);
+});
+
+test('payment page ignores untrusted query-controlled API origins', () => {
+  const source = readFileSync(new URL('../public/pay.html', import.meta.url), 'utf8');
+
+  assert.match(source, /const TRUSTED_PAYMENT_API_ORIGINS = new Set/);
+  assert.match(source, /function normalizeTrustedApiBase/);
+  assert.match(source, /normalizeTrustedApiBase\(fromQuery\)/);
+  assert.doesNotMatch(source, /if \(fromQuery\) return normalizeBase\(fromQuery\)/);
 });
 
 test('public copy is rail-agnostic but honest about the live funding rail', () => {
@@ -343,6 +368,49 @@ test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
   assert.match(adminHtml, /data-restore=/);
   assert.match(adminHtml, /function defaultVisibleVaults/);
   assert.match(adminHtml, /claimed', 'delivering'/);
+});
+
+test('admin page keeps credentials in memory and restricts API origins', () => {
+  const adminHtml = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
+
+  assert.match(adminHtml, /const TRUSTED_ADMIN_API_ORIGINS = new Set/);
+  assert.match(adminHtml, /function normalizeTrustedApiBase/);
+  assert.match(adminHtml, /state\.authHeader = ''/);
+  assert.doesNotMatch(adminHtml, /params\.get\('api'\)/);
+  assert.doesNotMatch(adminHtml, /sessionStorage\.getItem\('settley_admin_basic_auth'\)/);
+  assert.doesNotMatch(adminHtml, /sessionStorage\.setItem\('settley_admin_basic_auth'/);
+  assert.doesNotMatch(adminHtml, /localStorage\.getItem\('settley_admin_api_base'\)/);
+  assert.doesNotMatch(adminHtml, /localStorage\.setItem\('settley_admin_api_base'/);
+});
+
+test('static deployment includes baseline browser security headers', () => {
+  const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
+
+  assert.match(headers, /X-Content-Type-Options:\s*nosniff/);
+  assert.match(headers, /Referrer-Policy:\s*strict-origin-when-cross-origin/);
+  assert.match(headers, /X-Frame-Options:\s*DENY/);
+  assert.match(headers, /Content-Security-Policy:.*base-uri 'self'/);
+  assert.match(headers, /Content-Security-Policy:.*object-src 'none'/);
+  assert.match(headers, /Content-Security-Policy:.*frame-ancestors 'none'/);
+});
+
+test('deployed public pages do not load third-party scripts or stylesheets', () => {
+  const files = [
+    '../public/index.html',
+    '../public/admin.html',
+    '../public/pay.html',
+    '../public/send-to.html',
+    '../public/trust.html',
+    '../public/video.html',
+    '../public/onramp-demo.html',
+    '../public/blog/index.html',
+    '../build-blog.js',
+  ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const combined = files.join('\n');
+
+  assert.doesNotMatch(combined, /<script[^>]+src=["']https?:\/\//i);
+  assert.doesNotMatch(combined, /<link[^>]+rel=["']stylesheet["'][^>]+href=["']https?:\/\//i);
+  assert.doesNotMatch(combined, /fonts\.googleapis|fonts\.gstatic/i);
 });
 
 test('README documents happy and unhappy paths for user activities', () => {
