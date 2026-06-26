@@ -61,5 +61,50 @@ When working in this repository, agents should proactively load these skills if 
 - `remotion-video`, `hyperframes`, `hyperframes-cli` (Video)
 - `hermes-agent` (If configuring the agent itself)
 
+## 🔥 Post-Mortems
+
+### 2026-06-26 — Orphaned deposit to unknown vault (tx `0xcd2bd103…`)
+
+**What happened**
+A sender deposited $10 USDC on Base to address `0xfb4322cf85444178174e106317db2d98c56dbaae`. The deposit did not appear in admin because the old scanner only watched the escrow wallet, not vault addresses. The sender provided a valid PAY- link (`PAY-C826486F2E8C52D7`) but had sent to a completely different address they had been using since March 2026 — three months before our factory was deployed.
+
+**Time and credits wasted**
+Multiple investigation loops before the root cause was identified:
+1. Checked scanner — correctly found it only watched escrow (led to PR #66, orphan recording).
+2. Tried to import and sweep the deposit assuming the vault was ours — "empty vault" error because the sweep deployed a new vault at a *different* address for that payment reference.
+3. Ran multicall across all 31 PAY claims — none mapped to `0xfb4322cf…`.
+4. Attempted factory `refund` using escrow funds — escrow had insufficient balance ($5 vs $10 needed).
+5. Searched Supabase for older claims, Telegram history, and on-chain logs going back 75+ hours without finding a prior deposit.
+6. Concluded the `setClaim` silent-failure bug must have swallowed the payment reference.
+7. **User pointed out the product is 1 week old.** This broke the assumption that the address was ours.
+8. Checked factory deployment block: factory went live ~June 21 2026. The vault received its first deposit on March 15 2026 — impossible for our factory to have created it.
+9. Confirmed: the address is an EOA belonging to a third party. The sender reused an address from a different service.
+
+**Root causes**
+
+| # | Root cause | Owner |
+|---|---|---|
+| 1 | Agent never verified factory deployment date before assuming an address was ours | Agent |
+| 2 | No authoritative lookup to answer "does this address belong to our factory?" — required checking all PAY codes via multicall | System gap |
+| 3 | Admin had no view of all vault addresses and who created them | System gap (fixed: PR #67) |
+| 4 | `setClaim` silently swallows Supabase errors — a payment reference can be sent to a user via Telegram and never persisted | Code bug (not yet fixed — requires explicit approval) |
+| 5 | Vault address creation is not logged — no audit trail of "vault X was shown to Telegram user Y at time Z" | System gap |
+
+**Rules added to this file**
+- See Customer Funds Safety Rule #8 and #9 below.
+
+**What must never happen again**
+- An agent must not spend more than one RPC call assuming an address is ours. The FIRST check must be: when was the factory deployed, and does `computeDepositAddress` for any known code produce this address?
+- We must have a persistent audit log of every vault address computed and shown to a user (see Rule #9).
+
 ---
-*Last updated: 2026-06-19*
+
+**Customer Funds Safety Rules (additions)**
+
+> These are appended to the main list in the Customer Funds Safety section above. Numbered here for reference.
+
+8. **`setClaim` Must Not Swallow Errors**: The `setClaim` / claim-persistence path must throw on Supabase failure. A payment reference that reaches the user but is not persisted is an unrecoverable fund-loss risk. If a future change makes this path async-safe, add a test that asserts the error propagates.
+9. **Vault Address Audit Log**: Every time a vault address is computed and returned to a user (via `/api/payment-address` or any equivalent), record `(code, vaultAddress, chain, token, senderChatId, timestamp)` to a durable audit table. This is the canonical answer to "who created this address and when." Without it we are an onchain escrow bank with no ledger of our own vaults.
+
+---
+*Last updated: 2026-06-26*
