@@ -417,6 +417,7 @@ export type Stage =
   | 'awaiting_recipient_claim'
   | 'awaiting_payout_details'
   | 'awaiting_bank_confirmation'
+  | 'awaiting_mobile_money_confirmation'
   | 'awaiting_resend_email'
   | 'awaiting_claim_pin'
   | 'awaiting_form_amount'
