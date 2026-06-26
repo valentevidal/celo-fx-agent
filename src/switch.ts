@@ -242,26 +242,6 @@ export async function ensureSwitchAssetSupported(asset = SWITCH_ASSET): Promise<
   return selected.id;
 }
 
-export interface SwitchCoverageEntry {
-  currency: string;
-  channel: string[];
-  country?: string;
-}
-
-export async function fetchSwitchCoverage(direction: 'offramp' | 'onramp' = 'offramp'): Promise<SwitchCoverageEntry[]> {
-  const payload = await switchFetch<{ data?: SwitchCoverageEntry[] | Record<string, SwitchCoverageEntry> }>(
-    `/coverage?direction=${direction}`,
-    { method: 'GET' }
-  );
-  const data = payload.data;
-  if (!data) return [];
-
-  // Handle both array and object response shapes
-  if (Array.isArray(data)) {
-    return data;
-  }
-  return Object.values(data);
-}
 
 function normalizeBankName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
