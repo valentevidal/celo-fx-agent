@@ -287,6 +287,12 @@ test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
   // Vault config values come from env/database-backed admin APIs and must be escaped before innerHTML rendering.
   assert.match(adminHtml, /\$\{esc\(c\.factoryAddress \|\| '—'\)\}/);
   assert.match(adminHtml, /\$\{esc\(c\.escrowWallet \|\| '—'\)\}/);
+  // Admin can hide noisy orphan rows locally without deleting ledger records, and the vault filter uses one default rule.
+  assert.match(adminHtml, /settley_dismissed_deposits/);
+  assert.match(adminHtml, /data-dismiss=/);
+  assert.match(adminHtml, /data-restore=/);
+  assert.match(adminHtml, /function defaultVisibleVaults/);
+  assert.match(adminHtml, /claimed', 'delivering'/);
 });
 
 test('README documents happy and unhappy paths for user activities', () => {

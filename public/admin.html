@@ -1900,6 +1900,16 @@
 
     // ── Vault config loader ──
     let allVaults = [];
+    const VISIBLE_VAULT_STATUSES = new Set([
+      'pending', 'funded', 'claimed', 'delivering', 'paying', 'settled',
+      'refunded', 'refund_pending', 'refunding',
+    ]);
+
+    function defaultVisibleVaults(vaults) {
+      const visible = vaults.filter((v) => VISIBLE_VAULT_STATUSES.has(v.status));
+      return visible.some((v) => v.vaultAddress) ? visible : vaults;
+    }
+
     async function loadVaults() {
       if (!state.authHeader) return;
       document.getElementById('vaultsBody').innerHTML = '<div class="deposits-empty">Loading…</div>';
@@ -1913,9 +1923,9 @@
         const payload = await res.json();
         renderVaultChains(payload.chains || []);
         allVaults = payload.vaults || [];
-        renderVaults(allVaults);
+        renderVaults(defaultVisibleVaults(allVaults));
       } catch (err) {
-        document.getElementById('vaultsBody').innerHTML = '<div class="deposits-empty">Could not load vault config.</div>';
+        document.getElementById('vaultsBody').innerHTML = '<div class="deposits-empty">Could not load vault config. If this is a new deployment, apply the <code>vault_audit</code> Supabase migration first.</div>';
       }
     }
 
@@ -1971,7 +1981,9 @@
     document.getElementById('refreshVaults').addEventListener('click', loadVaults);
     document.getElementById('vaultFilter').addEventListener('input', (e) => {
       const q = e.target.value.trim().toLowerCase();
-      if (!q) { renderVaults(allVaults); return; }
+      // When filtering, search all vaults (including expired/unknown) so admin can find any code
+      const pool = q ? allVaults : defaultVisibleVaults(allVaults);
+      if (!q) { renderVaults(pool); return; }
       renderVaults(allVaults.filter((v) =>
         v.code.toLowerCase().includes(q) ||
         v.status.toLowerCase().includes(q) ||
@@ -1983,6 +1995,18 @@
     });
 
     // ── Deposits (orphaned funds) loader ──
+    const DISMISSED_KEY = 'settley_dismissed_deposits';
+    function getDismissed() {
+      try { return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || '[]')); } catch { return new Set(); }
+    }
+    function saveDismissed(set) {
+      try { localStorage.setItem(DISMISSED_KEY, JSON.stringify([...set])); } catch { /* browser storage may be disabled */ }
+    }
+    function depKey(d) { return `${d.tx_hash}:${d.log_index}`; }
+
+    let allDeposits = [];
+    let showDismissed = false;
+
     async function loadDeposits() {
       if (!state.authHeader) return;
       el.depositsBody.innerHTML = '<div class="deposits-empty">Loading deposits…</div>';
@@ -1993,25 +2017,40 @@
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const payload = await res.json();
-        renderDeposits(payload.deposits || []);
+        allDeposits = payload.deposits || [];
+        renderDeposits(allDeposits);
       } catch (err) {
         el.depositsBody.innerHTML = '<div class="deposits-empty">Could not load deposits.</div>';
       }
     }
 
     function renderDeposits(deposits) {
-      el.depositsCount.textContent = String(deposits.length);
-      if (!deposits.length) {
-        el.depositsBody.innerHTML = '<div class="deposits-empty"><strong>No orphaned deposits.</strong>Every escrow transfer is matched to a claim.</div>';
+      const dismissed = getDismissed();
+      const visible = showDismissed ? deposits : deposits.filter((d) => !dismissed.has(depKey(d)));
+      const hiddenCount = deposits.length - visible.length;
+
+      el.depositsCount.textContent = String(visible.length);
+
+      if (!visible.length && !hiddenCount) {
+        el.depositsBody.innerHTML = '<div class="deposits-empty"><strong>No orphaned deposits.</strong> Every escrow transfer is matched to a claim.</div>';
         return;
       }
+      if (!visible.length) {
+        el.depositsBody.innerHTML = `<div class="deposits-empty">${hiddenCount} deposit${hiddenCount !== 1 ? 's' : ''} dismissed. <button class="row-action" id="btnShowDismissed">Show dismissed</button></div>`;
+        document.getElementById('btnShowDismissed').addEventListener('click', () => { showDismissed = true; renderDeposits(allDeposits); });
+        return;
+      }
+
       el.depositsBody.innerHTML = `
+        ${hiddenCount && !showDismissed ? `<div style="padding:4px 0 8px;font-size:12px;color:var(--muted)">${hiddenCount} dismissed. <button class="row-action" style="font-size:11px;" id="btnShowDismissed">Show all</button></div>` : ''}
+        ${showDismissed && hiddenCount ? `<div style="padding:4px 0 8px;font-size:12px;color:var(--muted)">Showing all including dismissed. <button class="row-action" style="font-size:11px;" id="btnHideDismissed">Hide dismissed</button></div>` : ''}
         <table>
           <thead>
             <tr><th>Amount</th><th>Chain</th><th>Token</th><th>From</th><th>Vault</th><th>Created by</th><th>Detected</th><th>Tx</th><th></th></tr>
           </thead>
           <tbody>
-            ${deposits.map((d) => {
+            ${visible.map((d) => {
+              const isDismissed = dismissed.has(depKey(d));
               const audit = d.vaultAudit;
               const vaultCell = d.vault_address
                 ? `<span class="claims-wallet" title="${esc(d.vault_address)}">${esc(d.vault_address.slice(0, 10))}…</span>`
@@ -2020,7 +2059,7 @@
                 ? `<span title="Code: ${esc(audit.code)}">TG&nbsp;${esc(String(audit.sender_chat_id))}</span>`
                 : `<span style="color:var(--muted)">—</span>`;
               return `
-              <tr>
+              <tr style="${isDismissed ? 'opacity:0.4;' : ''}">
                 <td style="font-weight:700;">$${Number(d.amount_usd).toFixed(2)}</td>
                 <td>${esc(d.chain)}</td>
                 <td>${esc(d.token)}</td>
@@ -2030,6 +2069,9 @@
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
                 <td style="white-space:nowrap;">
+                  ${isDismissed
+                    ? `<button class="row-action" data-restore="${esc(depKey(d))}">Restore</button>`
+                    : `<button class="row-action" data-dismiss="${esc(depKey(d))}" title="Hide from view (stored in browser only; deposit is not deleted)">Dismiss</button>`}
                   <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
                   <button class="row-action" data-issue-claim='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, amountUsd: d.amount_usd }))}'>Issue code</button>
                   <button class="row-action" data-vault-sweep='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountUsd: d.amount_usd }))}'>Sweep vault</button>
@@ -2041,6 +2083,21 @@
         </table>
       `;
       wireDepositButtons();
+
+      document.getElementById('btnShowDismissed')?.addEventListener('click', () => { showDismissed = true; renderDeposits(allDeposits); });
+      document.getElementById('btnHideDismissed')?.addEventListener('click', () => { showDismissed = false; renderDeposits(allDeposits); });
+      el.depositsBody.querySelectorAll('[data-dismiss]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const d = getDismissed(); d.add(btn.dataset.dismiss); saveDismissed(d);
+          renderDeposits(allDeposits);
+        });
+      });
+      el.depositsBody.querySelectorAll('[data-restore]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const d = getDismissed(); d.delete(btn.dataset.restore); saveDismissed(d);
+          renderDeposits(allDeposits);
+        });
+      });
     }
 
     // ── Issue-claim modal ──
