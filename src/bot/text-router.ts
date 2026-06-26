@@ -603,12 +603,12 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           ctx.reply("⚠️ Please enter your bank name and account number.\n\nExample: `GTBank, 0123456789`");
           return;
         }
-      } else if (method === 'airtime') {
+      } else if (method === 'mobile_money') {
         if (/^\+?\d{10,15}$/.test(input.replace(/\s/g, ''))) {
           isValid = true;
           parsedDetails = { phoneNumber: input.replace(/\s/g, '') };
         } else {
-          ctx.reply("⚠️ That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+2348123456789`");
+          ctx.reply("⚠️ That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+254712345678`");
           return;
         }
       } else if (method === 'card') {
@@ -775,10 +775,32 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         }
       }
 
-      if (method === 'airtime' || method === 'card') {
+      if (method === 'mobile_money') {
+        if (!process.env.SWITCH_SERVICE_KEY || !(await supportsPayoutChannel(claim.currency, 'MOBILEMONEY'))) {
+          ctx.reply(
+            `Mobile money payout is not currently available for ${claim.currency}.\n\nPlease choose another payout method.`,
+            await payoutMethodKeyboard(claim.currency)
+          );
+          return;
+        }
+
+        s.pendingMobileMoneyDetails = { phoneNumber: parsedDetails.phoneNumber };
+        s.stage = 'awaiting_mobile_money_confirmation';
+        await saveSession(ctx.chat!.id, s);
+
         ctx.reply(
-          `${method === 'airtime' ? 'Airtime' : 'Virtual card'} payouts are not configured in this deployment yet.\n\n` +
-            `Please choose bank (NGN) or crypto wallet for a live payout.`,
+          `Send to this mobile money number?\n\n📱 ${parsedDetails.phoneNumber}\n💰 ${claim.amountUsd} ${claim.currency}`,
+          Markup.inlineKeyboard([
+            [Markup.button.callback('✅ Yes, send it', 'confirm_mobile_money_payout')],
+            [Markup.button.callback('❌ Change number', 'payout_mobile_money')],
+          ])
+        );
+        return;
+      }
+
+      if (method === 'card') {
+        ctx.reply(
+          `Virtual card payouts are not configured in this deployment yet.\n\nPlease choose another payout method.`,
           await payoutMethodKeyboard(claim.currency)
         );
         return;
@@ -789,8 +811,8 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
     }
 
     // --- Recipient claim flow (old stage, redirect to buttons) ---
-    if (s.stage === 'awaiting_recipient_claim') {
-      ctx.reply('Please use the buttons above to select your payout method.');
+    if (s.stage === 'awaiting_recipient_claim' || s.stage === 'awaiting_mobile_money_confirmation') {
+      ctx.reply('Please use the buttons above to confirm or change your payout method.');
       return;
     }
 

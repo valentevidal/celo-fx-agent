@@ -2,8 +2,8 @@ import { Markup, type Telegraf } from 'telegraf';
 import { fmt } from '../format';
 import { type ChainId } from '../chains';
 import {
-  bankPayoutExample, initiateSwitchBankPayout,
-  type ParsedBankDetails, type SwitchPayoutOrder,
+  bankPayoutExample, initiateSwitchBankPayout, initiateSwitchMobileMoneyPayout,
+  type ParsedBankDetails, type ParsedMobileMoneyDetails, type SwitchPayoutOrder,
 } from '../switch';
 import { executeEscrowTransferTo } from '../payout';
 import {
@@ -86,7 +86,7 @@ export function registerPayoutHandlers(bot: Telegraf): void {
     await saveSession(ctx.chat!.id, s);
     ctx.reply(`Enter your bank name and account number.\n\nExample: \`${bankPayoutExample(claim?.currency || '')}\`\n\nWe'll look up your account name automatically.`);
   });
-  bot.action('payout_airtime', payoutHandler('airtime', 'Please enter the phone number to top up.\nExample: +234 812 345 6789'));
+  bot.action('payout_mobile_money', payoutHandler('mobile_money', 'Enter the mobile money phone number to send to.\nExample: +254 712 345 678'));
   bot.action('payout_card', payoutHandler('card', 'A virtual Visa card will be generated for you. Type "ok" to confirm.'));
   bot.action('payout_wallet', payoutHandler('wallet', 'Paste your EVM wallet address (starts with 0x). No gas needed — we send directly to you.'));
 
@@ -198,6 +198,132 @@ export function registerPayoutHandlers(bot: Telegraf): void {
         `Something went wrong.\n\n${toFriendlyBankError(error)}`,
         Markup.inlineKeyboard([
           [Markup.button.callback('Try again', 'payout_bank')],
+          [Markup.button.callback('Cancel', 'restart')],
+        ])
+      );
+    }
+  });
+
+  bot.action('confirm_mobile_money_payout', async (ctx) => {
+    await ctx.answerCbQuery();
+    const s = await getSession(ctx.chat!.id);
+
+    if (!s.pendingClaimCode || !s.pendingMobileMoneyDetails) {
+      ctx.reply('Session expired. Please start over with /claim <CODE>.');
+      return;
+    }
+
+    const claim = await getClaim(s.pendingClaimCode);
+    if (!claim) {
+      ctx.reply('Session expired. Please start over with /claim <CODE>.');
+      s.stage = 'idle';
+      await saveSession(ctx.chat!.id, s);
+      return;
+    }
+
+    if (claim.expiresAt < Date.now()) {
+      await updateClaimStatus(s.pendingClaimCode, 'expired');
+      ctx.reply('❌ This claim has expired. Please ask the sender to generate a new one.');
+      s.stage = 'idle';
+      s.pendingClaimCode = undefined;
+      s.pendingMobileMoneyDetails = undefined;
+      await saveSession(ctx.chat!.id, s);
+      return;
+    }
+
+    const parsedDetails = s.pendingMobileMoneyDetails as ParsedMobileMoneyDetails;
+
+    const locked = await lockClaimForPayout(s.pendingClaimCode, 'mobile_money', {
+      ...(parsedDetails as unknown as Record<string, string>),
+      lockedAt: new Date().toISOString(),
+    });
+    if (!locked) {
+      const latest = await getClaim(s.pendingClaimCode);
+      if (latest?.status === 'paying' || latest?.status === 'settled') {
+        ctx.reply('⏳ This payout is already in progress. Please wait for confirmation.');
+      } else {
+        ctx.reply('This claim is no longer available for payout. Please restart.');
+        s.stage = 'idle';
+        s.pendingClaimCode = undefined;
+        s.pendingMobileMoneyDetails = undefined;
+        s.payoutMethod = undefined;
+        await saveSession(ctx.chat!.id, s);
+      }
+      return;
+    }
+
+    await ctx.reply('Processing your mobile money transfer...');
+    await ctx.sendChatAction('typing');
+
+    let payoutOrder: SwitchPayoutOrder | undefined;
+    try {
+      payoutOrder = await initiateSwitchMobileMoneyPayout(claim, parsedDetails);
+
+      if (!payoutOrder.depositAddress) {
+        throw new Error('Mobile money payout service did not respond correctly. Please try again.');
+      }
+
+      const depositDisplayAmount = payoutOrder.depositAmount ?? String(claim.amountUsd);
+      await updateClaimStatus(s.pendingClaimCode, 'paying', {
+        payoutDetails: {
+          ...(parsedDetails as unknown as Record<string, string>),
+          provider: payoutOrder.provider,
+          providerStatus: payoutOrder.status,
+          providerReference: payoutOrder.reference || '',
+          depositAddress: payoutOrder.depositAddress || '',
+          depositAmount: payoutOrder.depositAmount || '',
+          depositAsset: payoutOrder.depositAsset || '',
+          receiverChatId: String(ctx.chat!.id),
+        },
+      });
+
+      const depositResult = await executeEscrowTransferTo(
+        payoutOrder.depositChain as ChainId,
+        payoutOrder.depositToken,
+        payoutOrder.depositAddress as `0x${string}`,
+        depositDisplayAmount,
+      );
+
+      await updateClaimStatus(s.pendingClaimCode, 'paying', {
+        payoutDetails: {
+          ...(parsedDetails as unknown as Record<string, string>),
+          provider: payoutOrder.provider,
+          providerStatus: payoutOrder.status,
+          providerReference: payoutOrder.reference || '',
+          depositAddress: payoutOrder.depositAddress || '',
+          depositAmount: payoutOrder.depositAmount || '',
+          depositAsset: payoutOrder.depositAsset || '',
+          receiverChatId: String(ctx.chat!.id),
+          depositTxHash: depositResult.txHash,
+        },
+      });
+
+      s.stage = 'idle';
+      s.pendingClaimCode = undefined;
+      s.pendingMobileMoneyDetails = undefined;
+      s.payoutMethod = undefined;
+      await saveSession(ctx.chat!.id, s);
+
+      ctx.reply(
+        `✅ **Transfer on its way.**\n\n` +
+        `${fmt(claim.expectedLocalAmount ?? claim.amountUsd)} ${claim.currency} to ${parsedDetails.phoneNumber}\n\n` +
+        `Funds usually arrive within a few minutes.`
+      );
+    } catch (error) {
+      const claimCode = s.pendingClaimCode;
+      if (claimCode) {
+        await updateClaimStatus(claimCode, 'funded', {});
+      }
+      s.stage = claimCode ? 'awaiting_recipient_claim' : 'idle';
+      s.pendingClaimCode = claimCode;
+      s.pendingMobileMoneyDetails = undefined;
+      s.payoutMethod = undefined;
+      await saveSession(ctx.chat!.id, s);
+      console.error('Mobile money payout failed:', error);
+      ctx.reply(
+        `Something went wrong with the mobile money transfer. Your money is safe — try again or choose another payout method.`,
+        Markup.inlineKeyboard([
+          [Markup.button.callback('Try again', 'payout_mobile_money')],
           [Markup.button.callback('Cancel', 'restart')],
         ])
       );
