@@ -54,7 +54,7 @@ export type ClaimStatus =
   | 'refunding'
   | 'refunded';
 
-export type PayoutMethod = 'bank' | 'airtime' | 'card' | 'wallet';
+export type PayoutMethod = 'bank' | 'mobile_money' | 'card' | 'wallet';
 
 export type ComplianceStatus = 'pending_review' | 'approved' | 'rejected' | 'blocked';
 export type ComplianceDocumentOcrStatus = 'pending' | 'completed' | 'failed';
@@ -417,6 +417,7 @@ export type Stage =
   | 'awaiting_recipient_claim'
   | 'awaiting_payout_details'
   | 'awaiting_bank_confirmation'
+  | 'awaiting_mobile_money_confirmation'
   | 'awaiting_resend_email'
   | 'awaiting_claim_pin'
   | 'awaiting_form_amount'
@@ -472,6 +473,9 @@ export interface Session {
     bank: string;
     accountNumber: string;
     accountName: string;
+  };
+  pendingMobileMoneyDetails?: {
+    phoneNumber: string;
   };
   pendingComplianceData?: {
     fullName?: string;
@@ -538,7 +542,8 @@ function mapSessionRow(row: SessionRow): Session {
     pendingIntentData: (row.pending_intent_data as Session['pendingIntentData']) || undefined,
     pendingVerificationData: (row.pending_verification_data as Session['pendingVerificationData']) || undefined,
     pendingPaymentData: (row.pending_payment_data as Session['pendingPaymentData']) || undefined,
-    pendingBankDetails: (row.pending_bank_details as Session['pendingBankDetails']) || undefined,
+    pendingBankDetails: (row.pending_bank_details as any)?.phoneNumber ? undefined : (row.pending_bank_details as Session['pendingBankDetails']) || undefined,
+    pendingMobileMoneyDetails: (row.pending_bank_details as any)?.phoneNumber ? (row.pending_bank_details as Session['pendingMobileMoneyDetails']) : undefined,
     pendingComplianceData: (row.pending_compliance_data as Session['pendingComplianceData']) || undefined,
     referredBy: row.referred_by || undefined,
     verifiedClaimPin: row.verified_claim_pin || undefined,
@@ -567,7 +572,7 @@ function sessionToRow(chatId: number, s: Session) {
     pending_intent_data: s.pendingIntentData ?? null,
     pending_verification_data: s.pendingVerificationData ?? null,
     pending_payment_data: s.pendingPaymentData ?? null,
-    pending_bank_details: s.pendingBankDetails ?? null,
+    pending_bank_details: s.pendingMobileMoneyDetails ?? s.pendingBankDetails ?? null,
     pending_compliance_data: s.pendingComplianceData ?? null,
     referred_by: s.referredBy ?? null,
     verified_claim_pin: s.verifiedClaimPin ?? null,

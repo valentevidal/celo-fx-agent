@@ -352,7 +352,25 @@ setInterval(async () => {
 // block a request.
 (async () => {
   await refreshCurrencies().catch((error) => console.error('Initial currency refresh failed:', error));
-  startServer(bot, { fetchAdminEscrowBalances, getBotUsername });
+  startServer(bot, {
+    fetchAdminEscrowBalances,
+    getBotUsername,
+    botNotifySender: async (chatId, code, claimLink, amountUsd, chain) => {
+      await bot.telegram.sendMessage(
+        chatId,
+        `✅ Your payment has been received and a claim code has been issued by our team.\n\n` +
+        `Amount: $${amountUsd} on ${chain}\n` +
+        `Claim code: \`${code}\`\n\n` +
+        `Share this link with the recipient so they can choose where it lands:`,
+        {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [[{ text: '🔗 Claim link', url: claimLink }]],
+          },
+        },
+      );
+    },
+  });
   setInterval(() => {
     refreshCurrencies().catch((error) => console.error('Currency refresh failed:', error));
   }, 60 * 60 * 1000);

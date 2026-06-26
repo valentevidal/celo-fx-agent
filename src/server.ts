@@ -15,6 +15,7 @@ import { readBody } from './http-helpers';
 export interface ServerDeps {
   fetchAdminEscrowBalances: () => Promise<AdminEscrowBalance[]>;
   getBotUsername: () => Promise<string>;
+  botNotifySender?: (chatId: number, code: string, claimLink: string, amountUsd: number, chain: string) => Promise<void>;
 }
 
 /**

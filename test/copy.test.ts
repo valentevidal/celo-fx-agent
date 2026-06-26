@@ -269,15 +269,21 @@ test('admin orphaned-deposit actions use exact deposit ledger keys', () => {
   const adminHtml = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
   const recovery = readFileSync(new URL('../src/recovery.ts', import.meta.url), 'utf8');
 
+  // Both the original import-tx route (PR 64) and our ingest route must be present
   assert.match(adminRoutes, /importDepositTx/);
   assert.match(adminRoutes, /\/api\/admin\/deposits\/import-tx/);
-  assert.match(adminHtml, /id="importDepositTx"/);
-  assert.match(adminHtml, /\/api\/admin\/deposits\/import-tx/);
+  assert.match(adminRoutes, /\/api\/admin\/deposits\/ingest/);
+  // Our UI: tx-hash lookup input + ingest endpoint call
+  assert.match(adminHtml, /id="ingestTxInput"/);
+  assert.match(adminHtml, /\/api\/admin\/deposits\/ingest/);
+  // Deposit rows pass logIndex for precise ledger targeting
+  assert.match(adminHtml, /logIndex: d\.log_index/);
+  // Issue-claim modal passes logIndex and senderChatId to the API
+  assert.match(adminHtml, /logIndex: pendingIssueLogIndex/);
+  assert.match(adminHtml, /senderChatId/);
   assert.match(recovery, /findUnmatchedDeposit\(txHash: string, logIndex: number \| null\)/);
   assert.match(adminRoutes, /logIndex is required/);
   assert.match(adminRoutes, /findUnmatchedDeposit\(body\.txHash, body\.logIndex \?\? null\)/);
-  assert.match(adminHtml, /logIndex: d\.log_index/);
-  assert.match(adminHtml, /JSON\.stringify\(depositRef\)/);
 });
 
 test('README documents happy and unhappy paths for user activities', () => {

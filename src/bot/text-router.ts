@@ -42,6 +42,7 @@ export interface TextRouterDeps {
 export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
   const { processClaim, processQuote } = deps;
   const MAX_USD = Number(process.env.MAX_USD || '2000');
+  const SWITCH_PAYOUT_CURRENCY = process.env.SWITCH_CURRENCY || 'NGN';
 
   function extractUploadFile(ctx: any): ComplianceUploadFile | undefined {
     const document = ctx.message?.document;
@@ -602,12 +603,12 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           ctx.reply("⚠️ Please enter your bank name and account number.\n\nExample: `GTBank, 0123456789`");
           return;
         }
-      } else if (method === 'airtime') {
+      } else if (method === 'mobile_money') {
         if (/^\+?\d{10,15}$/.test(input.replace(/\s/g, ''))) {
           isValid = true;
           parsedDetails = { phoneNumber: input.replace(/\s/g, '') };
         } else {
-          ctx.reply("⚠️ That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+2348123456789`");
+          ctx.reply("⚠️ That doesn't look like a valid phone number. Please include the country code.\n\nExample: `+254712345678`");
           return;
         }
       } else if (method === 'card') {
@@ -618,12 +619,10 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       if (!isValid) return;
 
       if (method === 'bank') {
-        const bankPayoutAvailable = Boolean(process.env.SWITCH_SERVICE_KEY)
-          && await supportsPayoutChannel(claim.currency, 'BANK').catch(() => false);
-        if (!bankPayoutAvailable) {
+        if (!process.env.SWITCH_SERVICE_KEY || !(await supportsPayoutChannel(claim.currency, 'BANK'))) {
           ctx.reply(
-            `Bank payout isn't available for ${claim.currency} right now.\n\nPlease choose another payout method.`,
-            payoutMethodKeyboard(claim.currency)
+            `Bank payout is not currently available for ${claim.currency}.\n\nPlease choose another payout method.`,
+            await payoutMethodKeyboard(claim.currency)
           );
           return;
         }
@@ -771,28 +770,50 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           await saveSession(ctx.chat!.id, s);
           ctx.reply(
             `The wallet payout didn't go through. Your money is safe — try again, or pick a different way to receive.`,
-            payoutMethodKeyboard(claim.currency)
+            await payoutMethodKeyboard(claim.currency)
           );
           return;
         }
       }
 
-      if (method === 'airtime' || method === 'card') {
+      if (method === 'mobile_money') {
+        if (!process.env.SWITCH_SERVICE_KEY || !(await supportsPayoutChannel(claim.currency, 'MOBILEMONEY'))) {
+          ctx.reply(
+            `Mobile money payout is not currently available for ${claim.currency}.\n\nPlease choose another payout method.`,
+            await payoutMethodKeyboard(claim.currency)
+          );
+          return;
+        }
+
+        s.pendingMobileMoneyDetails = { phoneNumber: parsedDetails.phoneNumber };
+        s.stage = 'awaiting_mobile_money_confirmation';
+        await saveSession(ctx.chat!.id, s);
+
         ctx.reply(
-          `${method === 'airtime' ? 'Airtime' : 'Virtual card'} payouts are not configured in this deployment yet.\n\n` +
-            `Please choose bank (NGN) or crypto wallet for a live payout.`,
-          payoutMethodKeyboard(claim.currency)
+          `Send to this mobile money number?\n\n📱 ${parsedDetails.phoneNumber}\n💰 ${claim.amountUsd} ${claim.currency}`,
+          Markup.inlineKeyboard([
+            [Markup.button.callback('✅ Yes, send it', 'confirm_mobile_money_payout')],
+            [Markup.button.callback('❌ Change number', 'payout_mobile_money')],
+          ])
         );
         return;
       }
 
-      ctx.reply('Unsupported payout method. Please choose a payout option again.', payoutMethodKeyboard(claim.currency));
+      if (method === 'card') {
+        ctx.reply(
+          `Virtual card payouts are not configured in this deployment yet.\n\nPlease choose another payout method.`,
+          await payoutMethodKeyboard(claim.currency)
+        );
+        return;
+      }
+
+      ctx.reply('Unsupported payout method. Please choose a payout option again.', await payoutMethodKeyboard(claim.currency));
       return;
     }
 
     // --- Recipient claim flow (old stage, redirect to buttons) ---
-    if (s.stage === 'awaiting_recipient_claim') {
-      ctx.reply('Please use the buttons above to select your payout method.');
+    if (s.stage === 'awaiting_recipient_claim' || s.stage === 'awaiting_mobile_money_confirmation') {
+      ctx.reply('Please use the buttons above to confirm or change your payout method.');
       return;
     }
 

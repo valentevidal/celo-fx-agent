@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { ALL_CHAINS } from '../chains';
+import { ALL_CHAINS, type ChainId } from '../chains';
 import { ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from '../config';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from '../admin';
 import { parseWalletTransferPlan } from '../payout';
@@ -12,12 +12,15 @@ import {
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
 import { importDepositTx } from '../deposit-import';
+import { ingestTxHashDeposit } from '../scanner';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
 export interface AdminRouteDeps {
   fetchAdminEscrowBalances: () => Promise<AdminEscrowBalance[]>;
   getBotUsername: () => Promise<string>;
+  /** Send a Telegram message to a sender notifying them of their new claim code. */
+  botNotifySender?: (chatId: number, code: string, claimLink: string, amountUsd: number, chain: string) => Promise<void>;
 }
 
 /**
@@ -306,10 +309,12 @@ export async function handleAdminRoute(
     return true;
   }
 
-  // ── /api/admin/deposits/issue-claim ──
-  if (req.method === 'POST' && path === '/api/admin/deposits/issue-claim') {
+  // ── /api/admin/deposits/ingest ──
+  // Fetch a tx from the chain and insert it into the deposits ledger so it
+  // shows up in the orphaned-deposits view even if the scanner cursor skipped it.
+  if (req.method === 'POST' && path === '/api/admin/deposits/ingest') {
     if (!requireAdmin(req, res)) return true;
-    let body: { txHash?: string; logIndex?: number | null };
+    let body: { txHash?: string; chainId?: string };
     try {
       body = JSON.parse((await readBody(req)).toString());
     } catch {
@@ -320,23 +325,70 @@ export async function handleAdminRoute(
       sendJson(res, 400, { error: 'txHash is required' });
       return true;
     }
-    if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
-      sendJson(res, 400, { error: 'logIndex is required' });
+    const chains: ChainId[] = body.chainId
+      ? [body.chainId as ChainId]
+      : ['base', 'celo', 'arbitrum'];
+    const allRows: Array<{ chain: string; token: string; amountUsd: number }> = [];
+    for (const chainId of chains) {
+      const rows = await ingestTxHashDeposit(chainId, body.txHash);
+      allRows.push(...rows.map((r) => ({ chain: r.chain, token: r.token, amountUsd: r.amountUsd })));
+    }
+    if (!allRows.length) {
+      sendJson(res, 404, { error: 'No matching transfers to the escrow wallet found in this tx on any configured chain' });
+      return true;
+    }
+    sendJson(res, 200, { ingested: allRows.length, deposits: allRows });
+    return true;
+  }
+
+  // ── /api/admin/deposits/issue-claim ──
+  if (req.method === 'POST' && path === '/api/admin/deposits/issue-claim') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { txHash?: string; logIndex?: number | null; senderChatId?: number };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.txHash) {
+      sendJson(res, 400, { error: 'txHash is required' });
       return true;
     }
 
-    const depositRow = await findUnmatchedDeposit(body.txHash, body.logIndex ?? null);
+    // If logIndex is known, look up that exact deposit row.
+    // Otherwise auto-ingest the tx from the chain and use the first ingested row's logIndex.
+    let depositRow = body.logIndex !== undefined
+      ? await findUnmatchedDeposit(body.txHash, body.logIndex ?? null)
+      : undefined;
+
     if (!depositRow) {
-      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx hash and log index' });
+      for (const chainId of ['base', 'celo', 'arbitrum'] as ChainId[]) {
+        const ingested = await ingestTxHashDeposit(chainId, body.txHash);
+        if (ingested.length > 0) {
+          depositRow = await findUnmatchedDeposit(body.txHash, ingested[0].logIndex ?? null);
+          break;
+        }
+      }
+    }
+    if (!depositRow) {
+      sendJson(res, 404, { error: 'Deposit not found — tx hash not in ledger and no matching transfer found on chain' });
       return true;
     }
 
     const botUsername = await deps.getBotUsername();
+    const senderChatId = Number(body.senderChatId) || 0;
     const result = await issueClaimFromDeposit(depositRow, {
-      senderChatId: 0,
+      senderChatId,
       claimLink: (code) => `https://t.me/${botUsername}?start=claim_${code}`,
       source: 'admin',
     });
+
+    // Notify the sender on Telegram if a chat ID was supplied.
+    if (senderChatId && deps.botNotifySender) {
+      await deps.botNotifySender(senderChatId, result.code, result.claimLink, result.amountUsd, result.chain)
+        .catch(() => { /* don't fail the request if Telegram DM fails */ });
+    }
 
     sendJson(res, 200, { issued: true, ...result });
     return true;

@@ -13,8 +13,9 @@ export interface RequirementField {
 }
 
 export interface SwitchBeneficiary {
-  bank_code: string;
-  account_number: string;
+  bank_code?: string;
+  account_number?: string;
+  phone_number?: string;
   holder_name: string;
   holder_type: 'INDIVIDUAL' | 'BUSINESS';
 }
@@ -42,6 +43,10 @@ export interface ParsedBankDetails {
   bank: string;
   accountNumber: string;
   accountName: string;
+}
+
+export interface ParsedMobileMoneyDetails {
+  phoneNumber: string;
 }
 
 export interface SwitchPayoutOrder {
@@ -133,6 +138,11 @@ export async function fetchSwitchCoverage(direction: 'offramp' | 'onramp' = 'off
 /** Test-only: clears the in-memory coverage cache so tests can simulate fresh fetches. */
 export function __resetSwitchCoverageCacheForTests(): void {
   coverageCache = undefined;
+}
+
+/** Test-only: seeds the coverage cache with known entries so tests don't hit the network. */
+export function __seedSwitchCoverageCacheForTests(entries: SwitchCoverageEntry[]): void {
+  coverageCache = { entries, fetchedAt: Date.now() };
 }
 
 /** Test-only: marks the existing cache entry as stale without discarding its data. */
@@ -407,6 +417,55 @@ export async function initiateSwitchBankPayout(claim: Claim, bankDetails: Parsed
       depositAmountDisplay = raw_amt > 100_000
         ? String(raw_amt / 1_000_000)
         : String(raw_amt);
+    }
+  }
+
+  return {
+    provider: 'switch',
+    status: data.status || (raw.success ? 'initiated' : 'pending'),
+    reference: data.reference || data.id,
+    depositAddress: typeof deposit.address === 'string' ? deposit.address : undefined,
+    depositAmount: depositAmountDisplay,
+    depositAsset: typeof deposit.asset === 'string' ? deposit.asset : SWITCH_ASSET,
+    depositChain: configChain,
+    depositToken: configToken,
+    raw,
+  };
+}
+
+export async function initiateSwitchMobileMoneyPayout(claim: Claim, details: ParsedMobileMoneyDetails): Promise<SwitchPayoutOrder> {
+  const entry = await resolveOfframpCorridor(claim.currency, 'MOBILEMONEY');
+  const asset = await ensureSwitchAssetSupported();
+
+  const beneficiary: SwitchBeneficiary = {
+    phone_number: details.phoneNumber,
+    holder_name: 'Recipient',
+    holder_type: 'INDIVIDUAL',
+  };
+
+  const raw = await switchFetch<SwitchOfframpResponse>('/offramp/initiate', {
+    method: 'POST',
+    body: JSON.stringify({
+      country: entry.country,
+      currency: entry.currency,
+      amount: claim.amountUsd,
+      asset,
+      narration: `Settley Send payout ${claim.code}`,
+      channel: 'MOBILEMONEY',
+      beneficiary,
+    }),
+  });
+
+  const data = raw.data || {};
+  const deposit = data.deposit || {};
+  const [configChain, configTokenRaw] = SWITCH_ASSET.toLowerCase().split(':');
+  const configToken = (configTokenRaw || configChain).toUpperCase();
+
+  let depositAmountDisplay: string | undefined;
+  if (deposit.amount !== undefined) {
+    const raw_amt = parseFloat(String(deposit.amount));
+    if (!isNaN(raw_amt) && raw_amt > 0) {
+      depositAmountDisplay = raw_amt > 100_000 ? String(raw_amt / 1_000_000) : String(raw_amt);
     }
   }
 

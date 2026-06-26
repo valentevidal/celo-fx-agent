@@ -1254,7 +1254,17 @@
               <span class="card-title">Orphaned deposits</span>
               <span class="card-count" id="depositsCount">0</span>
             </div>
-            <button class="btn-ghost" id="refreshDeposits">Refresh</button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="ingestTxInput" class="field-input" type="text" placeholder="0x… tx hash to look up" style="width:280px;padding:7px 10px;" />
+              <select id="ingestChainSelect" class="field-select">
+                <option value="">All chains</option>
+                <option value="base">Base</option>
+                <option value="celo">Celo</option>
+                <option value="arbitrum">Arbitrum</option>
+              </select>
+              <button class="btn-ghost" id="ingestTxBtn">Look up tx</button>
+              <button class="btn-ghost" id="refreshDeposits">Refresh</button>
+            </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;margin:0 0 14px;flex-wrap:wrap;">
             <input id="importDepositTx" type="text" placeholder="Paste Base/Arbitrum/Celo tx hash" style="flex:1;min-width:280px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;">
@@ -1268,6 +1278,26 @@
 
     </div><!-- /content -->
   </div><!-- /main -->
+
+  <!-- ── Issue claim modal ── -->
+  <div class="modal-overlay" id="issueClaimModal">
+    <div class="modal">
+      <h3>Issue claim code</h3>
+      <p>Creates a funded claim code for this deposit. Optionally notify the sender on Telegram.</p>
+      <div class="modal-detail"><span>Tx hash</span><strong id="issueTxHash" style="word-break:break-all;font-size:11px;">—</strong></div>
+      <div class="modal-detail"><span>Amount</span><strong id="issueAmount">—</strong></div>
+      <div class="modal-detail"><span>Chain</span><strong id="issueChain">—</strong></div>
+      <div style="margin-top:14px;">
+        <label class="field-label" for="issueChatId">Sender's Telegram chat ID <span style="font-weight:400;color:var(--muted-2);">(optional — leave blank to skip notification)</span></label>
+        <input id="issueChatId" class="field-input" type="number" placeholder="e.g. 123456789" style="margin-top:6px;" />
+      </div>
+      <div id="issueResultBox" style="display:none;margin-top:14px;padding:12px;background:var(--good-bg);border:1px solid var(--good-border);border-radius:8px;font-size:13px;"></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="issueClaimCancel">Cancel</button>
+        <button class="btn-primary" id="issueClaimConfirm">Issue claim code</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ── Refund modal ── -->
   <div class="modal-overlay" id="refundModal">
@@ -1335,12 +1365,21 @@
       claimsBody:       document.getElementById('claimsBody'),
       claimsCount:      document.getElementById('claimsCount'),
       refreshClaims:    document.getElementById('refreshClaims'),
-      depositsBody:     document.getElementById('depositsBody'),
-      depositsCount:    document.getElementById('depositsCount'),
-      refreshDeposits:  document.getElementById('refreshDeposits'),
-      importDepositTx:  document.getElementById('importDepositTx'),
-      importDepositTxBtn: document.getElementById('importDepositTxBtn'),
-      refundModal:      document.getElementById('refundModal'),
+      depositsBody:       document.getElementById('depositsBody'),
+      depositsCount:      document.getElementById('depositsCount'),
+      refreshDeposits:    document.getElementById('refreshDeposits'),
+      ingestTxInput:      document.getElementById('ingestTxInput'),
+      ingestChainSelect:  document.getElementById('ingestChainSelect'),
+      ingestTxBtn:        document.getElementById('ingestTxBtn'),
+      issueClaimModal:    document.getElementById('issueClaimModal'),
+      issueTxHash:        document.getElementById('issueTxHash'),
+      issueAmount:        document.getElementById('issueAmount'),
+      issueChain:         document.getElementById('issueChain'),
+      issueChatId:        document.getElementById('issueChatId'),
+      issueResultBox:     document.getElementById('issueResultBox'),
+      issueClaimCancel:   document.getElementById('issueClaimCancel'),
+      issueClaimConfirm:  document.getElementById('issueClaimConfirm'),
+      refundModal:        document.getElementById('refundModal'),
       refundCode:       document.getElementById('refundCode'),
       refundAmount:     document.getElementById('refundAmount'),
       refundChain:      document.getElementById('refundChain'),
@@ -1826,16 +1865,80 @@
                 <td><span class="claims-wallet">${esc(d.from_address.slice(0, 14))}…</span></td>
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
-                <td>
+                <td style="white-space:nowrap;">
                   <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
-                  <button class="row-action" data-issue-claim='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index }))}'>Create claim</button>
+                  <button class="row-action" data-issue-claim='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, amountUsd: d.amount_usd }))}'>Issue code</button>
                 </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       `;
-      // Wire refund buttons on deposits
+      wireDepositButtons();
+    }
+
+    // ── Issue-claim modal ──
+    let pendingIssueTxHash = null;
+    let pendingIssueLogIndex = null;
+
+    function openIssueClaimModal(deposit) {
+      pendingIssueTxHash = deposit.txHash;
+      pendingIssueLogIndex = deposit.logIndex ?? null;
+      el.issueTxHash.textContent = deposit.txHash;
+      el.issueAmount.textContent = '$' + Number(deposit.amountUsd || 0).toFixed(2);
+      el.issueChain.textContent = deposit.chain || '—';
+      el.issueChatId.value = '';
+      el.issueResultBox.style.display = 'none';
+      el.issueResultBox.textContent = '';
+      el.issueClaimConfirm.disabled = false;
+      el.issueClaimConfirm.textContent = 'Issue claim code';
+      el.issueClaimModal.classList.add('show');
+    }
+
+    el.issueClaimCancel.addEventListener('click', () => {
+      el.issueClaimModal.classList.remove('show');
+      pendingIssueTxHash = null;
+      pendingIssueLogIndex = null;
+    });
+
+    el.issueClaimConfirm.addEventListener('click', async () => {
+      if (!pendingIssueTxHash) return;
+      el.issueClaimConfirm.disabled = true;
+      el.issueClaimConfirm.textContent = 'Issuing…';
+      el.issueResultBox.style.display = 'none';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const senderChatId = parseInt(el.issueChatId.value, 10) || 0;
+        const res = await fetch(`${apiBase}/api/admin/deposits/issue-claim`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify({ txHash: pendingIssueTxHash, logIndex: pendingIssueLogIndex, ...(senderChatId ? { senderChatId } : {}) }),
+        });
+        const result = await res.json();
+        if (res.ok && result.issued) {
+          el.issueResultBox.innerHTML =
+            `<strong style="color:var(--good);">Claim code issued.</strong><br>` +
+            `Code: <code style="font-family:var(--mono);user-select:all;">${esc(result.code)}</code><br>` +
+            (senderChatId ? `<span style="color:var(--muted);">Telegram notification sent to chat ${senderChatId}.</span>` : `<span style="color:var(--muted);">No Telegram notification sent (no chat ID provided).</span>`) +
+            `<br><a href="${esc(result.claimLink)}" target="_blank" style="color:var(--brand);">Open claim link</a>`;
+          el.issueResultBox.style.display = 'block';
+          el.issueClaimConfirm.textContent = 'Done';
+          showToast(`Code ${result.code} issued.`, 5000);
+          loadDeposits();
+        } else {
+          showToast('Issue code failed: ' + (result.error || 'Unknown error'));
+          el.issueClaimConfirm.disabled = false;
+          el.issueClaimConfirm.textContent = 'Issue claim code';
+        }
+      } catch (err) {
+        showToast('Issue code request failed.');
+        el.issueClaimConfirm.disabled = false;
+        el.issueClaimConfirm.textContent = 'Issue claim code';
+      }
+    });
+
+    // Wire "Issue code" buttons on deposits
+    function wireDepositButtons() {
       el.depositsBody.querySelectorAll('[data-refund-deposit]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1843,42 +1946,44 @@
           openRefundModal(data);
         });
       });
-      // Wire claim-creation buttons on deposits
       el.depositsBody.querySelectorAll('[data-issue-claim]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          issueClaimForDeposit(JSON.parse(btn.getAttribute('data-issue-claim')), btn);
+          const data = JSON.parse(btn.getAttribute('data-issue-claim'));
+          openIssueClaimModal(data);
         });
       });
     }
 
-    async function issueClaimForDeposit(depositRef, btn) {
-      if (!confirm('Create an operator-issued claim for this exact deposit? Only do this after support has verified the sender, amount, transaction hash, and intended recipient.')) return;
-      btn.disabled = true;
-      btn.textContent = 'Creating…';
+    // ── Ingest tx-hash lookup ──
+    el.ingestTxBtn.addEventListener('click', async () => {
+      const txHash = (el.ingestTxInput.value || '').trim();
+      if (!txHash) { showToast('Enter a tx hash first.'); return; }
+      el.ingestTxBtn.disabled = true;
+      el.ingestTxBtn.textContent = 'Looking up…';
       try {
         const apiBase = state.apiBase || getApiBase();
-        const res = await fetch(`${apiBase}/api/admin/deposits/issue-claim`, {
+        const chainId = el.ingestChainSelect.value || undefined;
+        const res = await fetch(`${apiBase}/api/admin/deposits/ingest`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: state.authHeader },
-          body: JSON.stringify(depositRef),
+          body: JSON.stringify({ txHash, ...(chainId ? { chainId } : {}) }),
         });
         const result = await res.json();
-        if (res.ok && result.issued) {
-          showToast(`Operator-issued claim ${result.code} created. Copy it only after support verification.`, 6000);
-          prompt('Operator-issued claim code — copy after support verification:', result.code);
+        if (res.ok && result.ingested) {
+          showToast(`Found ${result.ingested} transfer(s) — reloading deposits.`, 4000);
+          el.ingestTxInput.value = '';
           loadDeposits();
         } else {
-          showToast('Create claim failed: ' + (result.error || 'Unknown error'));
-          btn.disabled = false;
-          btn.textContent = 'Create claim';
+          showToast('No matching transfer found: ' + (result.error || 'Unknown error'), 5000);
         }
       } catch (err) {
-        showToast('Create claim request failed.');
-        btn.disabled = false;
-        btn.textContent = 'Create claim';
+        showToast('Lookup failed.');
+      } finally {
+        el.ingestTxBtn.disabled = false;
+        el.ingestTxBtn.textContent = 'Look up tx';
       }
-    }
+    });
 
     el.refreshDeposits.addEventListener('click', loadDeposits);
     el.importDepositTxBtn.addEventListener('click', async () => {
