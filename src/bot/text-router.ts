@@ -634,6 +634,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
           const lookup = await lookupBankAccount(
             (parsedDetails as ParsedBankDetails).bank,
             (parsedDetails as ParsedBankDetails).accountNumber,
+            claim.currency,
           );
           resolvedName = lookup?.name;
         } catch {

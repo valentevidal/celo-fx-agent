@@ -11,6 +11,7 @@ import {
   refundClaimToPayer, refundDepositToSender, findUnmatchedDeposit,
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
+import { importDepositTx } from '../deposit-import';
 import { ingestTxHashDeposit } from '../scanner';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
 

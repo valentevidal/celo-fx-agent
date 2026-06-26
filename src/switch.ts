@@ -140,6 +140,11 @@ export function __resetSwitchCoverageCacheForTests(): void {
   coverageCache = undefined;
 }
 
+/** Test-only: seeds the coverage cache with known entries so tests don't hit the network. */
+export function __seedSwitchCoverageCacheForTests(entries: SwitchCoverageEntry[]): void {
+  coverageCache = { entries, fetchedAt: Date.now() };
+}
+
 /** Test-only: marks the existing cache entry as stale without discarding its data. */
 export function __expireSwitchCoverageCacheForTests(): void {
   if (coverageCache) coverageCache.fetchedAt = 0;
@@ -235,12 +240,6 @@ export async function ensureSwitchAssetSupported(asset = SWITCH_ASSET): Promise<
     throw new Error(`SWITCH_ASSET "${asset}" does not support offramp payouts`);
   }
   return selected.id;
-}
-
-export interface SwitchCoverageEntry {
-  currency: string;
-  channel: string[];
-  country?: string;
 }
 
 function normalizeBankName(name: string): string {
