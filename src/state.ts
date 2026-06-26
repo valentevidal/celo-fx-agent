@@ -802,6 +802,7 @@ export interface DepositRow {
   amountRaw: string;
   amountUsd: number;
   fromAddress: string;
+  vaultAddress?: string;
   txHash: string;
   logIndex: number | null;
   detectedAt: number;
@@ -821,6 +822,7 @@ export async function recordDeposits(rows: DepositRow[]): Promise<void> {
     amount_raw: r.amountRaw,
     amount_usd: r.amountUsd,
     from_address: r.fromAddress,
+    vault_address: r.vaultAddress ? r.vaultAddress.toLowerCase() : null,
     tx_hash: r.txHash,
     log_index: r.logIndex,
     detected_at: r.detectedAt,
@@ -867,5 +869,47 @@ export async function getUnmatchedDeposits(limit = 50): Promise<any[]> {
     .order('detected_at', { ascending: false })
     .limit(limit);
   if (error) { console.error('getUnmatchedDeposits error:', error.message); return []; }
+  return data || [];
+}
+
+// ---------------------------------------------------------------------------
+// Vault audit log
+// ---------------------------------------------------------------------------
+
+export async function logVaultAddress(opts: {
+  code: string;
+  vaultAddress: string;
+  chain: ChainId;
+  token: string;
+  senderChatId?: number;
+}): Promise<void> {
+  const { error } = await supabase()
+    .from('vault_audit')
+    .upsert({
+      code: opts.code,
+      vault_address: opts.vaultAddress.toLowerCase(),
+      chain: opts.chain,
+      token: opts.token,
+      sender_chat_id: opts.senderChatId ?? null,
+    }, { onConflict: 'code,chain' });
+  if (error) console.error('logVaultAddress error:', error.message);
+}
+
+export async function getVaultAuditByAddress(vaultAddress: string): Promise<any | undefined> {
+  const { data, error } = await supabase()
+    .from('vault_audit')
+    .select('*')
+    .eq('vault_address', vaultAddress.toLowerCase())
+    .maybeSingle();
+  if (error) { console.error('getVaultAuditByAddress error:', error.message); return undefined; }
+  return data ?? undefined;
+}
+
+export async function getAllVaultAudits(): Promise<any[]> {
+  const { data, error } = await supabase()
+    .from('vault_audit')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) { console.error('getAllVaultAudits error:', error.message); return []; }
   return data || [];
 }

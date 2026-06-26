@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { ALL_CHAINS, type ChainId } from '../chains';
+import { ALL_CHAINS, EVM_CHAINS, type ChainId } from '../chains';
 import { ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from '../config';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from '../admin';
 import { parseWalletTransferPlan } from '../payout';
 import {
   getAllClaims, updateClaimStatus, getClaim, getUnmatchedDeposits, updateComplianceStatus,
+  getVaultAuditByAddress, getAllVaultAudits,
   type ComplianceStatus,
 } from '../state';
 import {
@@ -13,9 +14,10 @@ import {
 } from '../recovery';
 import { importDepositTx, getVaultAddressFromTx, findPaymentRefForVault } from '../deposit-import';
 import { sweepDepositAddress, refundVaultToAddress } from '../deposit-sweep';
-import { getDepositFactoryAddress } from '../deposit-address';
+import { getDepositFactoryAddress, readDepositAddress } from '../deposit-address';
 import { ingestTxHashDeposit } from '../scanner';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
+import { isDeterministicPaymentAsset } from '../settlement-asset';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
 export interface AdminRouteDeps {
@@ -241,7 +243,14 @@ export async function handleAdminRoute(
   if (req.method === 'GET' && path === '/api/admin/deposits') {
     if (!requireAdmin(req, res)) return true;
     const deposits = await getUnmatchedDeposits(100);
-    sendJson(res, 200, { deposits });
+    // For any deposit that went to a vault address (not the escrow wallet),
+    // look up who created that vault so it's surfaced inline.
+    const enriched = await Promise.all(deposits.map(async (d: any) => {
+      if (!d.vault_address) return { ...d, vaultAudit: null };
+      const audit = await getVaultAuditByAddress(d.vault_address);
+      return { ...d, vaultAudit: audit ?? null };
+    }));
+    sendJson(res, 200, { deposits: enriched });
     return true;
   }
 
@@ -393,6 +402,76 @@ export async function handleAdminRoute(
     }
 
     sendJson(res, 200, { issued: true, ...result });
+    return true;
+  }
+
+  // ── /api/admin/vaults ──
+  if (req.method === 'GET' && path === '/api/admin/vaults') {
+    if (!requireAdmin(req, res)) return true;
+
+    // Chain config: factory + escrow per EVM chain
+    const chains = EVM_CHAINS.map((chain) => ({
+      chain: chain.id,
+      chainId: chain.chainId,
+      factoryAddress: getDepositFactoryAddress(chain.id) || null,
+      escrowWallet: chain.escrowWallet || null,
+      tokens: chain.tokens.map((t) => ({ symbol: t.symbol, address: t.address, decimals: t.decimals })),
+    }));
+
+    // Primary: vault_audit table — every address we ever showed to a user.
+    const auditRows = await getAllVaultAudits();
+
+    // Secondary: for PAY claims that haven't been viewed yet (no audit row),
+    // compute their vault address on demand so nothing is invisible.
+    const claims = await getAllClaims();
+    const auditCodes = new Set(auditRows.map((r: any) => r.code));
+    const unseenClaims = claims.filter(
+      (c) => c.code.startsWith('PAY-') && !auditCodes.has(c.code),
+    );
+
+    const computed = await Promise.all(unseenClaims.map(async (claim) => {
+      const factory = getDepositFactoryAddress(claim.sourceChain);
+      let vaultAddress: string | null = null;
+      if (factory && isDeterministicPaymentAsset(claim.sourceChain, claim.sourceToken)) {
+        try {
+          vaultAddress = await readDepositAddress({
+            chainId: claim.sourceChain,
+            factory,
+            paymentReference: claim.code,
+          });
+        } catch { /* leave null */ }
+      }
+      return {
+        code: claim.code,
+        status: claim.status,
+        chain: claim.sourceChain,
+        token: claim.sourceToken,
+        amountUsd: claim.amountUsd,
+        createdAt: claim.createdAt,
+        expiresAt: claim.expiresAt,
+        senderChatId: claim.senderChatId || null,
+        vaultAddress,
+        source: 'computed',
+      };
+    }));
+
+    const vaults = [
+      ...auditRows.map((r: any) => ({
+        code: r.code,
+        status: claims.find((c) => c.code === r.code)?.status ?? 'unknown',
+        chain: r.chain,
+        token: r.token,
+        amountUsd: claims.find((c) => c.code === r.code)?.amountUsd ?? null,
+        createdAt: new Date(r.created_at).getTime(),
+        expiresAt: claims.find((c) => c.code === r.code)?.expiresAt ?? null,
+        senderChatId: r.sender_chat_id,
+        vaultAddress: r.vault_address,
+        source: 'audit',
+      })),
+      ...computed,
+    ];
+
+    sendJson(res, 200, { chains, vaults, total: vaults.length });
     return true;
   }
 

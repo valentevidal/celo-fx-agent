@@ -242,6 +242,7 @@ export async function ensureSwitchAssetSupported(asset = SWITCH_ASSET): Promise<
   return selected.id;
 }
 
+
 function normalizeBankName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }

@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { estimateUsdToCurrency, staticFallbackRates } from '../fx';
 import { CURRENCIES } from '../corridors';
-import { getClaim, updateClaimStatus, updatePendingPaymentAsset } from '../state';
+import { getClaim, updateClaimStatus, updatePendingPaymentAsset, logVaultAddress } from '../state';
 import { sendJson } from '../http-helpers';
 import { getDepositFactoryAddress } from '../deposit-address';
 import { resolvePaymentAddressSelection } from '../payment-address';
@@ -112,6 +112,14 @@ export async function handlePublicRoute(
           return true;
         }
       }
+      // Persist vault address the moment it's shown to a user — audit trail.
+      logVaultAddress({
+        code: claim.code,
+        vaultAddress: selection.response.depositAddress,
+        chain: selection.response.chain as any,
+        token: selection.response.token,
+        senderChatId: claim.senderChatId || undefined,
+      }).catch(() => {}); // fire-and-forget; never block the payment response
       sendJson(res, 200, selection.response);
     } catch (error: any) {
       sendJson(res, 400, { error: error.message || 'Payment address unavailable' });

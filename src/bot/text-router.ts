@@ -807,6 +807,7 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
         return;
       }
 
+
       ctx.reply('Unsupported payout method. Please choose a payout option again.', await payoutMethodKeyboard(claim.currency));
       return;
     }
