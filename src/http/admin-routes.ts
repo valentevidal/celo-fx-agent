@@ -11,7 +11,9 @@ import {
   refundClaimToPayer, refundDepositToSender, findUnmatchedDeposit,
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
-import { importDepositTx } from '../deposit-import';
+import { importDepositTx, getVaultAddressFromTx, findPaymentRefForVault } from '../deposit-import';
+import { sweepDepositAddress, refundVaultToAddress } from '../deposit-sweep';
+import { getDepositFactoryAddress } from '../deposit-address';
 import { ingestTxHashDeposit } from '../scanner';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
 
@@ -391,6 +393,102 @@ export async function handleAdminRoute(
     }
 
     sendJson(res, 200, { issued: true, ...result });
+    return true;
+  }
+
+  // ── /api/admin/deposits/vault-action ──
+  // Sweep or refund funds from an unrecognized deterministic deposit vault.
+  // The vault's payment reference is auto-detected from PAY claims, or the
+  // admin can supply it explicitly.
+  if (req.method === 'POST' && path === '/api/admin/deposits/vault-action') {
+    if (!requireAdmin(req, res)) return true;
+    let body: { txHash?: string; logIndex?: number | null; action?: string; paymentReference?: string; recipientAddress?: string };
+    try {
+      body = JSON.parse((await readBody(req)).toString());
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return true;
+    }
+    if (!body.txHash) { sendJson(res, 400, { error: 'txHash is required' }); return true; }
+    if (body.action !== 'sweep' && body.action !== 'refund') {
+      sendJson(res, 400, { error: 'action must be "sweep" or "refund"' });
+      return true;
+    }
+    if (!Object.prototype.hasOwnProperty.call(body, 'logIndex')) {
+      sendJson(res, 400, { error: 'logIndex is required' });
+      return true;
+    }
+    const logIndex = body.logIndex ?? null;
+
+    const depositRow = await findUnmatchedDeposit(body.txHash, logIndex);
+    if (!depositRow) {
+      sendJson(res, 404, { error: 'Unmatched deposit not found for this tx + logIndex' });
+      return true;
+    }
+
+    const chainId = depositRow.chain as ChainId;
+    const factory = getDepositFactoryAddress(chainId);
+    if (!factory) {
+      sendJson(res, 422, { error: 'Deposit factory not configured for this chain', chain: chainId });
+      return true;
+    }
+
+    // Resolve vault address from the tx receipt.
+    const vaultAddress = await getVaultAddressFromTx({ chainId, txHash: body.txHash, logIndex });
+    if (!vaultAddress) {
+      sendJson(res, 422, { error: 'Could not decode vault address from tx receipt' });
+      return true;
+    }
+
+    // Resolve payment reference — admin-supplied or auto-detected.
+    let paymentReference = body.paymentReference?.trim() || undefined;
+    if (!paymentReference) {
+      paymentReference = await findPaymentRefForVault({
+        chainId,
+        tokenSymbol: depositRow.token,
+        vaultAddress,
+      });
+    }
+    if (!paymentReference) {
+      sendJson(res, 422, {
+        error: 'Could not find a PAY claim matching this vault. Supply paymentReference explicitly.',
+        vaultAddress,
+      });
+      return true;
+    }
+
+    try {
+      if (body.action === 'sweep') {
+        const result = await sweepDepositAddress({
+          chainId,
+          factoryAddress: factory,
+          paymentReference,
+          tokenSymbol: depositRow.token,
+        });
+        if (result.status !== 'swept') {
+          sendJson(res, 502, { error: result.reason || result.error || 'Sweep did not complete', detail: result });
+        } else {
+          sendJson(res, 200, { action: 'sweep', paymentReference, sweepTxHash: result.txHash });
+        }
+      } else {
+        const recipientAddress = (body.recipientAddress?.trim() || depositRow.from_address) as `0x${string}`;
+        const result = await refundVaultToAddress({
+          chainId,
+          factoryAddress: factory,
+          paymentReference,
+          tokenSymbol: depositRow.token,
+          recipientAddress,
+        });
+        if (result.status !== 'refunded') {
+          sendJson(res, 502, { error: result.reason || result.error || 'Refund did not complete', detail: result });
+        } else {
+          sendJson(res, 200, { action: 'refund', paymentReference, refundTxHash: result.txHash, recipient: recipientAddress });
+        }
+      }
+    } catch (e: any) {
+      console.error('vault-action failed:', e.shortMessage || e.message);
+      sendJson(res, 502, { error: 'Vault action failed', detail: e.shortMessage || e.message });
+    }
     return true;
   }
 

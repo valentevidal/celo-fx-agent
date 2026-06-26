@@ -1315,6 +1315,29 @@
     </div>
   </div>
 
+  <!-- ── Vault action modal (sweep vault to escrow / refund sender) ── -->
+  <div class="modal-overlay" id="vaultActionModal">
+    <div class="modal">
+      <h3 id="vaultActionTitle">Vault action</h3>
+      <p id="vaultActionDesc"></p>
+      <div class="modal-detail"><span>Tx hash</span><strong id="vaultActionTxHash" style="font-size:11px;word-break:break-all;">—</strong></div>
+      <div class="modal-detail"><span>Amount</span><strong id="vaultActionAmount">—</strong></div>
+      <div class="modal-detail"><span>Chain / Token</span><strong id="vaultActionChain">—</strong></div>
+      <div class="modal-detail" id="vaultRecipientRow" style="display:none;">
+        <span>Refund to</span><strong id="vaultActionRecipient" style="font-size:11px;word-break:break-all;">—</strong>
+      </div>
+      <label style="display:block;margin-top:14px;">
+        <span style="font-size:12px;color:var(--muted);">Payment reference — leave blank to auto-detect</span>
+        <input id="vaultPaymentRef" type="text" placeholder="PAY-XXXXXXXX" class="field-input" style="width:100%;margin-top:4px;" />
+      </label>
+      <div id="vaultActionResult" style="display:none;margin-top:10px;font-size:13px;"></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="vaultActionCancel">Cancel</button>
+        <button class="btn-primary" id="vaultActionConfirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -1386,6 +1409,18 @@
       refundRecipient:  document.getElementById('refundRecipient'),
       refundCancel:     document.getElementById('refundCancel'),
       refundConfirm:    document.getElementById('refundConfirm'),
+      vaultActionModal:    document.getElementById('vaultActionModal'),
+      vaultActionTitle:    document.getElementById('vaultActionTitle'),
+      vaultActionDesc:     document.getElementById('vaultActionDesc'),
+      vaultActionTxHash:   document.getElementById('vaultActionTxHash'),
+      vaultActionAmount:   document.getElementById('vaultActionAmount'),
+      vaultActionChain:    document.getElementById('vaultActionChain'),
+      vaultRecipientRow:   document.getElementById('vaultRecipientRow'),
+      vaultActionRecipient:document.getElementById('vaultActionRecipient'),
+      vaultPaymentRef:     document.getElementById('vaultPaymentRef'),
+      vaultActionResult:   document.getElementById('vaultActionResult'),
+      vaultActionCancel:   document.getElementById('vaultActionCancel'),
+      vaultActionConfirm:  document.getElementById('vaultActionConfirm'),
       navItems:         Array.from(document.querySelectorAll('.nav-item[data-section]')),
       pageTitle:        document.querySelector('.page-title'),
     };
@@ -1868,6 +1903,8 @@
                 <td style="white-space:nowrap;">
                   <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
                   <button class="row-action" data-issue-claim='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, amountUsd: d.amount_usd }))}'>Issue code</button>
+                  <button class="row-action" data-vault-sweep='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountUsd: d.amount_usd }))}'>Sweep vault</button>
+                  <button class="row-action danger" data-vault-refund='${esc(JSON.stringify({ txHash: d.tx_hash, logIndex: d.log_index, chain: d.chain, token: d.token, amountUsd: d.amount_usd, from: d.from_address }))}'>Refund sender</button>
                 </td>
               </tr>
             `).join('')}
@@ -1937,7 +1974,7 @@
       }
     });
 
-    // Wire "Issue code" buttons on deposits
+    // Wire "Issue code" and vault action buttons on deposits
     function wireDepositButtons() {
       el.depositsBody.querySelectorAll('[data-refund-deposit]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
@@ -1953,7 +1990,95 @@
           openIssueClaimModal(data);
         });
       });
+      el.depositsBody.querySelectorAll('[data-vault-sweep]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const data = JSON.parse(btn.getAttribute('data-vault-sweep'));
+          openVaultActionModal({ ...data, action: 'sweep' });
+        });
+      });
+      el.depositsBody.querySelectorAll('[data-vault-refund]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const data = JSON.parse(btn.getAttribute('data-vault-refund'));
+          openVaultActionModal({ ...data, action: 'refund' });
+        });
+      });
     }
+
+    // ── Vault action modal (sweep / refund sender) ──
+    let pendingVaultAction = null;
+
+    function openVaultActionModal(data) {
+      pendingVaultAction = data;
+      const isSweep = data.action === 'sweep';
+      el.vaultActionTitle.textContent = isSweep ? 'Sweep vault to escrow' : 'Refund sender from vault';
+      el.vaultActionDesc.textContent = isSweep
+        ? 'Calls factory.sweep() to move the vault balance to the escrow wallet.'
+        : 'Calls factory.refund() to return the vault balance directly to the sender\'s address.';
+      el.vaultActionTxHash.textContent = data.txHash || '—';
+      el.vaultActionAmount.textContent = data.amountUsd ? '$' + Number(data.amountUsd).toFixed(2) : '—';
+      el.vaultActionChain.textContent = (data.chain || '—') + (data.token ? ' / ' + data.token : '');
+      el.vaultRecipientRow.style.display = isSweep ? 'none' : '';
+      el.vaultActionRecipient.textContent = data.from || '—';
+      el.vaultPaymentRef.value = '';
+      el.vaultActionResult.style.display = 'none';
+      el.vaultActionResult.textContent = '';
+      el.vaultActionConfirm.disabled = false;
+      el.vaultActionConfirm.textContent = isSweep ? 'Sweep vault' : 'Refund sender';
+      el.vaultActionModal.classList.add('show');
+    }
+
+    el.vaultActionCancel.addEventListener('click', () => {
+      el.vaultActionModal.classList.remove('show');
+      pendingVaultAction = null;
+    });
+
+    el.vaultActionConfirm.addEventListener('click', async () => {
+      if (!pendingVaultAction) return;
+      el.vaultActionConfirm.disabled = true;
+      el.vaultActionConfirm.textContent = 'Working…';
+      el.vaultActionResult.style.display = 'none';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const body = {
+          txHash: pendingVaultAction.txHash,
+          logIndex: pendingVaultAction.logIndex ?? null,
+          action: pendingVaultAction.action,
+        };
+        const ref = el.vaultPaymentRef.value.trim();
+        if (ref) body.paymentReference = ref;
+        if (pendingVaultAction.action === 'refund' && pendingVaultAction.from) {
+          body.recipientAddress = pendingVaultAction.from;
+        }
+        const res = await fetch(`${apiBase}/api/admin/deposits/vault-action`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: state.authHeader },
+          body: JSON.stringify(body),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          const txLabel = result.sweepTxHash || result.refundTxHash || '';
+          el.vaultActionResult.innerHTML =
+            `<strong style="color:var(--good);">${pendingVaultAction.action === 'sweep' ? 'Vault swept.' : 'Sender refunded.'}</strong>` +
+            (result.paymentReference ? `<br>Reference: <code>${esc(result.paymentReference)}</code>` : '') +
+            (txLabel ? `<br>On-chain tx: <code style="word-break:break-all;">${esc(txLabel)}</code>` : '');
+          el.vaultActionResult.style.display = 'block';
+          el.vaultActionConfirm.textContent = 'Done';
+          showToast(pendingVaultAction.action === 'sweep' ? 'Vault swept to escrow.' : 'Refund sent to sender.', 5000);
+          loadDeposits();
+        } else {
+          el.vaultActionResult.innerHTML = `<span style="color:var(--danger);">${esc(result.error || 'Action failed')}</span>`;
+          el.vaultActionResult.style.display = 'block';
+          el.vaultActionConfirm.disabled = false;
+          el.vaultActionConfirm.textContent = pendingVaultAction.action === 'sweep' ? 'Sweep vault' : 'Refund sender';
+        }
+      } catch (err) {
+        showToast('Vault action request failed.');
+        el.vaultActionConfirm.disabled = false;
+        el.vaultActionConfirm.textContent = pendingVaultAction.action === 'sweep' ? 'Sweep vault' : 'Refund sender';
+      }
+    });
 
     // ── Ingest tx-hash lookup ──
     el.ingestTxBtn.addEventListener('click', async () => {

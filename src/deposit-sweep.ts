@@ -10,7 +10,7 @@ import { arbitrum, base, celo } from 'viem/chains';
 import { type ChainId, getEvmChain, requireEvmEscrowWallet } from './chains';
 import { DEPOSIT_FACTORY_ABI, depositSalt } from './deposit-address';
 
-type SweepStatus = 'swept' | 'skipped' | 'failed';
+type SweepStatus = 'swept' | 'skipped' | 'failed' | 'refunded';
 
 export interface DepositSweepResult {
   status: SweepStatus;
@@ -58,6 +58,64 @@ function viemChain(chainId: ChainId) {
   if (chainId === 'arbitrum') return arbitrum;
   if (chainId === 'celo') return celo;
   throw new Error(`Unsupported sweep chain: ${chainId}`);
+}
+
+export function buildDepositRefundRequest(opts: {
+  chainId: ChainId;
+  factoryAddress: Address;
+  paymentReference: string;
+  tokenSymbol: string;
+  recipientAddress: Address;
+}) {
+  const chain = getEvmChain(opts.chainId);
+  if (!chain) throw new Error(`Unsupported refund chain: ${opts.chainId}`);
+  const token = chain.tokens.find((t) => t.symbol === opts.tokenSymbol);
+  if (!token) throw new Error(`${opts.tokenSymbol} is not configured on ${opts.chainId}`);
+
+  return {
+    address: getAddress(opts.factoryAddress),
+    abi: DEPOSIT_FACTORY_ABI,
+    functionName: 'refund' as const,
+    args: [depositSalt(opts.paymentReference), getAddress(token.address), getAddress(opts.recipientAddress)] as const,
+  };
+}
+
+/** Calls factory.refund to send vault funds directly to `recipientAddress`. */
+export async function refundVaultToAddress(opts: {
+  chainId: ChainId;
+  factoryAddress: Address;
+  paymentReference: string;
+  tokenSymbol: string;
+  recipientAddress: Address;
+  privateKey?: string;
+}): Promise<DepositSweepResult> {
+  const request = buildDepositRefundRequest(opts);
+  const chain = getEvmChain(opts.chainId);
+  if (!chain) return { status: 'skipped', reason: 'unsupported_chain' };
+
+  const privateKey = configuredPrivateKey(opts.privateKey);
+  if (!privateKey) return { status: 'skipped', reason: 'missing_operator_key' };
+
+  const account = privateKeyToAccount(privateKey);
+  if (account.address.toLowerCase() !== requireEvmEscrowWallet(opts.chainId).toLowerCase()) {
+    return { status: 'skipped', reason: 'operator_key_mismatch' };
+  }
+
+  const chainConfig = viemChain(opts.chainId);
+  const walletClient = createWalletClient({ account, chain: chainConfig, transport: http(chain.rpc) });
+  const publicClient = createPublicClient({ chain: chainConfig, transport: http(chain.rpc) });
+
+  try {
+    const txHash = await walletClient.writeContract(request);
+    await publicClient.waitForTransactionReceipt({ hash: txHash });
+    return { status: 'refunded', txHash };
+  } catch (error) {
+    return {
+      status: 'failed',
+      reason: 'refund_transaction_failed',
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 export async function sweepDepositAddress(opts: {
