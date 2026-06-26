@@ -141,11 +141,11 @@ function resolveReceiver(claim: Claim): { key: string; label: string; method: Pa
     };
   }
 
-  if (method === 'airtime') {
+  if (method === 'mobile_money') {
     const phone = String(details.phoneNumber || details.raw || '').replace(/\s/g, '');
     return {
-      key: `receiver:airtime:${phone || claim.code}`,
-      label: phone ? `Airtime ${phone}` : 'Airtime recipient',
+      key: `receiver:mobile_money:${phone || claim.code}`,
+      label: phone ? `Mobile money ${phone}` : 'Mobile money recipient',
       method,
     };
   }
