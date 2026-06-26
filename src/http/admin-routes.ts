@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { ALL_CHAINS } from '../chains';
+import { ALL_CHAINS, EVM_CHAINS } from '../chains';
 import { ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from '../config';
 import { buildAdminDashboard, isValidClaimStatus, type AdminEscrowBalance } from '../admin';
 import { parseWalletTransferPlan } from '../payout';
@@ -12,6 +12,8 @@ import {
   issueClaimFromDeposit, RefundValidationError,
 } from '../recovery';
 import { readBody, sendJson, requireAdmin, isAuthorizedAdminRequest } from '../http-helpers';
+import { getDepositFactoryAddress, readDepositAddress } from '../deposit-address';
+import { isDeterministicPaymentAsset } from '../settlement-asset';
 
 /** Functions the admin routes need but can't import (they live in index.ts). */
 export interface AdminRouteDeps {
@@ -299,6 +301,54 @@ export async function handleAdminRoute(
     });
 
     sendJson(res, 200, { issued: true, ...result });
+    return true;
+  }
+
+  // ── /api/admin/vaults ──
+  if (req.method === 'GET' && path === '/api/admin/vaults') {
+    if (!requireAdmin(req, res)) return true;
+
+    // Chain config: factory + escrow per EVM chain
+    const chains = EVM_CHAINS.map((chain) => ({
+      chain: chain.id,
+      chainId: chain.chainId,
+      factoryAddress: getDepositFactoryAddress(chain.id) || null,
+      escrowWallet: chain.escrowWallet || null,
+      tokens: chain.tokens.map((t) => ({ symbol: t.symbol, address: t.address, decimals: t.decimals })),
+    }));
+
+    // All PAY claims with their computed CREATE2 vault addresses
+    const claims = await getAllClaims();
+    const payClaims = claims.filter((c) => c.code.startsWith('PAY-'));
+
+    const vaults = await Promise.all(payClaims.map(async (claim) => {
+      const factory = getDepositFactoryAddress(claim.sourceChain);
+      let vaultAddress: string | null = null;
+      if (factory && isDeterministicPaymentAsset(claim.sourceChain, claim.sourceToken)) {
+        try {
+          vaultAddress = await readDepositAddress({
+            chainId: claim.sourceChain,
+            factory,
+            paymentReference: claim.code,
+          });
+        } catch {
+          // leave null if RPC call fails
+        }
+      }
+      return {
+        code: claim.code,
+        status: claim.status,
+        chain: claim.sourceChain,
+        token: claim.sourceToken,
+        amountUsd: claim.amountUsd,
+        createdAt: claim.createdAt,
+        expiresAt: claim.expiresAt,
+        senderChatId: claim.senderChatId || null,
+        vaultAddress,
+      };
+    }));
+
+    sendJson(res, 200, { chains, vaults, total: vaults.length });
     return true;
   }
 

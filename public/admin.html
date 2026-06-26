@@ -977,6 +977,12 @@
         </svg>
         Orphaned deposits
       </div>
+      <div class="nav-item" data-section="vaults">
+        <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+        </svg>
+        Vault config
+      </div>
       <div class="divider" style="margin: 6px 0;"></div>
       <div class="nav-section-label">Tools</div>
       <div class="nav-item" id="sideRecoverBtn">
@@ -1242,6 +1248,34 @@
                 <tr class="empty-row"><td colspan="7">Loading claims…</td></tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Vault config view ── -->
+      <div class="view admin-data hidden" id="view-vaults">
+        <div class="card" id="vaultChainsCard">
+          <div class="card-head">
+            <div class="card-head-left">
+              <span class="card-title">Factory &amp; escrow addresses</span>
+            </div>
+          </div>
+          <div id="vaultChainsBody" style="padding:0 20px 16px;font-size:13px;">Loading…</div>
+        </div>
+        <div class="card" style="margin-top:16px;">
+          <div class="card-head">
+            <div class="card-head-left">
+              <span class="card-title">CREATE2 vault addresses</span>
+              <span class="card-count" id="vaultCount">0</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="text" id="vaultFilter" placeholder="Filter by code, chain, status, chat ID, address…"
+                style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 10px;color:var(--text);font-size:13px;width:280px;">
+              <button class="btn-ghost" id="refreshVaults">Refresh</button>
+            </div>
+          </div>
+          <div class="claims-table-wrap" id="vaultsBody">
+            <div class="deposits-empty">Loading vaults…</div>
           </div>
         </div>
       </div>
@@ -1729,6 +1763,7 @@
           view.classList.add('is-active');
           if (section === 'claims') { el.pageTitle.textContent = 'Claims'; loadClaims(); }
           if (section === 'deposits') { el.pageTitle.textContent = 'Orphaned deposits'; loadDeposits(); }
+          if (section === 'vaults') { el.pageTitle.textContent = 'Vault config'; loadVaults(); }
         }
       }
     }
@@ -1782,6 +1817,90 @@
     }
 
     el.refreshClaims.addEventListener('click', loadClaims);
+
+    // ── Vault config loader ──
+    let allVaults = [];
+    async function loadVaults() {
+      if (!state.authHeader) return;
+      document.getElementById('vaultsBody').innerHTML = '<div class="deposits-empty">Loading…</div>';
+      document.getElementById('vaultChainsBody').textContent = 'Loading…';
+      try {
+        const apiBase = state.apiBase || getApiBase();
+        const res = await fetch(`${apiBase}/api/admin/vaults`, {
+          headers: { accept: 'application/json', authorization: state.authHeader },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        renderVaultChains(payload.chains || []);
+        allVaults = payload.vaults || [];
+        renderVaults(allVaults);
+      } catch (err) {
+        document.getElementById('vaultsBody').innerHTML = '<div class="deposits-empty">Could not load vault config.</div>';
+      }
+    }
+
+    function renderVaultChains(chains) {
+      const el = document.getElementById('vaultChainsBody');
+      if (!chains.length) { el.textContent = 'No chains configured.'; return; }
+      el.innerHTML = chains.map((c) => `
+        <div style="margin-bottom:12px;padding:10px;background:var(--surface2);border-radius:6px;">
+          <div style="font-weight:700;margin-bottom:6px;">${esc(c.chain.toUpperCase())} (chainId: ${c.chainId})</div>
+          <div style="display:grid;grid-template-columns:120px 1fr;gap:3px 8px;font-size:12px;">
+            <span style="color:var(--muted);">Factory</span><span class="claims-wallet" style="font-size:12px;">${c.factoryAddress || '—'}</span>
+            <span style="color:var(--muted);">Escrow</span><span class="claims-wallet" style="font-size:12px;">${c.escrowWallet || '—'}</span>
+            <span style="color:var(--muted);">Tokens</span><span>${c.tokens.map((t) => `${esc(t.symbol)} (${esc(t.address.slice(0,10))}…)`).join(', ')}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderVaults(vaults) {
+      const countEl = document.getElementById('vaultCount');
+      const bodyEl = document.getElementById('vaultsBody');
+      countEl.textContent = String(vaults.length);
+      if (!vaults.length) {
+        bodyEl.innerHTML = '<div class="deposits-empty">No PAY vaults found.</div>';
+        return;
+      }
+      bodyEl.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th><th>Status</th><th>Chain</th><th>Token</th>
+              <th>Amount</th><th>Telegram ID</th><th>Vault address</th><th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${vaults.map((v) => `
+              <tr>
+                <td style="font-family:monospace;font-size:12px;">${esc(v.code)}</td>
+                <td><span class="status-badge status-${esc(v.status)}">${esc(v.status)}</span></td>
+                <td>${esc(v.chain)}</td>
+                <td>${esc(v.token)}</td>
+                <td style="font-weight:700;">$${Number(v.amountUsd).toFixed(2)}</td>
+                <td style="font-family:monospace;font-size:12px;">${v.senderChatId || '—'}</td>
+                <td style="font-family:monospace;font-size:11px;">${v.vaultAddress ? `<span title="${esc(v.vaultAddress)}">${esc(v.vaultAddress.slice(0,18))}…</span>` : '—'}</td>
+                <td>${esc(relativeTime(v.createdAt))}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    document.getElementById('refreshVaults').addEventListener('click', loadVaults);
+    document.getElementById('vaultFilter').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) { renderVaults(allVaults); return; }
+      renderVaults(allVaults.filter((v) =>
+        v.code.toLowerCase().includes(q) ||
+        v.status.toLowerCase().includes(q) ||
+        v.chain.toLowerCase().includes(q) ||
+        v.token.toLowerCase().includes(q) ||
+        String(v.senderChatId || '').includes(q) ||
+        (v.vaultAddress || '').toLowerCase().includes(q)
+      ));
+    });
 
     // ── Deposits (orphaned funds) loader ──
     async function loadDeposits() {
