@@ -7,7 +7,7 @@ import {
   cleanName, extractIntent, mergeIntentDraft, composeMissingDetailsPrompt,
   senderNameReply, transferDetailsReply,
 } from '../llm';
-import { lookupBankAccount, type ParsedBankDetails } from '../switch';
+import { lookupBankAccount, supportsPayoutChannel, type ParsedBankDetails } from '../switch';
 import {
   parseWalletTransferPlan, executeWalletPayout, executeWalletPayoutPlan,
 } from '../payout';
@@ -619,9 +619,9 @@ export function registerTextRouter(bot: Telegraf, deps: TextRouterDeps): void {
       if (!isValid) return;
 
       if (method === 'bank') {
-        if (!process.env.SWITCH_SERVICE_KEY || claim.currency !== SWITCH_PAYOUT_CURRENCY) {
+        if (!process.env.SWITCH_SERVICE_KEY || !(await supportsPayoutChannel(claim.currency, 'BANK'))) {
           ctx.reply(
-            `Bank payout is currently available only for ${SWITCH_PAYOUT_CURRENCY}.\n\nPlease choose another payout method.`,
+            `Bank payout is not currently available for ${claim.currency}.\n\nPlease choose another payout method.`,
             await payoutMethodKeyboard(claim.currency)
           );
           return;
