@@ -1928,23 +1928,33 @@
       el.depositsBody.innerHTML = `
         <table>
           <thead>
-            <tr><th>Amount</th><th>Chain</th><th>Token</th><th>From</th><th>Detected</th><th>Tx</th><th></th></tr>
+            <tr><th>Amount</th><th>Chain</th><th>Token</th><th>From</th><th>Vault</th><th>Created by</th><th>Detected</th><th>Tx</th><th></th></tr>
           </thead>
           <tbody>
-            ${deposits.map((d) => `
+            ${deposits.map((d) => {
+              const audit = d.vaultAudit;
+              const vaultCell = d.vault_address
+                ? `<span class="claims-wallet" title="${esc(d.vault_address)}">${esc(d.vault_address.slice(0, 10))}…</span>`
+                : `<span style="color:var(--muted)">escrow</span>`;
+              const creatorCell = audit
+                ? `<span title="Code: ${esc(audit.code)}">TG&nbsp;${esc(String(audit.sender_chat_id))}</span>`
+                : `<span style="color:var(--muted)">—</span>`;
+              return `
               <tr>
-                <td style="font-weight:700;">${Number(d.amount_usd).toFixed(2)}</td>
+                <td style="font-weight:700;">$${Number(d.amount_usd).toFixed(2)}</td>
                 <td>${esc(d.chain)}</td>
                 <td>${esc(d.token)}</td>
                 <td><span class="claims-wallet">${esc(d.from_address.slice(0, 14))}…</span></td>
+                <td>${vaultCell}</td>
+                <td style="font-size:12px;">${creatorCell}</td>
                 <td>${esc(relativeTime(d.detected_at))}</td>
                 <td><span class="claims-wallet">${esc(d.tx_hash.slice(0, 16))}…</span></td>
                 <td>
                   <button class="row-action danger" data-refund-deposit='${esc(JSON.stringify({ txHash: d.tx_hash, chain: d.chain, token: d.token, amountRaw: d.amount_raw, from: d.from_address, amountUsd: d.amount_usd }))}'>Refund</button>
                   <button class="row-action" data-issue-claim="${esc(d.tx_hash)}">Issue code</button>
                 </td>
-              </tr>
-            `).join('')}
+              </tr>`;
+            }).join('')}
           </tbody>
         </table>
       `;
