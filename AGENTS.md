@@ -1,5 +1,11 @@
 
-# AGENTS.md
+# Engineering Guide — `AGENTS.md` ≡ `CLAUDE.md`
+
+> **Single source of truth, kept in two places.** `AGENTS.md` and `CLAUDE.md` are
+> **byte-for-byte identical** on purpose: most agents/tools read `AGENTS.md`, while
+> Claude Code auto-loads `CLAUDE.md`. A CI test (`test/docs-sync.test.ts`) fails the
+> build if they ever diverge. **Never put guidance in one file but not the other** —
+> edit both, or edit one and copy it over the other (`cp AGENTS.md CLAUDE.md`).
 
 This file defines the engineering practices, design principles, and operational rules for this repository. **All AI agents and human contributors must read and adhere to these guidelines.**
 
@@ -129,4 +135,36 @@ Multiple investigation loops before the root cause was identified:
 9. **Vault Address Audit Log**: Every time a vault address is computed and returned to a user (via `/api/payment-address` or any equivalent), record `(code, vaultAddress, chain, token, senderChatId, timestamp)` to a durable audit table. This is the canonical answer to "who created this address and when." Without it we are an onchain escrow bank with no ledger of our own vaults.
 
 ---
-*Last updated: 2026-06-26*
+
+## 🚦 Feature Readiness Gate
+
+Every new feature, endpoint, rail, provider, or non-trivial change must pass this gate
+**before code is written**, and the answers must appear in the PR description. The
+canonical, always-loaded copy of this gate lives in [`CLAUDE.md`](./CLAUDE.md) — keep
+the two in sync. Pure docs/copy/comment changes are exempt.
+
+1. **Efficiency first**: Reuse before adding. No duplicate logic, no new dependency or
+   datastore when an existing one (Supabase) works. Minimize RPC/partner/DB round trips
+   (see the orphaned-deposit post-mortem: never burn more than one RPC call assuming an
+   address is ours).
+2. **Security by blast radius**: If the change touches a `.github/CODEOWNERS` path it is
+   finance-critical — fail closed, get `@temisangerrard` review, and apply every
+   Customer Funds Safety Rule. Treat all query params, partner responses, webhooks, and
+   uploads as hostile; validate and normalize at the boundary. No untrusted value
+   rendered as HTML or trusted as an API origin. Verify secrets are actually read in
+   source. Money paths must be idempotent and audit-logged.
+3. **Industry standard**: State the established pattern for the problem (auth, CORS,
+   CSP, webhook signature verification, OCR, key handling, contract recovery) and which
+   one you followed. Load and apply the matching skill in `.agents/skills/` (e.g.
+   `security-best-practices` for any HTTP/admin/web surface). Justify any deviation.
+4. **Tests (TDD)**: Tests written before or alongside the change. New rails/providers
+   require end-to-end coverage including the real partner response shape (remember the
+   Switch `["NGN"]` incident). `npm run typecheck` and `npm test` pass before the PR.
+
+**Definition of Done**: gate answered in the PR body · one feature per PR, split by
+review surface and blast radius (do not repeat the #69 mega-bundle) · CI `verify` green ·
+CODEOWNER review where required · never push directly to `main`. If a gate item cannot be
+met on a money path, stop and flag a human (Customer Funds Safety Rule 6).
+
+---
+*Last updated: 2026-06-27*
