@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settley Send — Complete your payment</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root {
       --color-ink: #111111;
@@ -533,7 +530,7 @@
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code') || '';
     const amount = Number(params.get('amount') || '50');
-    const botUsername = params.get('bot') || 'settleysendbot';
+    const botUsername = sanitizeBotUsername(params.get('bot'));
     const networkHint = document.getElementById('networkHint');
     const timerEl = document.getElementById('timer');
     const depositStatus = document.getElementById('depositStatus');
@@ -551,17 +548,60 @@
     helpLink.href = telegramStartLink;
     amountDisplay.textContent = '$' + amount;
 
+    function sanitizeBotUsername(value) {
+      const candidate = String(value || '').trim();
+      return /^[A-Za-z0-9_]{5,32}$/.test(candidate) ? candidate : 'settleysendbot';
+    }
+
+    function setStatusLink(element, beforeText, linkText, afterText = '') {
+      element.textContent = beforeText;
+      const link = document.createElement('a');
+      link.href = telegramStartLink;
+      link.textContent = linkText;
+      element.appendChild(link);
+      if (afterText) element.appendChild(document.createTextNode(afterText));
+    }
+
     function normalizeBase(url) {
       return url.endsWith('/') ? url.slice(0, -1) : url;
     }
 
+    const TRUSTED_PAYMENT_API_ORIGINS = new Set([
+      'https://celo-fx-agent.fly.dev',
+      'https://settleysend.com',
+      'https://www.settleysend.com',
+      'http://localhost:3000',
+      'http://localhost:8080',
+      'http://127.0.0.1:3000',
+      'http://127.0.0.1:8080',
+    ]);
+
+    function normalizeTrustedApiBase(value) {
+      const raw = String(value || '').trim();
+      if (!raw) return '';
+      try {
+        const parsed = new URL(raw, window.location.origin);
+        if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
+          return '';
+        }
+        const origin = parsed.origin.replace(/\/+$/, '');
+        if (origin === window.location.origin.replace(/\/+$/, '') || TRUSTED_PAYMENT_API_ORIGINS.has(origin)) {
+          return origin;
+        }
+      } catch {
+        return '';
+      }
+      return '';
+    }
+
     function resolveApiBase() {
       const fromQuery = params.get('api');
-      if (fromQuery) return normalizeBase(fromQuery);
+      const trustedFromQuery = normalizeTrustedApiBase(fromQuery);
+      if (trustedFromQuery) return trustedFromQuery;
       const host = window.location.hostname;
       if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
       if (host.endsWith('pages.dev') || host.includes('settleysend.com')) return 'https://celo-fx-agent.fly.dev';
-      return window.location.origin;
+      return normalizeTrustedApiBase(window.location.origin) || 'https://celo-fx-agent.fly.dev';
     }
 
     const apiBase = resolveApiBase();
@@ -728,7 +768,7 @@
       timerEl.textContent = 'Expired';
       document.querySelector('.timer-dot').style.background = '#d11';
       depositStatus.className = 'status';
-      depositStatus.innerHTML = `Payment link expired. <a href="${telegramStartLink}">Request a new transfer link</a>.`;
+      setStatusLink(depositStatus, 'Payment link expired. ', 'Request a new transfer link', '.');
       connectStatus.textContent = 'This payment link has expired.';
       connectBtn.disabled = true;
       copyBtn.disabled = true;
@@ -746,7 +786,11 @@
       addressText.textContent = 'Loading payment address...';
       copyBtn.disabled = true;
       try {
-        const res = await fetch(`${apiBase}/api/payment-address?code=${encodeURIComponent(code)}&chain=${encodeURIComponent(selectedChain)}&token=${encodeURIComponent(selectedSymbol)}`);
+        const res = await fetch(`${apiBase}/api/payment-address`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code, chain: selectedChain, token: selectedSymbol }),
+        });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Payment address unavailable');
         depositAddress = data.depositAddress;
@@ -927,7 +971,7 @@
         if (!hasReportedApiError) {
           hasReportedApiError = true;
           depositStatus.className = 'status';
-          depositStatus.innerHTML = `Waiting for payment… <a href="${telegramStartLink}">Return to Telegram</a> if this takes too long.`;
+          setStatusLink(depositStatus, 'Waiting for payment… ', 'Return to Telegram', ' if this takes too long.');
         }
       }
     }

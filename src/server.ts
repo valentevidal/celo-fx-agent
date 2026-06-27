@@ -2,7 +2,7 @@ import { createServer } from 'http';
 import type { Telegraf } from 'telegraf';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
-  PORT, DOMAIN, WEBHOOK_URL, HOOK_PATH, apiCorsHeaders,
+  PORT, DOMAIN, WEBHOOK_URL, HOOK_PATH, adminApiCorsHeaders, apiCorsHeaders,
 } from './config';
 import { handlePublicRoute } from './http/public-routes';
 import { handleMoonpayRoute } from './http/moonpay-routes';
@@ -34,7 +34,7 @@ export function startServer(bot: Telegraf, deps: ServerDeps): void {
 
     // CORS preflight
     if (req.method === 'OPTIONS' && path.startsWith('/api/')) {
-      res.writeHead(204, apiCorsHeaders);
+      res.writeHead(204, path.startsWith('/api/admin/') ? adminApiCorsHeaders : apiCorsHeaders);
       res.end();
       return;
     }

@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Settley — Admin Console</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root {
       --brand:       #0f6b4b;
@@ -1381,7 +1378,7 @@
     const state = {
       users: [], escrowWallets: [], reconciliation: null, stats: null,
       generatedAt: 0, selectedId: '',
-      authHeader: sessionStorage.getItem('settley_admin_basic_auth') || '',
+      authHeader: '',
       apiBase: '',
       filters: { role: '', status: '', search: '' },
       maxVolume: 1,
@@ -1467,14 +1464,37 @@
       toastTimer = setTimeout(() => el.toast.classList.remove('show'), duration);
     }
 
+    const TRUSTED_ADMIN_API_ORIGINS = new Set([
+      'https://celo-fx-agent.fly.dev',
+      'https://admin.settleysend.com',
+      'https://settleysend.com',
+      'http://localhost:3000',
+      'http://localhost:8080',
+      'http://127.0.0.1:3000',
+      'http://127.0.0.1:8080',
+    ]);
+
+    function normalizeTrustedApiBase(value) {
+      const raw = String(value || '').trim();
+      if (!raw) return '';
+      try {
+        const parsed = new URL(raw, window.location.origin);
+        if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
+          return '';
+        }
+        const origin = parsed.origin.replace(/\/+$/, '');
+        if (origin === window.location.origin.replace(/\/+$/, '') || TRUSTED_ADMIN_API_ORIGINS.has(origin)) {
+          return origin;
+        }
+      } catch {
+        return '';
+      }
+      return '';
+    }
+
     function getApiBase() {
-      const params = new URLSearchParams(window.location.search);
-      const fromQuery = (params.get('api') || '').trim();
-      if (fromQuery) return fromQuery.replace(/\/+$/, '');
-      const stored = (localStorage.getItem('settley_admin_api_base') || '').trim();
-      if (stored) return stored.replace(/\/+$/, '');
       if (window.location.hostname === 'admin.settleysend.com') return 'https://celo-fx-agent.fly.dev';
-      return window.location.origin.replace(/\/+$/, '');
+      return normalizeTrustedApiBase(window.location.origin) || 'https://celo-fx-agent.fly.dev';
     }
 
     function toBasicAuth(u, p) { return `Basic ${btoa(`${u}:${p}`)}`; }
@@ -1724,7 +1744,6 @@
         const res = await fetch(url, { headers: { accept: 'application/json', authorization: state.authHeader } });
         if (res.status === 401) {
           state.authHeader = '';
-          sessionStorage.removeItem('settley_admin_basic_auth');
           showAuthGate(true, 'Invalid credentials. Please try again.');
           el.usersBody.innerHTML = '<tr class="empty-row"><td colspan="5">Sign in required.</td></tr>';
           return;
@@ -1811,12 +1830,11 @@
       e.preventDefault();
       const username = String(el.authUsername.value || '').trim();
       const password = String(el.authPassword.value || '');
-      const apiBase  = String(el.apiBaseInput.value || '').trim() || getApiBase();
+      const apiBase  = normalizeTrustedApiBase(el.apiBaseInput.value) || getApiBase();
       if (!username || !password) { showAuthGate(true, 'Username and password are required.'); return; }
+      if (!apiBase) { showAuthGate(true, 'Use a trusted Settley admin API origin.'); return; }
       state.authHeader = toBasicAuth(username, password);
-      state.apiBase    = apiBase.replace(/\/+$/, '');
-      localStorage.setItem('settley_admin_api_base', state.apiBase);
-      sessionStorage.setItem('settley_admin_basic_auth', state.authHeader);
+      state.apiBase    = apiBase;
       showAuthGate(false);
       loadDashboard();
     });

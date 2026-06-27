@@ -7,13 +7,25 @@ if (!TELEGRAM_BOT_TOKEN) {
   throw new Error('TELEGRAM_BOT_TOKEN is required');
 }
 
+function originFromUrl(value: string, fallback: string): string {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return fallback;
+  }
+}
+
+const DAPP_URL = process.env.DAPP_URL || 'http://localhost:8080';
+const DEFAULT_API_CORS_ORIGIN = originFromUrl(DAPP_URL, 'http://localhost:8080');
+
 export const config = {
   TELEGRAM_BOT_TOKEN,
   SLIPPAGE_BPS: Number(process.env.SLIPPAGE_BPS || '100'),
   MAX_USD: Number(process.env.MAX_USD || '2000'),
-  DAPP_URL: process.env.DAPP_URL || 'http://localhost:8080',
+  DAPP_URL,
   PAY_API_BASE_URL: process.env.PAY_API_BASE_URL || '',
-  API_CORS_ORIGIN: process.env.API_CORS_ORIGIN || '*',
+  API_CORS_ORIGIN: process.env.API_CORS_ORIGIN || DEFAULT_API_CORS_ORIGIN,
+  ADMIN_CORS_ORIGIN: process.env.ADMIN_CORS_ORIGIN || 'https://admin.settleysend.com',
   SWITCH_WEBHOOK_SECRET: (process.env.SWITCH_WEBHOOK_SECRET || '').trim(),
   ADMIN_USERNAME: (process.env.ADMIN_USERNAME || '').trim(),
   ADMIN_PASSWORD: (process.env.ADMIN_PASSWORD || '').trim(),
@@ -41,6 +53,12 @@ export const WEBHOOK_URL = `https://${DOMAIN}${HOOK_PATH}`;
 // CORS headers applied to every API response.
 export const apiCorsHeaders = {
   'access-control-allow-origin': config.API_CORS_ORIGIN,
+  'access-control-allow-methods': 'GET,POST,OPTIONS',
+  'access-control-allow-headers': 'content-type,authorization',
+};
+
+export const adminApiCorsHeaders = {
+  'access-control-allow-origin': config.ADMIN_CORS_ORIGIN,
   'access-control-allow-methods': 'GET,POST,OPTIONS',
   'access-control-allow-headers': 'content-type,authorization',
 };

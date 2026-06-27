@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
-import { config, ADMIN_AUTH_CONFIGURED, apiCorsHeaders } from './config';
+import { config, ADMIN_AUTH_CONFIGURED, adminApiCorsHeaders, apiCorsHeaders } from './config';
 
 export const DEFAULT_MAX_BODY_BYTES = 256 * 1024;
 
@@ -88,12 +88,17 @@ export function readBody(req: IncomingMessage, maxBytes = DEFAULT_MAX_BODY_BYTES
 }
 
 /** Write a JSON response with CORS headers. Replaces repeated writeHead/end pairs. */
-export function sendJson(res: ServerResponse, status: number, body: unknown): void {
+export function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  corsHeaders: Record<string, string> = apiCorsHeaders,
+): void {
   res.writeHead(status, {
     'content-type': 'application/json',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    ...apiCorsHeaders,
+    ...corsHeaders,
   });
   res.end(JSON.stringify(body));
 }
@@ -112,7 +117,7 @@ export function requireAdmin(req: IncomingMessage, res: ServerResponse): boolean
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'www-authenticate': 'Basic realm="Settley Send Admin", charset="UTF-8"',
-    ...apiCorsHeaders,
+    ...adminApiCorsHeaders,
   });
   res.end(JSON.stringify({ error: 'Unauthorized' }));
   return false;
