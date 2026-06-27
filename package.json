@@ -8,8 +8,10 @@
     "start": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx src/index.ts",
     "dev": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" tsx watch src/index.ts",
     "test": "node --experimental-test-module-mocks --import tsx --test blog-build-review.test.cjs test/*.test.ts test/*.test.cjs",
+    "test:coverage": "node --experimental-test-module-mocks --experimental-test-coverage --import tsx --test blog-build-review.test.cjs test/*.test.ts test/*.test.cjs",
     "build:blog": "node build-blog.js",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "serve": "npx --yes serve public -l 8080",
     "deploy:deposit-factory": "tsx scripts/deploy-deposit-factory.ts",
     "deploy:payment-router": "tsx scripts/deploy-payment-router.ts",
@@ -32,11 +34,15 @@
     "ws": "^8.21.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^25.9.2",
     "@types/sanitize-html": "^2.16.1",
+    "eslint": "^9.39.4",
+    "globals": "^16.5.0",
     "solc": "^0.8.35",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.62.0"
   },
   "overrides": {
     "ws": "$ws"

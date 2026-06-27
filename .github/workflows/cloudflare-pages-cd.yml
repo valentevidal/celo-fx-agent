@@ -14,9 +14,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Gate the frontend deploy on the same checks as the backend (typecheck + lint + test).
+  checks:
+    name: Verify
+    uses: ./.github/workflows/ci.yml
+
   deploy:
     name: Deploy frontend to Cloudflare Pages
     runs-on: ubuntu-latest
+    needs: checks
     steps:
       - name: Checkout
         uses: actions/checkout@v4
